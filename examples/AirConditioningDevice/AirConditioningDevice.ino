@@ -187,7 +187,7 @@ public:
     void on(Event event) override {
 
         // Context A: DHT Sensor successfully finalized data acquisition
-        if (event.identifier == DhtSensor::DATA_READ_EVENT_IDENTIFIER) {
+        if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
             currentTemperature = humidityAndTemperatureSensor.getTemperatureInCelsius();
             currentHumidity = humidityAndTemperatureSensor.getRelativeHumidityInPercentage();
             updateCurrentMeasureDisplay();
