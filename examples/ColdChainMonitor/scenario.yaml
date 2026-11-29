@@ -1,0 +1,82 @@
+name: Cold Chain empty-bay, cargo, and access-alarm behavior
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[ColdChainMonitor] Cold chain monitoring active."
+  - wait-serial: "[ColdChainMonitor] Load-cell weight: 0.0 g"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - set-control:
+      part-id: scale
+      name: load
+      value: 1.0
+  - wait-serial: "[ColdChainMonitor] Load-cell weight: 210.0 g"
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 1
+  - wait-serial: "[ColdChainMonitor] Door opened."
+  - delay: 500ms
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 0
+  - delay: 200ms
+  - set-control:
+      part-id: scale
+      name: load
+      value: 0.0
+  - wait-serial: "[ColdChainMonitor] Load-cell weight: 0.0 g"
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 1
+  - wait-serial: "[ColdChainMonitor] *** ENERGY SAVE: Door open, bay empty — cooler relay OFF. ***"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 0
+  - delay: 200ms
+  - set-control:
+      part-id: scale
+      name: load
+      value: 1.0
+  - wait-serial: "[ColdChainMonitor] Load-cell weight: 210.0 g"
+  - delay: 1500ms
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 1
+  - set-control:
+      part-id: motion
+      name: pressed
+      value: 1
+  - wait-serial: "[ColdChainMonitor] *** LOADING/UNLOADING ACTIVE: Cargo operation detected; cooler relay ON. ***"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - set-control:
+      part-id: motion
+      name: pressed
+      value: 0
+  - wait-serial: "[ColdChainMonitor] *** UNAUTHORIZED ACCESS: Door left open, no activity! ***"
+  - wait-serial: "[ColdChainMonitor] Buzzer alarm tone command executed."
+  - expect-pin:
+      part-id: esp
+      name: D2
+      value: 1
