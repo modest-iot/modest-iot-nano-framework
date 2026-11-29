@@ -25,6 +25,41 @@ public:
     uint32_t getSamplingIntervalMinimal() const { return getMinimalSamplingIntervalInMilliseconds(); }
 };
 
+static unsigned long dhtWaveformStartMicros = 0;
+static const uint8_t dhtWaveformData[] = {0x02, 0x26, 0x01, 0x2C, 0x55};
+
+int dhtWaveformRead(const uint8_t pin) {
+    (void)pin;
+    unsigned long elapsed = fakeMicros - dhtWaveformStartMicros;
+    ++fakeMicros;
+
+    if (elapsed < 50) return HIGH;
+    elapsed -= 50;
+    if (elapsed < 80) return LOW;
+    elapsed -= 80;
+    if (elapsed < 80) return HIGH;
+    elapsed -= 80;
+
+    for (const uint8_t byte : dhtWaveformData) {
+        for (int bit = 7; bit >= 0; --bit) {
+            if (elapsed < 50) return LOW;
+            elapsed -= 50;
+
+            const unsigned long highDuration = (byte & (1U << bit)) ? 70 : 28;
+            if (elapsed < highDuration) return HIGH;
+            elapsed -= highDuration;
+        }
+    }
+
+    return HIGH;
+}
+
+int stuckHighRead(const uint8_t pin) {
+    (void)pin;
+    ++fakeMicros;
+    return HIGH;
+}
+
 void testConstructorInitializesState() {
     EventCapture capture;
     DhtSensor sensor(2, DhtSensor::SENSOR_MODEL_DHT22, &capture);
@@ -97,6 +132,38 @@ void testSensorModelConstants() {
     printf("  Sensor model constants are correct\n");
 }
 
+void testValidDht22WaveformAllowsResponseDelayAndIdleHighAndReadsMeasurements() {
+    EventCapture capture;
+    TestableDhtSensor sensor(27, DhtSensor::SENSOR_MODEL_DHT22, &capture);
+    fakeMicros = 0;
+    dhtWaveformStartMicros = 1040;
+    fakeDigitalReadHandler = dhtWaveformRead;
+
+    sensor.on(Event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER));
+
+    fakeDigitalReadHandler = nullptr;
+    assert(fakeDigitalWrite[27] == LOW);
+    assert(capture.lastEvent.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
+    assert(sensor.getTemperatureInCelsius() == 30.0f);
+    assert(sensor.getRelativeHumidityInPercentage() == 55.0f);
+    printf("  DHT22 accepts delayed response and idle-high data waveform\n");
+}
+
+void testMissingDhtResponseTimesOutAndReportsFault() {
+    EventCapture capture;
+    TestableDhtSensor sensor(27, DhtSensor::SENSOR_MODEL_DHT22, &capture);
+    sensor.setFaultThreshold(1);
+    fakeMicros = 0;
+    fakeDigitalReadHandler = stuckHighRead;
+
+    sensor.on(Event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER));
+
+    fakeDigitalReadHandler = nullptr;
+    assert(capture.lastEvent.identifier == Sensor::SENSOR_FAULT_EVENT_IDENTIFIER);
+    assert(capture.lastEvent.sourceId == 27);
+    printf("  Missing DHT response is bounded and reports a fault\n");
+}
+
 int main() {
     printf("Running DhtSensor tests...\n");
     testConstructorInitializesState();
@@ -110,6 +177,8 @@ int main() {
     testMinimalSamplingIntervalDht22();
     testMinimalSamplingIntervalDht11();
     testSensorModelConstants();
+    testValidDht22WaveformAllowsResponseDelayAndIdleHighAndReadsMeasurements();
+    testMissingDhtResponseTimesOutAndReportsFault();
     printf("All DhtSensor tests passed!\n");
     return 0;
 }
