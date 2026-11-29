@@ -343,6 +343,7 @@ inline unsigned long pulseIn(int pin, int state, unsigned long timeout = 0) {
 struct PinModeCallRecord { std::uint8_t pin; std::uint8_t mode; };
 extern int fakeDigitalWrite[64];
 extern int fakeDigitalReadValue;
+extern int (*fakeDigitalReadHandler)(std::uint8_t);
 extern PinModeCallRecord fakePinModeCalls[64];
 extern int fakePinModeCallCount;
 inline void pinMode(const std::uint8_t pin, const std::uint8_t mode) {
@@ -357,7 +358,9 @@ inline void digitalWrite(const std::uint8_t pin, const std::uint8_t val) {
         fakeDigitalWrite[pin] = val;
     }
 }
-inline int digitalRead(const std::uint8_t pin) { (void)pin; return fakeDigitalReadValue; }
+inline int digitalRead(const std::uint8_t pin) {
+    return fakeDigitalReadHandler != nullptr ? fakeDigitalReadHandler(pin) : fakeDigitalReadValue;
+}
 inline void yield() {}
 
 // Mock analog input

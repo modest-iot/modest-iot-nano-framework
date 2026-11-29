@@ -52,6 +52,7 @@ int64_t fakeTimerNanoseconds = 0;
 // Mock GPIO pins and digital I/O
 int fakeDigitalWrite[64] = {};
 int fakeDigitalReadValue = HIGH;
+int (*fakeDigitalReadHandler)(std::uint8_t) = nullptr;
 PinModeCallRecord fakePinModeCalls[64] = {};
 int fakePinModeCallCount = 0;
 
