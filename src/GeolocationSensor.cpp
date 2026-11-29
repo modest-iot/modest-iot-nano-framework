@@ -9,7 +9,7 @@
 #include "GeolocationSensor.h"
 #include "ModestLog.h"
 
-static constexpr char LOG_TAG[] = "GeolocationSensor";
+[[maybe_unused]] static constexpr char LOG_TAG[] = "GeolocationSensor";
 
 GeolocationSensor::GeolocationSensor(HardwareSerial& serial, int receiveGpioPin, int transmitGpioPin, long baudRate, EventHandler* parentHandler)
     : Sensor(receiveGpioPin, parentHandler),
