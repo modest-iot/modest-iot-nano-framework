@@ -136,12 +136,12 @@ static const uint32_t LOADING_UNLOADING_TIME_WINDOW_SECONDS = 120;
 //@{
 /** @brief Minimum weight for load cell calibration (grams). */
 static const float LOAD_CELL_MIN_WEIGHT_IN_GRAMS = 0.0f;
-/** @brief Maximum weight for load cell calibration (grams). */
-static const float LOAD_CELL_MAX_WEIGHT_IN_GRAMS = 500000.0f;
-/** @brief Minimum raw ADC value for load cell calibration. */
+/** @brief Maximum weight for the Wokwi 50 kg load-cell calibration range (grams). */
+static const float LOAD_CELL_MAX_WEIGHT_IN_GRAMS = 50000.0f;
+/** @brief Minimum raw ADC value for the Wokwi load-cell calibration range. */
 static const long LOAD_CELL_MIN_RAW_VALUE = 0;
-/** @brief Maximum raw ADC value for load cell calibration. */
-static const long LOAD_CELL_MAX_RAW_VALUE = 1000000;
+/** @brief Maximum raw ADC value for the Wokwi 50 kg load-cell calibration range. */
+static const long LOAD_CELL_MAX_RAW_VALUE = 21000;
 /** @brief Moving average filter depth for the load cell. */
 static const int LOAD_CELL_FILTER_DEPTH = 5;
 /** @brief Weight threshold below which the cargo bay is considered empty (grams). */
