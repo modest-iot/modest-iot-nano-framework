@@ -7,9 +7,12 @@
  */
 
 #include "GeolocationSensor.h"
+#include "ModestLog.h"
+
+static constexpr char LOG_TAG[] = "GeolocationSensor";
 
 GeolocationSensor::GeolocationSensor(HardwareSerial& serial, int receiveGpioPin, int transmitGpioPin, long baudRate, EventHandler* parentHandler)
-    : Sensor(receiveGpioPin, parentHandler), 
+    : Sensor(receiveGpioPin, parentHandler),
       transmitGpioPin(transmitGpioPin),
       gpsSerial(serial),
       nmeaBuffer{'\0'},
@@ -21,6 +24,7 @@ GeolocationSensor::GeolocationSensor(HardwareSerial& serial, int receiveGpioPin,
 
 void GeolocationSensor::processEvent(Event& event) {
     if (event.identifier == MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) {
+        MODEST_LOG_D(LOG_TAG, "UART bytes before read: %d", gpsSerial.available());
         if (updateInternalBuffer()) {
             if (cachedLocation == lastNotifiedLocation) {
                 event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
@@ -68,15 +72,15 @@ void GeolocationSensor::parseGgaSentence(char* sentence) {
     char* saveptr;
     strtok_r(sentence, NMEA_DELIMITER, &saveptr); // Skip ID
     getNextToken(&saveptr); // Skip Time
-    
+
     float rawLatitude = getNextTokenAsFloat(&saveptr);
     char* latitudeDirectionToken = getNextToken(&saveptr);
     char latitudeDirection = (latitudeDirectionToken != nullptr) ? latitudeDirectionToken[0] : NMEA_NORTH;
-    
+
     float rawLongitude = getNextTokenAsFloat(&saveptr);
     char* longitudeDirectionToken = getNextToken(&saveptr);
     char longitudeDirection = (longitudeDirectionToken != nullptr) ? longitudeDirectionToken[0] : NMEA_EAST;
-    
+
     cachedLocation.fixQuality = getNextTokenAsInt(&saveptr);
     cachedLocation.satellitesTracked = getNextTokenAsInt(&saveptr);
     cachedLocation.horizontalDilutionOfPrecision = getNextTokenAsFloat(&saveptr);
@@ -92,47 +96,47 @@ void GeolocationSensor::parseRmcSentence(char* sentence) {
     strtok_r(sentence, NMEA_DELIMITER, &saveptr); // Skip ID
     char* timeToken = getNextToken(&saveptr);
     char* statusToken = getNextToken(&saveptr);
-    
+
     cachedLocation.isDataValid = (statusToken != nullptr && statusToken[0] == NMEA_VALID_STATUS);
-    
+
     // Time (HHMMSS.sss)
     if (timeToken != nullptr) {
         char buffer[TIME_DATE_PART_LENGTH + 1];
         buffer[TIME_DATE_PART_LENGTH] = '\0';
-        
-        strncpy(buffer, timeToken, TIME_DATE_PART_LENGTH); 
+
+        strncpy(buffer, timeToken, TIME_DATE_PART_LENGTH);
         cachedLocation.hour = static_cast<int>(strtol(buffer, nullptr, 10));
-        
-        strncpy(buffer, timeToken + TIME_DATE_PART_LENGTH, TIME_DATE_PART_LENGTH); 
+
+        strncpy(buffer, timeToken + TIME_DATE_PART_LENGTH, TIME_DATE_PART_LENGTH);
         cachedLocation.minute = static_cast<int>(strtol(buffer, nullptr, 10));
-        
-        strncpy(buffer, timeToken + (TIME_DATE_PART_LENGTH * 2), TIME_DATE_PART_LENGTH); 
+
+        strncpy(buffer, timeToken + (TIME_DATE_PART_LENGTH * 2), TIME_DATE_PART_LENGTH);
         cachedLocation.second = static_cast<int>(strtol(buffer, nullptr, 10));
-        
+
         if (char* dot = strchr(timeToken, '.')) cachedLocation.milliseconds = static_cast<int>(strtol(dot + 1, nullptr, 10));
     }
-    
+
     getNextToken(&saveptr); // Lat
     getNextToken(&saveptr); // N/S
     getNextToken(&saveptr); // Lon
     getNextToken(&saveptr); // E/W
-    
+
     cachedLocation.speedInKnots = getNextTokenAsFloat(&saveptr);
     cachedLocation.courseInDegrees = getNextTokenAsFloat(&saveptr);
-    
+
     char* dateToken = getNextToken(&saveptr);
     // Date (DDMMYY)
     if (dateToken != nullptr) {
         char buffer[TIME_DATE_PART_LENGTH + 1];
         buffer[TIME_DATE_PART_LENGTH] = '\0';
-        
-        strncpy(buffer, dateToken, TIME_DATE_PART_LENGTH); 
+
+        strncpy(buffer, dateToken, TIME_DATE_PART_LENGTH);
         cachedLocation.day = static_cast<int>(strtol(buffer, nullptr, 10));
-        
-        strncpy(buffer, dateToken + TIME_DATE_PART_LENGTH, TIME_DATE_PART_LENGTH); 
+
+        strncpy(buffer, dateToken + TIME_DATE_PART_LENGTH, TIME_DATE_PART_LENGTH);
         cachedLocation.month = static_cast<int>(strtol(buffer, nullptr, 10));
-        
-        strncpy(buffer, dateToken + (TIME_DATE_PART_LENGTH * 2), TIME_DATE_PART_LENGTH); 
+
+        strncpy(buffer, dateToken + (TIME_DATE_PART_LENGTH * 2), TIME_DATE_PART_LENGTH);
         cachedLocation.year = static_cast<int>(strtol(buffer, nullptr, 10));
     }
 }
@@ -166,4 +170,3 @@ uint32_t GeolocationSensor::getDefaultSamplingIntervalInMilliseconds() const {
 uint32_t GeolocationSensor::getMinimalSamplingIntervalInMilliseconds() const {
     return MINIMUM_SAMPLING_INTERVAL_IN_MILLISECONDS;
 }
-

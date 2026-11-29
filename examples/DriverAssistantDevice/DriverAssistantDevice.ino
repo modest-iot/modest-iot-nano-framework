@@ -125,6 +125,16 @@ private:
         statusDisplay.setLineBuffer(0, locationStatusBuffer);
         statusDisplay.setLineBuffer(1, measureStatusBuffer);
         statusDisplay.handle(CharacterLcdDisplay::UPDATE_TEXT_COMMAND);
+
+        const I2cResult& displayResult = statusDisplay.getLastI2cResult();
+        if (displayResult.isInvalidOrIncomplete()) {
+            Serial.printf("[DriverAssistant] LCD update failed (status %u).\n",
+                          static_cast<unsigned int>(displayResult.status));
+            return;
+        }
+
+        Serial.printf("[DriverAssistant] LCD line 1 updated: %s\n", locationStatusBuffer);
+        Serial.printf("[DriverAssistant] LCD line 2 updated: %s\n", measureStatusBuffer);
     }
 
 public:

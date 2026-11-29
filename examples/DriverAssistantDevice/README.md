@@ -4,16 +4,22 @@ This example targets an ESP32 DevKit with the Arduino ESP32 core. It reads GPS N
 
 ## Wokwi
 
-The circuit in `diagram.json` uses two HC-SR04 parts, an LCD, and a custom GPS chip. The chip sends sample NMEA sentences over UART2 at 9600 baud, so the sketch uses exactly the same GPS code in Wokwi and on physical hardware. Its simulated fix and speed are static.
+The circuit in `diagram.json` uses two HC-SR04 parts, an LCD, and a custom NEO-6M GPS simulator. The chip cycles through six checksummed GGA/RMC fix pairs over UART2 at 9600 baud. It transmits every 500 ms and holds each fix for two seconds so the sketch's 1-second sampler can read it; the route varies coordinates, altitude, course, and speed. The sketch uses exactly the same GPS code in Wokwi and on physical hardware.
 
 From the repository root, compile the normal sketch and the custom GPS chip:
 
 ```sh
 arduino-cli compile --fqbn esp32:esp32:esp32 --library . --build-path examples/DriverAssistantDevice/build/wokwi examples/DriverAssistantDevice/DriverAssistantDevice.ino
-wokwi-cli chip compile examples/DriverAssistantDevice/chips/gps.chip.c -o examples/DriverAssistantDevice/chips/gps.chip.wasm
+wokwi-cli chip compile examples/DriverAssistantDevice/chips/neo-6m.chip.c -o examples/DriverAssistantDevice/chips/neo-6m.chip.wasm
 ```
 
-Then start Wokwi from the example directory with `wokwi-cli .` (or open that directory in the Wokwi IDE). Adjust each HC-SR04 distance in the simulator to test the display.
+Then start the automated behavior check from the example directory:
+
+```sh
+wokwi-cli . --scenario scenario.yaml
+```
+
+The scenario verifies the initial no-fix screen, multiple changing GPS positions and converted speeds, and the combined front/rear distance display. It uses the GPS chip's repeating route and the diagram's HC-SR04 distances (42 cm front, 68 cm rear). The sketch logs LCD lines only after the I²C update completes; this verifies accepted display writes, not visual legibility. You can still adjust either HC-SR04 distance in the simulator for manual checks.
 
 ## Physical ESP32 wiring
 

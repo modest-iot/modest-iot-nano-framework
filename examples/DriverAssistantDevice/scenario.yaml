@@ -1,0 +1,20 @@
+name: Driver Assistant GPS and parking display assertions
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[DriverAssistant] LCD line 1 updated: No GPS Fix"
+  - wait-serial: "[DriverAssistant] LCD line 2 updated: F:--.-m R:--.-m"
+  - wait-serial: "[System Boot] Driver Assistant active."
+  - wait-serial: "Latitude: 48.117"
+  - wait-serial: "Longitude: 11.516"
+  - wait-serial: "[DriverAssistant] LCD line 1 updated: S:41.5Kmph"
+  - wait-serial: "Latitude: 48.1174"
+  - wait-serial: "Longitude: 11.517"
+  - wait-serial: "[DriverAssistant] LCD line 1 updated: S:27.8Kmph"
+  - wait-serial: "[DriverAssistant] LCD line 1 updated: S:15.7Kmph"
+  - wait-serial: "Latitude: 48.118"
+  - wait-serial: "Longitude: 11.517"
+  - wait-serial: "[DriverAssistant] LCD line 1 updated: S:59.3Kmph"
+  - wait-serial: "[DriverAssistant] LCD line 1 updated: S:0.0Kmph"
+  - wait-serial: "[DriverAssistant] LCD line 1 updated: S:9.3Kmph"
+  - wait-serial: "[DriverAssistant] LCD line 2 updated: F:0.4m R:0.7m"

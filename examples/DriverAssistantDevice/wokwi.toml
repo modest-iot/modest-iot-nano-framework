@@ -4,5 +4,5 @@ firmware = "build/wokwi/DriverAssistantDevice.ino.bin"
 elf = "build/wokwi/DriverAssistantDevice.ino.elf"
 
 [[chip]]
-name = "gps"
-binary = "chips/gps.chip.wasm"
+name = "neo-6m"
+binary = "chips/neo-6m.chip.wasm"
