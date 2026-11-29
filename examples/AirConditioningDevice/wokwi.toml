@@ -1,0 +1,4 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/AirConditioningDevice.ino.bin"
+elf = "build/wokwi/AirConditioningDevice.ino.elf"

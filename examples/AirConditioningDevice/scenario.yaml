@@ -1,0 +1,36 @@
+name: Air Conditioning DHT22, LCD, servo, and button assertions
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 30
+  - set-control:
+      part-id: dht
+      name: humidity
+      value: 55
+  - wait-serial: "[AC Device] LCD line 1 updated: Waiting DHT22"
+  - wait-serial: "[AC Device] LCD line 2 updated: Target: 22C"
+  - wait-serial: "[System Boot] Loop-less Air Conditioning Orchestrator active."
+  - wait-serial: "[AC Device] DHT22 read: 30.0C, 55%"
+  - wait-serial: "[AC Device] LCD line 1 updated: Cur: 30.0C  55%"
+  - wait-serial: "[AC Device] Servo PWM accepted: 180 degrees"
+  - set-control:
+      part-id: up
+      name: pressed
+      value: 1
+  - wait-serial: "[AC Device] LCD line 2 updated: Target: 23C"
+  - wait-serial: "[AC Device] Target temperature Increase button pressed."
+  - delay: 200ms
+  - set-control:
+      part-id: up
+      name: pressed
+      value: 0
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 18
+  - wait-serial: "[AC Device] DHT22 read: 18.0C, 55%"
+  - wait-serial: "[AC Device] LCD line 1 updated: Cur: 18.0C  55%"
+  - wait-serial: "[AC Device] Servo PWM accepted: 0 degrees"
