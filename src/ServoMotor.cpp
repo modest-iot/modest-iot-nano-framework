@@ -61,8 +61,9 @@ bool ServoMotor::writeAngle(const int angleInDegrees) const {
     const int clampedAngle = validateOrAdjustPhysicalAngle(angleInDegrees);
 
     static constexpr int pulseWidthRange = MAXIMUM_PULSE_WIDTH_IN_MICROSECONDS - MINIMUM_PULSE_WIDTH_IN_MICROSECONDS;
-    const int duty = (clampedAngle * pulseWidthRange) / MAXIMUM_PHYSICAL_ANGLE_IN_DEGREES;
-    const int scaledDuty = (duty * LEDC_PERIPHERAL_MAX_DUTY) / pulseWidthRange;
+    const int pulseWidth = MINIMUM_PULSE_WIDTH_IN_MICROSECONDS +
+            (clampedAngle * pulseWidthRange) / MAXIMUM_PHYSICAL_ANGLE_IN_DEGREES;
+    const int scaledDuty = (pulseWidth * LEDC_PERIPHERAL_MAX_DUTY) / HARDWARE_PWM_PERIOD_IN_MICROSECONDS;
 
     return ledcWrite(pin, scaledDuty);
 }

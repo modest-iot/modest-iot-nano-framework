@@ -32,6 +32,7 @@ private:
     static constexpr int MINIMUM_PULSE_WIDTH_IN_MICROSECONDS = 500; ///< Minimum pulse width in microseconds.
     static constexpr int MAXIMUM_PULSE_WIDTH_IN_MICROSECONDS = 2400; ///< Maximum pulse width in microseconds.
     static constexpr int HARDWARE_PWM_FREQUENCY_IN_HERTZ = 50; ///< PWM frequency in Hz.
+    static constexpr int HARDWARE_PWM_PERIOD_IN_MICROSECONDS = 1000000 / HARDWARE_PWM_FREQUENCY_IN_HERTZ;
 
     static constexpr int PRIMARY_HARDWARE_TIMER_CHANNEL = 0; ///< Primary hardware timer channel.
     static constexpr int SECONDARY_HARDWARE_TIMER_CHANNEL = 1; ///< Secondary hardware timer channel.
