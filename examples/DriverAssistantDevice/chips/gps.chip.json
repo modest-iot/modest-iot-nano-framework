@@ -1,5 +1,0 @@
-{
-  "name": "GPS NMEA Simulator",
-  "author": "Modest IoT Nano Framework",
-  "pins": [ "VCC", "GND", "TX" ]
-}
