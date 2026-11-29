@@ -26,7 +26,7 @@ public:
 };
 
 static unsigned long dhtWaveformStartMicros = 0;
-static const uint8_t dhtWaveformData[] = {0x02, 0x26, 0x01, 0x2C, 0x55};
+static uint8_t dhtWaveformData[] = {0x02, 0x26, 0x01, 0x2C, 0x55};
 
 int dhtWaveformRead(const uint8_t pin) {
     (void)pin;
@@ -50,8 +50,7 @@ int dhtWaveformRead(const uint8_t pin) {
             elapsed -= highDuration;
         }
     }
-
-    return HIGH;
+    return elapsed < 50 ? LOW : HIGH;
 }
 
 int stuckHighRead(const uint8_t pin) {
@@ -149,6 +148,31 @@ void testValidDht22WaveformAllowsResponseDelayAndIdleHighAndReadsMeasurements() 
     printf("  DHT22 accepts delayed response and idle-high data waveform\n");
 }
 
+void testValidNegativeDht22Temperature() {
+    EventCapture capture;
+    TestableDhtSensor sensor(27, DhtSensor::SENSOR_MODEL_DHT22, &capture);
+    const uint8_t positiveFrame[] = {0x02, 0x26, 0x01, 0x2C, 0x55};
+    const uint8_t negativeFrame[] = {0x02, 0x26, 0x80, 0x32, 0xDA};
+    assert(DhtSensor::validateChecksum(negativeFrame));
+    for (uint8_t index = 0; index < sizeof(negativeFrame); ++index) {
+        dhtWaveformData[index] = negativeFrame[index];
+    }
+    fakeMicros = 0;
+    dhtWaveformStartMicros = 1040;
+    fakeDigitalReadHandler = dhtWaveformRead;
+
+    sensor.on(Event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER));
+
+    fakeDigitalReadHandler = nullptr;
+    for (uint8_t index = 0; index < sizeof(positiveFrame); ++index) {
+        dhtWaveformData[index] = positiveFrame[index];
+    }
+    assert(capture.lastEvent.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
+    assert(sensor.getTemperatureInCelsius() == -5.0f);
+    assert(sensor.getRelativeHumidityInPercentage() == 55.0f);
+    printf("  DHT22 decodes negative temperatures\n");
+}
+
 void testMissingDhtResponseTimesOutAndReportsFault() {
     EventCapture capture;
     TestableDhtSensor sensor(27, DhtSensor::SENSOR_MODEL_DHT22, &capture);
@@ -178,6 +202,7 @@ int main() {
     testMinimalSamplingIntervalDht11();
     testSensorModelConstants();
     testValidDht22WaveformAllowsResponseDelayAndIdleHighAndReadsMeasurements();
+    testValidNegativeDht22Temperature();
     testMissingDhtResponseTimesOutAndReportsFault();
     printf("All DhtSensor tests passed!\n");
     return 0;
