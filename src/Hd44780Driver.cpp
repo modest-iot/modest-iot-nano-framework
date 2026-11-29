@@ -119,31 +119,31 @@ bool Hd44780Driver::initializeSequence() const {
 
     delayMicroseconds(HD44780_POWER_ON_STABILIZE_TIME_IN_MICROSECONDS);
 
-    // Initial function set: HD44780_FUNCTION_SET_8BIT sent three times to enter 4-bit mode
-    if (writePortValue(HD44780_FUNCTION_SET_8BIT |
-                       (backlightEnabled ? PCF8574_BACKLIGHT_BIT : HD44780_NO_BACKLIGHT)).isInvalidOrIncomplete()) {
+    // Send the initial 8-bit function set as a nibble with an enable pulse.
+    if (!write4Bit(HD44780_FUNCTION_SET_8BIT |
+                   (backlightEnabled ? PCF8574_BACKLIGHT_BIT : HD44780_NO_BACKLIGHT))) {
         initializing = false;
         return false;
     }
     delayMicroseconds(HD44780_FIRST_FUNCTION_SET_DELAY_IN_MICROSECONDS);
 
-    if (writePortValue(HD44780_FUNCTION_SET_8BIT |
-                       (backlightEnabled ? PCF8574_BACKLIGHT_BIT : HD44780_NO_BACKLIGHT)).isInvalidOrIncomplete()) {
+    if (!write4Bit(HD44780_FUNCTION_SET_8BIT |
+                   (backlightEnabled ? PCF8574_BACKLIGHT_BIT : HD44780_NO_BACKLIGHT))) {
         initializing = false;
         return false;
     }
     delayMicroseconds(HD44780_SECOND_FUNCTION_SET_DELAY_IN_MICROSECONDS);
 
-    if (writePortValue(HD44780_FUNCTION_SET_8BIT |
-                       (backlightEnabled ? PCF8574_BACKLIGHT_BIT : HD44780_NO_BACKLIGHT)).isInvalidOrIncomplete()) {
+    if (!write4Bit(HD44780_FUNCTION_SET_8BIT |
+                   (backlightEnabled ? PCF8574_BACKLIGHT_BIT : HD44780_NO_BACKLIGHT))) {
         initializing = false;
         return false;
     }
     delayMicroseconds(HD44780_THIRD_FUNCTION_SET_DELAY_IN_MICROSECONDS);
 
-    // Set 4-bit mode: HD44780_FUNCTION_SET_4BIT
-    if (writePortValue(HD44780_FUNCTION_SET_4BIT |
-                       (backlightEnabled ? PCF8574_BACKLIGHT_BIT : HD44780_NO_BACKLIGHT)).isInvalidOrIncomplete()) {
+    // Set 4-bit mode with an enable pulse.
+    if (!write4Bit(HD44780_FUNCTION_SET_4BIT |
+                   (backlightEnabled ? PCF8574_BACKLIGHT_BIT : HD44780_NO_BACKLIGHT))) {
         initializing = false;
         return false;
     }
