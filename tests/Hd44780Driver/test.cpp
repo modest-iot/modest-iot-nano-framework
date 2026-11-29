@@ -72,9 +72,20 @@ int main() {
     // Test 4: initialize sends I2C commands
     {
         Wire.transmissionCount = 0;
+        Wire.clearCommands();
         Hd44780Driver driver(0x27, true);
         driver.initialize();
         assert(Wire.transmissionCount > 0); // Initialization sends multiple I2C transmissions
+        const uint8_t expectedStartupPulseValues[] = {
+            0x38, 0x3C, 0x38,
+            0x38, 0x3C, 0x38,
+            0x38, 0x3C, 0x38,
+            0x28, 0x2C, 0x28
+        };
+        assert(Wire.commandCount >= static_cast<int>(sizeof(expectedStartupPulseValues)));
+        for (std::size_t index = 0; index < sizeof(expectedStartupPulseValues); ++index) {
+            assert(Wire.commands[index] == expectedStartupPulseValues[index]);
+        }
         std::printf("  [PASS] initialize sends I2C commands\n");
     }
 
