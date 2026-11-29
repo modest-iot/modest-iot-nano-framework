@@ -21,7 +21,6 @@ LoadCellAmplifier::LoadCellAmplifier(const int dataGpioPin, const int clockGpioP
       maxRawValue(maxRawValue),
       tareOffsetRaw(0),
       gainPulses(1),
-      dataReady(false),
       filterDepth(filterDepth > MAX_FILTER_SIZE ? MAX_FILTER_SIZE : filterDepth < 1 ? 1 : filterDepth) {
     pinMode(dataGpioPin, INPUT);
     pinMode(clockGpioPin, OUTPUT);
@@ -30,15 +29,16 @@ LoadCellAmplifier::LoadCellAmplifier(const int dataGpioPin, const int clockGpioP
 
 void LoadCellAmplifier::processEvent(Event& event) {
     if (event.identifier == MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) {
-        // Check if data is ready (set by interrupt when data pin goes LOW)
-        if (!dataReady) {
-            // Data not ready yet; suppress propagation to avoid stale reads
+        // HX711 signals a completed conversion by holding DOUT low until read.
+        // Inspect the pin level directly so a conversion ready before interrupt
+        // attachment (or before this periodic sample) is not lost.
+        if (digitalRead(pin) != LOW) {
+            // Data is not ready yet; suppress propagation to avoid stale reads.
             event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
             return;
         }
 
-        // Data is ready; perform the 24-bit read (no busy-wait needed)
-        dataReady = false; // Clear the flag for next cycle
+        // Data is ready; perform the 24-bit read (no busy-wait needed).
         const long rawValue = readRawValue();
         if (rawValue == -1) {
             reportReadFailure(event);
@@ -96,7 +96,6 @@ void LoadCellAmplifier::reset() {
     cachedWeightInGrams = INITIAL_CACHED_WEIGHT;
     lastNotifiedWeightInGrams = INITIAL_LAST_NOTIFIED_WEIGHT;
     bufferIndex = 0;
-    dataReady = false;
     for (int i = 0; i < filterDepth; ++i) {
         rawValueBuffer[i] = 0;
     }
