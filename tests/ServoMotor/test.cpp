@@ -21,30 +21,30 @@ struct Recorder : CommandHandler {
     // Test 2: LOCK_TO_MINIMUM_LIMIT_COMMAND sets angle to 0°
     servo.handle(ServoMotor::LOCK_TO_MINIMUM_LIMIT_COMMAND);
     assert(servo.getCurrentActiveAngleInDegrees() == 0);
-    assert(fakeLedcDuty[13] == 0);
+    assert(fakeLedcDuty[13] == 204);
 
     // Test 3: LOCK_TO_MAXIMUM_LIMIT_COMMAND sets angle to 180°
     servo.handle(ServoMotor::LOCK_TO_MAXIMUM_LIMIT_COMMAND);
     assert(servo.getCurrentActiveAngleInDegrees() == 180);
-    assert(fakeLedcDuty[13] == 8191);
+    assert(fakeLedcDuty[13] == 982);
 
     // Test 4: DRIVE_TO_BUFFERED_ANGLE_COMMAND sets angle to buffered target
     servo.setTargetAngleBufferInDegrees(90);
     servo.handle(ServoMotor::DRIVE_TO_BUFFERED_ANGLE_COMMAND);
     assert(servo.getCurrentActiveAngleInDegrees() == 90);
-    assert(fakeLedcDuty[13] == 4095);
+    assert(fakeLedcDuty[13] == 593);
 
     // Test 5: Angle clamping — negative values clamp to 0°
     servo.setTargetAngleBufferInDegrees(-10);
     servo.handle(ServoMotor::DRIVE_TO_BUFFERED_ANGLE_COMMAND);
     assert(servo.getCurrentActiveAngleInDegrees() == 0);
-    assert(fakeLedcDuty[13] == 0);
+    assert(fakeLedcDuty[13] == 204);
 
     // Test 6: Angle clamping — values above 180° clamp to 180°
     servo.setTargetAngleBufferInDegrees(200);
     servo.handle(ServoMotor::DRIVE_TO_BUFFERED_ANGLE_COMMAND);
     assert(servo.getCurrentActiveAngleInDegrees() == 180);
-    assert(fakeLedcDuty[13] == 8191);
+    assert(fakeLedcDuty[13] == 982);
 
     // Test 7: Unknown command does not change state but still propagates
     servo.handle(Command{999});
@@ -60,17 +60,17 @@ struct Recorder : CommandHandler {
     // Test 10: DRIVE_TO_ANGLE_COMMAND uses payload as angle directly
     servo.handle(Command{ServoMotor::DRIVE_TO_ANGLE_COMMAND_IDENTIFIER, 45});
     assert(servo.getCurrentActiveAngleInDegrees() == 45);
-    assert(fakeLedcDuty[13] == 2047);
+    assert(fakeLedcDuty[13] == 399);
 
     // Test 11: DRIVE_TO_ANGLE_COMMAND payload clamping — negative clamps to 0°
     servo.handle(Command{ServoMotor::DRIVE_TO_ANGLE_COMMAND_IDENTIFIER, -30});
     assert(servo.getCurrentActiveAngleInDegrees() == 0);
-    assert(fakeLedcDuty[13] == 0);
+    assert(fakeLedcDuty[13] == 204);
 
     // Test 12: DRIVE_TO_ANGLE_COMMAND payload clamping — above 180° clamps to 180°
     servo.handle(Command{ServoMotor::DRIVE_TO_ANGLE_COMMAND_IDENTIFIER, 270});
     assert(servo.getCurrentActiveAngleInDegrees() == 180);
-    assert(fakeLedcDuty[13] == 8191);
+    assert(fakeLedcDuty[13] == 982);
 
     // Test 13: validateOrAdjustPhysicalAngle clamps negative to 0°
     assert(ServoMotor::validateOrAdjustPhysicalAngle(-50) == 0);
@@ -96,7 +96,7 @@ struct Recorder : CommandHandler {
     assert(rejectedWriteResult.status == CommandExecutionStatus::Failed);
     assert(servo.getRequestedTargetAngleInDegrees() == 120);
     assert(servo.getCurrentActiveAngleInDegrees() == 90);
-    assert(fakeLedcDuty[13] == 4095);
+    assert(fakeLedcDuty[13] == 593);
     assert(parent.count == 11);
     fakeLedcWriteResult = true;
 
