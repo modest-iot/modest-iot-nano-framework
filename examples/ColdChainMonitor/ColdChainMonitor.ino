@@ -79,7 +79,7 @@ static const int ASYNC_ENGINE_QUEUE_DEPTH = 5;
 /** @name GPIO Pin Assignments */
 //@{
 /** @brief GPIO pin for the cargo bay door sensor. */
-static const int DOOR_SENSOR_PIN = 5;
+static const int DOOR_SENSOR_PIN = 32;
 /** @brief GPIO pin for the PIR motion sensor inside the cargo bay. */
 static const int MOTION_SENSOR_PIN = 18;
 /** @brief GPIO pin for the load cell data line (HX711 DOUT). */
@@ -87,7 +87,7 @@ static const int LOAD_CELL_DATA_PIN = 4;
 /** @brief GPIO pin for the load cell clock line (HX711 PD_SCK). */
 static const int LOAD_CELL_CLOCK_PIN = 15;
 /** @brief GPIO pin for the DHT temperature/humidity sensor. */
-static const int DHT_SENSOR_PIN = 17;
+static const int DHT_SENSOR_PIN = 27;
 /** @brief GPIO pin for the cooler relay actuator. */
 static const int COOLER_RELAY_PIN = 25;
 /** @brief GPIO pin for the buzzer. */
@@ -146,6 +146,10 @@ static const long LOAD_CELL_MAX_RAW_VALUE = 1000000;
 static const int LOAD_CELL_FILTER_DEPTH = 5;
 /** @brief Weight threshold below which the cargo bay is considered empty (grams). */
 static const float CARGO_EMPTY_THRESHOLD_IN_GRAMS = 100.0f;
+/** @brief Frequency of the unauthorized-access alarm tone (Hz). */
+static const int UNAUTHORIZED_ACCESS_TONE_FREQUENCY_IN_HERTZ = 2000;
+/** @brief Duration of the unauthorized-access alarm tone (ms). */
+static const unsigned long UNAUTHORIZED_ACCESS_TONE_DURATION_IN_MILLISECONDS = 1000;
 //@} // Load Cell Calibration
 
 //@} // Top-Level Declarative Canvas
@@ -315,18 +319,22 @@ public:
                    LOAD_CELL_MIN_RAW_VALUE, LOAD_CELL_MAX_RAW_VALUE,
                    LOAD_CELL_FILTER_DEPTH, &aggregator)
         , tempSensor(dhtPin, DhtSensor::SENSOR_MODEL_DHT11, this)
-        , coolerRelay(relayPin, this)
+        , coolerRelay(relayPin, true)
         , buzzer(buzzerPin, this)
         , statusLed(ledPin, false, this)
         , doorOpen(false)
     {
+        buzzer.setTone(
+            UNAUTHORIZED_ACCESS_TONE_FREQUENCY_IN_HERTZ,
+            UNAUTHORIZED_ACCESS_TONE_DURATION_IN_MILLISECONDS);
+
         // Register interrupt-driven sensors (CHANGE edge)
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
         appendSensorToTriggeringScheduler(
             &doorSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE);
         appendSensorToTriggeringScheduler(
-            &motionSensor, PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER, CHANGE);
+            &motionSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
 
         // Register LoadCellAmplifier with hybrid scheduling (interrupt + periodic)
         appendToBothSchedulers(
@@ -401,15 +409,18 @@ public:
                 Serial.println((String(COLD_CHAIN_MONITOR_LOG_PREFIX) +
                     " *** UNAUTHORIZED ACCESS: Door left open, no activity! ***").c_str());
                 buzzer.handle(Buzzer::PLAY_TONE_COMMAND);
+                Serial.println((String(COLD_CHAIN_MONITOR_LOG_PREFIX) +
+                    " Buzzer alarm tone command executed.").c_str());
                 statusLed.handle(Led::TOGGLE_LED_COMMAND);
                 break;
 
             case COMPOSITE_LOADING_UNLOADING:
                 // Pattern matched: weight change AND door opened AND motion detected.
                 // All three conditions indicate active loading or unloading operation.
-                // Keep the cooler running and log the activity.
+                // Restore the cooler if energy-save mode turned it off before loading began.
+                coolerRelay.handle(RelayActuator::RELAY_ON_COMMAND);
                 Serial.println((String(COLD_CHAIN_MONITOR_LOG_PREFIX) +
-                    " *** LOADING/UNLOADING ACTIVE: Cargo operation detected, cooler remains ON. ***")
+                    " *** LOADING/UNLOADING ACTIVE: Cargo operation detected; cooler relay ON. ***")
                     .c_str());
                 break;
 
@@ -430,6 +441,10 @@ public:
                     float temp = tempSensor.getTemperatureInCelsius();
                     Serial.println((String(COLD_CHAIN_MONITOR_LOG_PREFIX) +
                         " Temperature: " + String(temp, 1) + "°C").c_str());
+                } else if (event.sourceId == LOAD_CELL_DATA_PIN) {
+                    Serial.println((String(COLD_CHAIN_MONITOR_LOG_PREFIX) +
+                        " Load-cell weight: " + String(loadCell.getWeightInGrams(), 1) + " g")
+                        .c_str());
                 }
                 break;
 
