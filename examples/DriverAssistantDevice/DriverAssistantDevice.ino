@@ -26,8 +26,8 @@
 
 static const int GPS_RX_PIN         = 16;
 static const int GPS_TX_PIN         = 17;
-static const int FRONT_TRIGGER_PIN  = 4;
-static const int FRONT_ECHO_PIN     = 5;
+static const int FRONT_TRIGGER_PIN  = 23;
+static const int FRONT_ECHO_PIN     = 34;
 static const int REAR_TRIGGER_PIN   = 18;
 static const int REAR_ECHO_PIN      = 19;
 static const int LCD_I2C_ADDRESS    = 0x27;
@@ -79,6 +79,8 @@ private:
     LocationData lastLocation;
     float frontDistanceInMeters;
     float rearDistanceInMeters;
+    bool hasFrontDistance;
+    bool hasRearDistance;
 
     static constexpr float convertCentimetersToMeters(float measureInCentimeters) {
         return measureInCentimeters * CENTIMETER_TO_METER_CONVERSION_FACTOR;
@@ -107,8 +109,18 @@ private:
         Serial.print(F("Milliseconds: "));Serial.println(lastLocation.milliseconds, 6);
     }
 
-        snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:%.1fm R:%.1fm",
-        frontDistanceInMeters, rearDistanceInMeters);
+        if (hasFrontDistance && hasRearDistance) {
+            snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:%.1fm R:%.1fm",
+                frontDistanceInMeters, rearDistanceInMeters);
+        } else if (hasFrontDistance) {
+            snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:%.1fm R:--.-m",
+                frontDistanceInMeters);
+        } else if (hasRearDistance) {
+            snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:--.-m R:%.1fm",
+                rearDistanceInMeters);
+        } else {
+            snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:--.-m R:--.-m");
+        }
 
         statusDisplay.setLineBuffer(0, locationStatusBuffer);
         statusDisplay.setLineBuffer(1, measureStatusBuffer);
@@ -135,7 +147,9 @@ public:
           statusDisplay(i2cBus, lcdI2cAddress, LCD_COLUMNS, LCD_ROWS, true, this),
           lastLocation(),
           frontDistanceInMeters(0.0f),
-          rearDistanceInMeters(0.0f)
+          rearDistanceInMeters(0.0f),
+          hasFrontDistance(false),
+          hasRearDistance(false)
     {}
 
     bool start() {
@@ -147,6 +161,13 @@ public:
         }
         if (!statusDisplay.start()) {
             Serial.printf("[DriverAssistant] LCD startup failed (status %u).\n",
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return false;
+        }
+
+        updateStatusDisplay();
+        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            Serial.printf("[DriverAssistant] Initial display update failed (status %u).\n",
                           static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
             return false;
         }
@@ -170,8 +191,10 @@ public:
         if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
             if (event.sourceId == FRONT_TRIGGER_PIN) {
                 frontDistanceInMeters = convertCentimetersToMeters(frontSensor.getDistanceInCentimeters());
+                hasFrontDistance = true;
             } else if (event.sourceId == REAR_TRIGGER_PIN) {
                 rearDistanceInMeters = convertCentimetersToMeters(rearSensor.getDistanceInCentimeters());
+                hasRearDistance = true;
             } else if (event.sourceId == GPS_RX_PIN) {
                 lastLocation = gpsSensor.getLocationData();
             }
