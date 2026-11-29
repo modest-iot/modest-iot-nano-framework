@@ -67,6 +67,8 @@ private:
     static constexpr uint8_t DHT_TEMPERATURE_HIGH_BYTE_INDEX = 2; ///< Index of temperature high byte.
     static constexpr uint8_t DHT_TEMPERATURE_LOW_BYTE_INDEX = 3; ///< Index of temperature low byte.
     static constexpr uint8_t DHT_CHECKSUM_BYTE_INDEX = 4; ///< Index of checksum byte.
+    static constexpr uint8_t DHT_TEMPERATURE_SIGN_MASK = 0x80; ///< DHT22-family negative-temperature sign bit.
+    static constexpr uint8_t DHT_TEMPERATURE_MAGNITUDE_MASK = 0x7F; ///< DHT22-family temperature magnitude bits.
 
     /**
      * @brief Sends the start signal and releases the data line for the sensor response.

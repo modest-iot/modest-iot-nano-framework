@@ -113,16 +113,20 @@ void DhtSensor::processEvent(Event& event) {
         // Parse humidity and temperature based on sensor model
         const float rawHumidity = static_cast<float>(
                 (rawData[DHT_HUMIDITY_HIGH_BYTE_INDEX] << 8) | rawData[DHT_HUMIDITY_LOW_BYTE_INDEX]);
-        const float rawTemperature = static_cast<float>(
-                (rawData[DHT_TEMPERATURE_HIGH_BYTE_INDEX] << 8) | rawData[DHT_TEMPERATURE_LOW_BYTE_INDEX]);
+        const uint8_t rawTemperatureHighByte = rawData[DHT_TEMPERATURE_HIGH_BYTE_INDEX];
+        const uint16_t rawTemperatureMagnitude = static_cast<uint16_t>(
+                (static_cast<uint16_t>(rawTemperatureHighByte & DHT_TEMPERATURE_MAGNITUDE_MASK) << 8) |
+                rawData[DHT_TEMPERATURE_LOW_BYTE_INDEX]);
+        const bool temperatureIsNegative = (rawTemperatureHighByte & DHT_TEMPERATURE_SIGN_MASK) != 0;
 
         // DHT22/DHT21 return values × 10 (one decimal place); DHT11 returns integer values
         const float humidity = (dhtModelType == SENSOR_MODEL_DHT11)
                 ? static_cast<float>(rawData[DHT_HUMIDITY_HIGH_BYTE_INDEX])
                 : rawHumidity / 10.0f;
         const float temperature = (dhtModelType == SENSOR_MODEL_DHT11)
-                ? static_cast<float>(rawData[DHT_TEMPERATURE_HIGH_BYTE_INDEX])
-                : rawTemperature / 10.0f;
+                ? static_cast<float>(rawTemperatureHighByte)
+                : (temperatureIsNegative ? -static_cast<float>(rawTemperatureMagnitude)
+                                         : static_cast<float>(rawTemperatureMagnitude)) / 10.0f;
 
         if (temperature == cachedTemperatureInCelsius && humidity == cachedRelativeHumidityInPercentage) {
             reportReadSuccess(event);
