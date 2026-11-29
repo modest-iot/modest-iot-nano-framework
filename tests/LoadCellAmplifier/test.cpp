@@ -71,11 +71,23 @@ int main() {
     {
         LoadCellAmplifier sensor(16, 17, 0.0f, 5000.0f, 0, 2000000);
         sensor.setFaultThreshold(1);
+        fakeDigitalReadValue = HIGH;
         sensor.on(Sensor::MEASURE_DATA_REQUESTED_EVENT);
         assert(!sensor.hasValidReading());
         assert(sensor.getDataValidity(1000) == Sensor::DataValidity::NoValidSample);
         assert(!sensor.isReadFaultActive());
         std::printf("  [PASS] Not-ready sample does not refresh validity\n");
+    }
+
+    // Test 8: A low DOUT line is sufficient to read a conversion already ready at startup
+    {
+        LoadCellAmplifier sensor(18, 19, 0.0f, 5000.0f, 0, 2000000);
+        fakeDigitalReadValue = LOW;
+        sensor.on(Sensor::MEASURE_DATA_REQUESTED_EVENT);
+        assert(sensor.hasValidReading());
+        assert(sensor.getDataValidity(1000) == Sensor::DataValidity::Fresh);
+        fakeDigitalReadValue = HIGH;
+        std::printf("  [PASS] Ready-low DOUT is sampled\n");
     }
 
     std::printf("All LoadCellAmplifier tests passed successfully!\n");
