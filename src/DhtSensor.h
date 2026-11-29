@@ -50,12 +50,13 @@ private:
     // DHT single-wire protocol timing constants (microseconds)
     static constexpr uint32_t DHT22_START_SIGNAL_LOW_TIME_IN_MICROSECONDS = 1000; ///< DHT22 start signal LOW duration.
     static constexpr uint32_t DHT11_START_SIGNAL_LOW_TIME_IN_MICROSECONDS = 18000; ///< DHT11 start signal LOW duration.
-    static constexpr uint32_t DHT_START_SIGNAL_HIGH_TIME_IN_MICROSECONDS = 40; ///< MCU release HIGH duration after start.
     static constexpr uint32_t DHT_RESPONSE_LOW_TIME_IN_MICROSECONDS = 80; ///< Sensor response LOW duration.
     static constexpr uint32_t DHT_RESPONSE_HIGH_TIME_IN_MICROSECONDS = 80; ///< Sensor response HIGH duration.
     static constexpr uint32_t DHT_BIT_LOW_TIME_IN_MICROSECONDS = 50; ///< Bit start LOW duration.
     static constexpr uint32_t DHT_BIT_0_HIGH_MAX_TIME_IN_MICROSECONDS = 40; ///< Maximum HIGH duration for bit 0.
     static constexpr uint32_t DHT_BIT_1_HIGH_MAX_TIME_IN_MICROSECONDS = 70; ///< Minimum HIGH duration for bit 1.
+    static constexpr uint32_t DHT_BIT_SAMPLE_TIME_IN_MICROSECONDS =
+            (DHT_BIT_0_HIGH_MAX_TIME_IN_MICROSECONDS + DHT_BIT_1_HIGH_MAX_TIME_IN_MICROSECONDS) / 2;
     static constexpr uint32_t DHT_BIT_TIMEOUT_IN_MICROSECONDS = 120; ///< Maximum time to wait for a bit.
 
     // DHT data format constants
@@ -68,18 +69,34 @@ private:
     static constexpr uint8_t DHT_CHECKSUM_BYTE_INDEX = 4; ///< Index of checksum byte.
 
     /**
-     * @brief Sends the start signal to initiate DHT communication.
-     * @return true if the sensor responded with the expected LOW+HIGH pulse, false otherwise.
+     * @brief Sends the start signal and releases the data line for the sensor response.
      * @runs_on{sampler}
      */
-    bool sendStartSignal();
+    void sendStartSignal();
 
     /**
-     * @brief Reads a single bit from the DHT data line by measuring HIGH pulse width.
-     * @return 0 if the HIGH pulse was short (~26-28µs), 1 if long (~70µs).
+     * @brief Waits for the data pin to reach the requested logic level.
+     * @param level The expected pin level.
+     * @return true if the requested level was reached before the timeout.
      * @runs_on{sampler}
      */
-    uint8_t readBit();
+    bool waitForPinLevel(int level) const;
+
+    /**
+     * @brief Reads the response preamble and payload while protecting timing-critical capture.
+     * @param data Buffer of 5 bytes to store the raw DHT data.
+     * @return true if the response and all data bits were read successfully.
+     * @runs_on{sampler}
+     */
+    bool readResponse(uint8_t* data);
+
+    /**
+     * @brief Reads a single bit by sampling between the short and long HIGH pulses.
+     * @param bitValue Receives the decoded bit value.
+     * @return true if the bit waveform was read before timing out.
+     * @runs_on{sampler}
+     */
+    bool readBit(uint8_t& bitValue);
 
     /**
      * @brief Reads all 40 bits from the DHT sensor and stores them in the provided buffer.

@@ -8,6 +8,10 @@
 
 #include "DhtSensor.h"
 
+#if defined(ARDUINO_ARCH_ESP32)
+#include "freertos/FreeRTOS.h"
+#endif
+
 DhtSensor::DhtSensor(const int signalGpioPin, const uint8_t dhtModelType, EventHandler* parentHandler)
     : Sensor(signalGpioPin, parentHandler),
       dhtModelType(dhtModelType),
@@ -17,7 +21,7 @@ DhtSensor::DhtSensor(const int signalGpioPin, const uint8_t dhtModelType, EventH
     pinMode(pin, INPUT_PULLUP);
 }
 
-bool DhtSensor::sendStartSignal() {
+void DhtSensor::sendStartSignal() {
     // MCU pulls the data line LOW to initiate communication
     pinMode(pin, OUTPUT);
     digitalWrite(pin, LOW);
@@ -25,54 +29,59 @@ bool DhtSensor::sendStartSignal() {
             ? DHT11_START_SIGNAL_LOW_TIME_IN_MICROSECONDS
             : DHT22_START_SIGNAL_LOW_TIME_IN_MICROSECONDS);
 
-    // MCU releases the line HIGH
-    digitalWrite(pin, HIGH);
-    delayMicroseconds(DHT_START_SIGNAL_HIGH_TIME_IN_MICROSECONDS);
-
-    // Switch back to input to read sensor response
+    // Release the bus immediately; the sensor starts its response after this rising edge.
     pinMode(pin, INPUT_PULLUP);
+}
 
-    // Wait for sensor to pull the line LOW (response start)
-    unsigned long start = micros();
-    while (digitalRead(pin) == HIGH) {
-        if (micros() - start > DHT_BIT_TIMEOUT_IN_MICROSECONDS)
+bool DhtSensor::readResponse(uint8_t* data) {
+#if defined(ARDUINO_ARCH_ESP32)
+    static portMUX_TYPE dhtReadMux = portMUX_INITIALIZER_UNLOCKED;
+    portENTER_CRITICAL(&dhtReadMux);
+#endif
+
+    // The response delay, response pulses, and data frame must be captured without task preemption.
+    const bool success = waitForPinLevel(LOW) && waitForPinLevel(HIGH) && readData(data);
+
+#if defined(ARDUINO_ARCH_ESP32)
+    portEXIT_CRITICAL(&dhtReadMux);
+#endif
+    return success;
+}
+
+bool DhtSensor::waitForPinLevel(const int level) const {
+    const unsigned long start = micros();
+    while (digitalRead(pin) != level) {
+        if (micros() - start >= DHT_BIT_TIMEOUT_IN_MICROSECONDS) {
             return false;
+        }
     }
-
-    // Wait for sensor to release the line HIGH (response end)
-    while (digitalRead(pin) == LOW) {
-        if (micros() - start > DHT_BIT_TIMEOUT_IN_MICROSECONDS)
-            return false;
-    }
-
     return true;
 }
 
-uint8_t DhtSensor::readBit() {
-    // Wait for the bit start LOW pulse
-    while (digitalRead(pin) == HIGH) {
-        // Should not happen in normal operation
+bool DhtSensor::readBit(uint8_t& bitValue) {
+    // Wait for the start of the bit's HIGH pulse.
+    if (!waitForPinLevel(LOW)) {
+        return false;
     }
-    while (digitalRead(pin) == LOW) {
-        // Wait for LOW pulse to end
-    }
-
-    // Measure the HIGH pulse width to determine bit value
-    unsigned long highStart = micros();
-    while (digitalRead(pin) == HIGH) {
-        if (micros() - highStart > DHT_BIT_TIMEOUT_IN_MICROSECONDS)
-            return 0;
+    if (!waitForPinLevel(HIGH)) {
+        return false;
     }
 
-    const unsigned long highDuration = micros() - highStart;
-    return (highDuration > DHT_BIT_0_HIGH_MAX_TIME_IN_MICROSECONDS) ? 1 : 0;
+    // The sample point separates the maximum zero pulse from the minimum one pulse.
+    delayMicroseconds(DHT_BIT_SAMPLE_TIME_IN_MICROSECONDS);
+    bitValue = digitalRead(pin) == HIGH ? 1 : 0;
+    return true;
 }
 
 bool DhtSensor::readData(uint8_t* data) {
     for (uint8_t byteIndex = 0; byteIndex < DHT_DATA_BYTE_COUNT; ++byteIndex) {
         uint8_t byteValue = 0;
         for (uint8_t bitIndex = 0; bitIndex < 8; ++bitIndex) {
-            byteValue = (byteValue << 1) | readBit();
+            uint8_t bitValue = 0;
+            if (!readBit(bitValue)) {
+                return false;
+            }
+            byteValue = (byteValue << 1) | bitValue;
         }
         data[byteIndex] = byteValue;
     }
@@ -92,7 +101,8 @@ void DhtSensor::processEvent(Event& event) {
     if (event.identifier == MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) {
         uint8_t rawData[DHT_DATA_BYTE_COUNT] = {};
 
-        if (!sendStartSignal() || !readData(rawData) || !validateChecksum(rawData)) {
+        sendStartSignal();
+        if (!readResponse(rawData) || !validateChecksum(rawData)) {
             reportReadFailure(event);
             if (event.identifier != Sensor::SENSOR_FAULT_EVENT_IDENTIFIER) {
                 event.identifier = SENSOR_ERROR_SUPPRESSION_IDENTIFIER;
