@@ -201,5 +201,35 @@ protected:
         assert(HTTPClient::lastNetworkClient == &driver.getNetworkSocket());
     }
 
+    // 11. HTTPS rejects a TLS socket configured without peer certificate validation
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        assert(driver.configureInsecureSocket());
+        const auto* secureNetworkSocket = driver.getSecureNetworkSocket();
+        assert(secureNetworkSocket != nullptr);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, *secureNetworkSocket, "https://example.com/api");
+        assert(!gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::beginCount == 0);
+        assert(HTTPClient::beginWithNetworkClientCount == 0);
+    }
+
+    // 12. Authorization headers are never sent over plain HTTP
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        gatewayClient.setAuthorizationHeader("Bearer test_token_123");
+        assert(!gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::beginCount == 0);
+        assert(HTTPClient::beginWithNetworkClientCount == 0);
+    }
+
     return 0;
 }
