@@ -14,9 +14,11 @@
  * @brief Core contracts, orchestration primitives, persistent configuration, and shared payload abstractions.
  *
  * The core module establishes the foundational event/command-driven architecture
- * and provides the base abstractions for orchestrating IoT devices, including
- * `ConfigurationStore` for persistent key-value storage using ESP32 NVS,
- * and `TimeSynchronizationDriver` for NTP-based time synchronization.
+ * and provides the base abstractions for orchestrating IoT devices. Its supporting
+ * services include `ConfigurationStore` for ESP32 NVS, `TelemetryBuffer` for
+ * LittleFS offline replay, `PowerManager` for battery ADC monitoring,
+ * `OtaUpdateHandler` for Wi-Fi OTA updates, and `TimeSynchronizationDriver` for
+ * NTP time synchronization with RTC fallback.
  */
 
 /**
