@@ -30,6 +30,9 @@ int main() {
     {
         assert(OtaUpdateHandler::begin("test-device") == false);
         assert(OtaUpdateHandler::isInitialized() == false);
+        OtaUpdateHandler::setPassword("short-password");
+        assert(OtaUpdateHandler::begin("test-device") == false);
+        assert(OtaUpdateHandler::isInitialized() == false);
         OtaUpdateHandler::setPassword("test-device-specific-password");
         assert(OtaUpdateHandler::begin("test-device") == true);
         assert(OtaUpdateHandler::isInitialized() == true);
