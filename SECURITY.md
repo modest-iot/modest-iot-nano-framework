@@ -13,7 +13,7 @@ We take the security of the Modest IoT Nano Framework seriously. If you discover
 
 ### How to Report
 
-1. **Open a GitHub Issue** with the `security` label by navigating to the [Issues tab](https://github.com/modest-iot/modest-iot-nano-framework/issues/new/choose) of the repository, selecting "Bug Report", and adding the `security` label. The maintainer will address the issue promptly and may close the public issue to limit exposure while working on a fix.
+1. **Use GitHub's private vulnerability reporting** at [Report a vulnerability](https://github.com/modest-iot/modest-iot-nano-framework/security/advisories/new). Do not open a public issue, discussion, or pull request for an unpatched vulnerability. If private reporting is unavailable, contact the maintainers through a private contact channel listed on the repository profile; maintainers should enable GitHub private vulnerability reporting for this repository.
 
 2. **Include the following information** in your report:
    - A clear description of the vulnerability
@@ -56,10 +56,11 @@ The following are out of scope for security reporting:
 
 When using the Modest IoT Nano Framework in production, follow these security best practices:
 
-- **Use OTA password protection**: Configure a unique, strong password before `OtaUpdateHandler::begin()`; the handler refuses to start without one. ArduinoOTA password protection does not provide signed-image verification, transport confidentiality, or rollback/health guarantees, so restrict OTA to a trusted network and use a platform with secure boot and signed updates for production.
+- **Use OTA password protection**: Configure a unique password of at least `OtaUpdateHandler::MINIMUM_PASSWORD_LENGTH_IN_BYTES` bytes before `OtaUpdateHandler::begin()`; the handler refuses to start with a shorter value. ArduinoOTA password protection does not provide signed-image verification, transport confidentiality, or rollback/health guarantees, so restrict OTA to a trusted network and use a platform with secure boot and signed updates for production.
 - **Enable TLS/SSL**: Configure certificate validation with `WiFiConnectivityDriver::configureSecureSocket()` and pass its `SecureNetworkSocket` handle to `HttpGatewayClient` for HTTPS. HTTPS requests without the driver-issued TLS handle are rejected; do not use `configureInsecureSocket()` in production.
-- **Validate certificates**: Ensure your ESP32 firmware validates server certificates for TLS connections.
-- **Secure credentials**: Store sensitive data (API tokens, passwords) in `ConfigurationStore` using separate NVS namespaces.
+- **Protect HTTP credentials**: `HttpGatewayClient` rejects Authorization headers unless the request uses HTTPS with certificate validation. Do not send tokens or passwords over plain HTTP.
+- **Secure credentials at rest**: `ConfigurationStore` provides persistence and namespace separation, not encryption. Do not treat NVS namespace separation as secret protection; configure and verify the target's supported NVS/flash encryption and secure-boot protections before persisting credentials.
+- **Restrict plaintext MQTT examples**: `HomeSecurityDevice`, `RemoteLedController`, `SmartBandMqtt`, `AirQualityMonitor`, `CropMonitoringStation`, and `SmartFactoryAlarm` use unauthenticated plaintext MQTT on port 1883 as demonstrations. Run them only on isolated trusted networks; production deployments need broker authentication and validated TLS.
 - **Keep example credentials local**: Copy each example's `secrets.h.example` to `secrets.h`; the latter is ignored by Git. Never commit credentials or paste them into logs, and rotate any credentials that were previously committed if they were real.
 - **Keep dependencies updated**: Regularly update the MQTT library dependency to its latest version. The framework monitors dependencies automatically via Dependabot (GitHub Actions) and weekly version checks (MQTT, ESP32 core) with shields.io status badges.
 
