@@ -8,6 +8,9 @@
 
 #include "HttpGatewayClient.h"
 #include "ModestLog.h"
+#if defined(ARDUINO_ARCH_ESP32)
+#include "SecureNetworkSocket.h"
+#endif // ARDUINO_ARCH_ESP32
 #include <Arduino.h>
 
 HttpGatewayClient::HttpGatewayClient(ConnectivityDriver& transportDriver, const char* targetEndpoint,
@@ -19,11 +22,24 @@ HttpGatewayClient::HttpGatewayClient(ConnectivityDriver& transportDriver, const 
       lastResponseStatusCode(0),
       sendsSucceededCount(0),
       sendsFailedCount(0),
+#if defined(ARDUINO_ARCH_ESP32)
+      secureNetworkSocket(nullptr),
+#endif
       serializationBuffer{},
       responseBuffer{},
       responseBodyLength(0)
 {
 }
+
+#if defined(ARDUINO_ARCH_ESP32)
+HttpGatewayClient::HttpGatewayClient(ConnectivityDriver& transportDriver,
+                                     const SecureNetworkSocket& secureNetworkSocket,
+                                     const char* targetEndpoint,
+                                     const HttpMethod method)
+    : HttpGatewayClient(transportDriver, targetEndpoint, method) {
+    this->secureNetworkSocket = &secureNetworkSocket;
+}
+#endif
 
 void HttpGatewayClient::setAuthorizationHeader(const char* authorizationHeaderValue) {
     authorizationHeader = authorizationHeaderValue;
@@ -43,6 +59,11 @@ const char* HttpGatewayClient::getResponseBody() const {
 
 size_t HttpGatewayClient::getResponseBodyLength() const {
     return responseBodyLength;
+}
+
+void HttpGatewayClient::clearResponseBody() {
+    memset(responseBuffer, 0, sizeof(responseBuffer));
+    responseBodyLength = 0;
 }
 
 bool HttpGatewayClient::isConnected() {
@@ -79,6 +100,9 @@ bool HttpGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPac
 }
 
 bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* payload) {
+    clearResponseBody();
+    lastResponseStatusCode = 0;
+
     // Check transport capability before processing
     if (!communicationTransportDriver.canTransmit()) {
         communicationTransportDriver.connect();
@@ -86,8 +110,38 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
         return false;
     }
 
+    // HTTPS must use the driver's configured TLS capability; never silently
+    // downgrade an HTTPS URL to the default transport.
+    const bool usesHttpsEndpoint = serviceEndpointUrl != nullptr &&
+                                   strncmp(serviceEndpointUrl, "https://", 8) == 0;
+#if defined(ARDUINO_ARCH_ESP32)
+    if (usesHttpsEndpoint != (secureNetworkSocket != nullptr && secureNetworkSocket->isConfigured())) {
+#else
+    if (usesHttpsEndpoint) {
+#endif
+        MODEST_LOG_E("HTTP", "HTTPS requires an explicitly configured secure socket");
+        sendsFailedCount++;
+        lastResponseStatusCode = 0;
+        return false;
+    }
+
     // Execute HTTP request within the NetworkWorker thread context
+#if defined(ARDUINO_ARCH_ESP32)
+    bool endpointReady = true;
+    if (secureNetworkSocket != nullptr) {
+        endpointReady = httpClientEndpoint.begin(*secureNetworkSocket->networkSocket, serviceEndpointUrl);
+    } else {
+        httpClientEndpoint.begin(serviceEndpointUrl);
+    }
+#else
     httpClientEndpoint.begin(serviceEndpointUrl);
+    const bool endpointReady = true;
+#endif
+    if (!endpointReady) {
+        sendsFailedCount++;
+        lastResponseStatusCode = 0;
+        return false;
+    }
     httpClientEndpoint.addHeader(HTTP_HEADER_CONTENT_TYPE, contentTypeHeader);
 
     // Add authorization header if configured

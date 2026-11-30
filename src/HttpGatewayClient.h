@@ -13,6 +13,9 @@
 #include "GatewayClient.h"
 #include "TelemetryPackage.h"
 #include <HTTPClient.h>
+#if defined(ARDUINO_ARCH_ESP32)
+class SecureNetworkSocket;
+#endif
 
 /**
  * @brief Gateway adapter that sends `TelemetryPackage` payloads to an HTTP endpoint
@@ -40,6 +43,9 @@ private:
     uint32_t sendsSucceededCount; ///< Successful telemetry transmissions.
     uint32_t sendsFailedCount; ///< Failed telemetry transmissions.
     HTTPClient httpClientEndpoint; ///< HTTP client instance for sending requests.
+#if defined(ARDUINO_ARCH_ESP32)
+    const SecureNetworkSocket* secureNetworkSocket; ///< Non-owning TLS capability for HTTPS endpoints.
+#endif
 
     static constexpr size_t SERIALIZATION_BUFFER_SIZE = 512; ///< Maximum serialized payload size in bytes.
     char serializationBuffer[SERIALIZATION_BUFFER_SIZE]; ///< Fixed-size buffer for JSON serialization.
@@ -67,6 +73,17 @@ public:
      */
     HttpGatewayClient(ConnectivityDriver& transportDriver, const char* targetEndpoint,
                       HttpMethod method = HttpMethod::Post);
+#if defined(ARDUINO_ARCH_ESP32)
+    /**
+     * @brief Constructs an HTTPS gateway using a driver-configured TLS socket capability.
+     * @param transportDriver Abstract reference handling physical link status.
+     * @param secureNetworkSocket Handle returned after the driver configures TLS.
+     * @param targetEndpoint HTTPS REST API URL destination.
+     * @param method HTTP method for requests. Default: Post.
+     */
+    HttpGatewayClient(ConnectivityDriver& transportDriver, const SecureNetworkSocket& secureNetworkSocket,
+                      const char* targetEndpoint, HttpMethod method = HttpMethod::Post);
+#endif
     ~HttpGatewayClient() override = default;
 
     /**
@@ -100,6 +117,11 @@ public:
      * @return Response body length in bytes, or 0 if no response was received.
      */
     [[nodiscard]] size_t getResponseBodyLength() const;
+
+    /**
+     * @brief Clears the stored response body, including sensitive authentication data.
+     */
+    void clearResponseBody();
 
     /**
      * @brief Inquires whether the underlying transport driver is connected.
