@@ -6,6 +6,7 @@
 /.junie/
 /docs/build/
 /examples/*/build/
+/examples/*/secrets.h
 /examples/*/chips/wokwi-api.h
 .DS_Store
 *.o
