@@ -285,6 +285,7 @@ run_test "test_BleGatewayClient" \
 
 # 28. HttpGatewayClient Suite
 run_test "test_HttpGatewayClient" \
+    -DARDUINO_ARCH_ESP32 \
     tests/fakes/ArduinoFake.cpp \
     src/HttpGatewayClient.cpp \
     src/WiFiConnectivityDriver.cpp \
@@ -380,6 +381,7 @@ run_test "test_Ssd1306Driver" \
 
 # 42. WiFiConnectivityDriver Suite
 run_test "test_WiFiConnectivityDriver" \
+    -DARDUINO_ARCH_ESP32 \
     tests/fakes/ArduinoFake.cpp \
     src/WiFiConnectivityDriver.cpp \
     tests/WiFiConnectivityDriver/test.cpp
