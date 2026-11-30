@@ -269,12 +269,22 @@ package "Core" #FAFAFA {
     Error
   }
 
+  enum OtaBootValidationResult {
+    NotPendingVerification
+    Confirmed
+    RollbackRequested
+    Unsupported
+    Failed
+  }
+
   class OtaUpdateHandler {
     +OtaProgressCallback : type alias
     +OtaErrorCallback : type alias
     +OtaStartCallback : type alias
     +OtaEndCallback : type alias
     +begin(hostname : const char*) : bool
+    +configureSignatureVerification(verifier : UpdaterVerifyClass&) : bool
+    +{static} validateRunningFirmware(applicationHealthChecksPassed : bool) : OtaBootValidationResult
     +isInitialized() : bool
     +service() : void
     +getStatus() : OtaUpdateStatus
