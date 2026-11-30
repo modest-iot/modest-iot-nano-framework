@@ -24,6 +24,7 @@ void testSecureSocketRequiresCaCertificate() {
     const char caCertificate[] = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----";
     assert(driver.configureSecureSocket(caCertificate));
     assert(driver.getSecureNetworkSocket() != nullptr);
+    assert(driver.getSecureNetworkSocket()->isCertificateValidationEnabled());
     assert(WiFiClientSecure::lastCaCertificate == caCertificate);
     assert(!WiFiClientSecure::insecureModeEnabled);
 }
@@ -34,6 +35,7 @@ void testInsecureSocketConfigurationExplicitlyDisablesValidation() {
     assert(driver.getSecureNetworkSocket() == nullptr);
     assert(driver.configureInsecureSocket());
     assert(driver.getSecureNetworkSocket() != nullptr);
+    assert(!driver.getSecureNetworkSocket()->isCertificateValidationEnabled());
     assert(WiFiClientSecure::insecureModeEnabled);
     assert(WiFiClientSecure::lastCaCertificate == nullptr);
 }
