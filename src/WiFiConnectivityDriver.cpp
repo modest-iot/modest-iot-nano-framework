@@ -133,7 +133,7 @@ bool WiFiConnectivityDriver::configureSecureSocket(const char* caCertificate) {
     }
     secureSocket->setCACert(caCertificate);
     activeNetworkSocket = secureSocket;
-    secureNetworkSocket.configure(*secureSocket);
+    secureNetworkSocket.configure(*secureSocket, true);
     return true;
 }
 
@@ -147,7 +147,7 @@ bool WiFiConnectivityDriver::configureInsecureSocket() {
     }
     secureSocket->setInsecure();
     activeNetworkSocket = secureSocket;
-    secureNetworkSocket.configure(*secureSocket);
+    secureNetworkSocket.configure(*secureSocket, false);
     return true;
 }
 #endif // ARDUINO_ARCH_ESP32
