@@ -5,7 +5,9 @@ skinparam classFontStyle bold
 skinparam packageStyle rectangle
 skinparam linetype ortho
 skinparam shadowing false
-title Modest IoT Nano Framework — Class Diagram (v1.3.0, shared I²C composition)
+title Modest IoT Nano Framework — Class Diagram (v1.3.0 baseline; current checkout includes unreleased work)
+
+' Includes shared I²C composition and W49 sensor/event/actuator contracts; Wokwi scenarios are test assets, not runtime classes.
 
 ' ─────────────────────────────────────────────
 '  CORE
