@@ -15,12 +15,13 @@
 /**
  * @brief Analog input sensor for soil moisture monitoring.
  * @ingroup sensors_module
- * 
- * Reads soil moisture via an analog pin using `analogRead()` (0–1023 ADC range).
+ *
+ * Reads soil moisture via an analog pin using `analogRead()`; the raw ADC range
+ * depends on the target board and configured resolution.
  * Uses epsilon-based change detection to suppress spurious events from ADC noise.
  * Common use cases include smart greenhouse irrigation control and agriculture
  * monitoring. No external libraries required.
- * 
+ *
  * @runs_on{sampler}_task
  */
 class SoilMoistureSensor : public Sensor {
@@ -60,7 +61,7 @@ public:
 
     /**
      * @brief Returns the latest moisture reading.
-     * @return Moisture level as a raw ADC value (0–1023).
+     * @return Moisture level as a raw ADC value for the target board.
      */
     [[nodiscard]] int getMoistureLevel() const;
 };
