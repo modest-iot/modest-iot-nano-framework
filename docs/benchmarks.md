@@ -221,7 +221,7 @@
 | Feature | Description | Impact |
 |---------|-------------|--------|
 | **PowerManager** | Battery voltage sensing via ADC | Configurable voltage divider, low-battery alerts |
-| **Deep sleep support** | Example: `DeepSleepMonitor` | ESP32 deep sleep ~10-20 μA |
+| **Deep sleep support** | Example: `WeatherStation` | ESP32 deep sleep ~10-20 μA |
 | **Per-sensor scheduling** | Independent polling intervals | Reduces active time |
 | **Minimum period enforcement** | SamplingScheduler enforces minimums | Prevents excessive polling |
 
@@ -267,7 +267,7 @@
 
 ## 10. Validation Methodology
 
-The benchmark table above combines **source code analysis** (exact values from constants and configuration) with **framework claims** (from positioning.md and documentation). For hardware-validated measurements, the following methodology is recommended:
+The benchmark table above combines **source code analysis** (exact values from constants and configuration) with carried-forward resource estimates and documented validation evidence. For hardware-validated measurements, the following methodology is recommended:
 
 ### Reference Applications
 
@@ -308,8 +308,8 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following v
 
 | Claim | Evidence | Status |
 |-------|----------|--------|
-| **~200-300 KB Flash** | Source code analysis + positioning.md | ✓ Supported |
-| **40-60 KB RAM** | Source code analysis + positioning.md | ✓ Supported |
+| **~200-300 KB Flash** | Carried-forward estimate; no current measurement artifact is available | Estimate only |
+| **40-60 KB RAM** | Carried-forward estimate; no current measurement artifact is available | Estimate only |
 | **Zero heap allocation** | All serialization uses stack/static buffers | ✓ Verified |
 | **~30-40 KB Flash saved** | ArduinoJson removal (W46) | ✓ Verified |
 | **~73% Flash reduction** | Projected ESP-IDF variant: ~180 KB vs ~680 KB | Projection only |
