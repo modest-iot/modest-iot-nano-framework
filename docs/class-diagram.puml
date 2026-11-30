@@ -1026,7 +1026,9 @@ package "Connectivity" #EDF3FF {
 
   class SecureNetworkSocket {
     -networkSocket : NetworkClient*
+    -certificateValidationEnabled : bool
     +isConfigured() const : bool
+    +isCertificateValidationEnabled() const : bool
   }
 
   class BleHalCharacteristic {
