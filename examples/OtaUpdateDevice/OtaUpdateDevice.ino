@@ -60,7 +60,7 @@ static const char* OTA_HOSTNAME = "modest-iot-ota";
 /** @brief Password required for OTA update authentication. */
 static const char* OTA_PASSWORD = ExampleSecrets::OTA_PASSWORD;
 /** @brief Minimum recommended OTA password length for this example. */
-static const size_t OTA_PASSWORD_MINIMUM_LENGTH = 16;
+static constexpr size_t OTA_PASSWORD_MINIMUM_LENGTH = OtaUpdateHandler::MINIMUM_PASSWORD_LENGTH_IN_BYTES;
 //@} // OTA Configuration
 
 /** @name Sensor Configuration */
