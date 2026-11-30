@@ -145,7 +145,7 @@ Expand the component library (22 sensors and 9 actuators in the current README i
 
 ## Deliberately out of scope
 
-- TLS/SSL implementation in the framework (use ESP32's built-in `WiFiClientSecure`; W22 examples are complete).
+- TLS/SSL protocol implementation remains delegated to the ESP32 Arduino core; examples use `WiFiConnectivityDriver` to manage TLS sockets without a direct `WiFiClientSecure` dependency.
 - Targeted (per-instance) commands until a use case appears.
 - Switchable sensor power rails and ADC/DMA sampling.
 - Non-ESP32 targets remain deferred. The separate Hardware & Platform Readiness initiative explores a native ESP-IDF component for supported ESP32 devices; this is not a commitment to non-ESP32 portability. Re-evaluate additional MCU families if concrete community demand and a support/validation plan emerge.
