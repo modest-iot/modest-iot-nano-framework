@@ -312,7 +312,8 @@ static const char* WIFI_SSID = "Wokwi-GUEST";
 /// @brief WiFi password for network connection.
 static const char* WIFI_PASSWORD = "";
 /// @brief MQTT broker IP address.
-static const char* MQTT_BROKER_IP = "192.168.1.100"; 
+/** @brief Plaintext demo broker on port 1883; use only on an isolated trusted network. */
+static const char* MQTT_BROKER_IP = "192.168.1.100";
 /// @brief MQTT broker port.
 static const uint16_t MQTT_BROKER_PORT = 1883;
 /// @brief MQTT topic for publishing telemetry data.
