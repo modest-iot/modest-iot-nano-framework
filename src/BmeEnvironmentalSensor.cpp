@@ -23,6 +23,12 @@ I2cStatus mapWireStatus(const uint8_t status) {
         default: return I2cStatus::BusError;
     }
 }
+
+int16_t signExtend12BitValue(const uint16_t value) {
+    return (value & 0x0800U) != 0
+               ? static_cast<int16_t>(static_cast<int32_t>(value) - 0x1000)
+               : static_cast<int16_t>(value);
+}
 }
 
 BmeEnvironmentalSensor::~BmeEnvironmentalSensor() = default;
@@ -177,20 +183,25 @@ bool BmeEnvironmentalSensor::readCalibrationData() {
     digT3 = static_cast<int16_t>(calibration[4] | (static_cast<uint16_t>(calibration[5]) << 8));
     digP1 = static_cast<uint16_t>(calibration[6] | (static_cast<uint16_t>(calibration[7]) << 8));
     digP2 = static_cast<int16_t>(calibration[8] | (static_cast<uint16_t>(calibration[9]) << 8));
-    digP3 = calibration[10];
-    digP4 = calibration[11];
-    digP5 = calibration[12];
-    digP6 = calibration[13];
-    digP7 = calibration[14];
-    digP8 = calibration[15];
-    digP9 = calibration[16];
+    digP3 = static_cast<int16_t>(calibration[10] | (static_cast<uint16_t>(calibration[11]) << 8));
+    digP4 = static_cast<int16_t>(calibration[12] | (static_cast<uint16_t>(calibration[13]) << 8));
+    digP5 = static_cast<int16_t>(calibration[14] | (static_cast<uint16_t>(calibration[15]) << 8));
+    digP6 = static_cast<int16_t>(calibration[16] | (static_cast<uint16_t>(calibration[17]) << 8));
+    digP7 = static_cast<int16_t>(calibration[18] | (static_cast<uint16_t>(calibration[19]) << 8));
+    digP8 = static_cast<int16_t>(calibration[20] | (static_cast<uint16_t>(calibration[21]) << 8));
+    digP9 = static_cast<int16_t>(calibration[22] | (static_cast<uint16_t>(calibration[23]) << 8));
 
-    digH1 = humidity[0];
-    digH2 = static_cast<int16_t>(humidity[1] | (static_cast<uint16_t>(humidity[2]) << 8));
-    digH3 = humidity[3];
-    digH4 = (humidity[4] << 4) | (humidity[5] & 0x0F);
-    digH5 = (humidity[5] << 4) | (humidity[6] >> 4);
-    digH6 = humidity[6];
+    digH1 = calibration[25];
+    digH2 = static_cast<int16_t>(humidity[0] | (static_cast<uint16_t>(humidity[1]) << 8));
+    digH3 = humidity[2];
+    digH4 = signExtend12BitValue((static_cast<uint16_t>(humidity[3]) << 4) |
+                                (humidity[4] & 0x0F));
+    digH5 = signExtend12BitValue((static_cast<uint16_t>(humidity[5]) << 4) |
+                                (humidity[4] >> 4));
+    const uint8_t rawHumidityCoefficientH6 = humidity[6];
+    digH6 = rawHumidityCoefficientH6 <= 0x7F
+                ? static_cast<int8_t>(rawHumidityCoefficientH6)
+                : static_cast<int8_t>(static_cast<int16_t>(rawHumidityCoefficientH6) - 0x100);
 
     return true;
 }
