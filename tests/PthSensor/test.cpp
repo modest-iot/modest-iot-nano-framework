@@ -66,6 +66,24 @@ class TestableInjectedPthSensor : public PthSensor {
 public:
     TestableInjectedPthSensor(I2cBus& bus, const int pin)
         : PthSensor(bus, pin) {}
+    using PthSensor::digT1;
+    using PthSensor::digT2;
+    using PthSensor::digT3;
+    using PthSensor::digP1;
+    using PthSensor::digP2;
+    using PthSensor::digP3;
+    using PthSensor::digP4;
+    using PthSensor::digP5;
+    using PthSensor::digP6;
+    using PthSensor::digP7;
+    using PthSensor::digP8;
+    using PthSensor::digP9;
+    using PthSensor::digH1;
+    using PthSensor::digH2;
+    using PthSensor::digH3;
+    using PthSensor::digH4;
+    using PthSensor::digH5;
+    using PthSensor::digH6;
     using PthSensor::processEvent;
 };
 
@@ -147,6 +165,43 @@ void testInitializeReadsCalibrationData() {
 
     assert(sensor.isInitialized() == true);
     std::cout << "PASSED" << std::endl;
+}
+
+void testInitializeParsesBme280CalibrationCoefficients() {
+    static const uint8_t calibrationData[] = {
+        0x70, 0x6B, 0x43, 0x67, 0x18, 0xFC, 0x7D, 0x8E, 0x43, 0xD6, 0xD0, 0x0B, 0x27,
+        0x0B, 0x8C, 0x00, 0xF9, 0xFF, 0x8C, 0x3C, 0xF8, 0xC6, 0x70, 0x17, 0x00, 0x4B,
+    };
+    static const uint8_t humidityCalibrationData[] = {0x6A, 0x01, 0x00, 0x14, 0x25, 0x03, 0x1E};
+    FakeI2cBus bus;
+    TestableInjectedPthSensor sensor(bus, 23);
+    assert(bus.start({21, 22, 400000}) == I2cStatus::Ok);
+    bus.queueRead({0x60});
+    bus.queueRead(std::vector<uint8_t>(calibrationData, calibrationData + sizeof(calibrationData)));
+    bus.queueRead(std::vector<uint8_t>(humidityCalibrationData,
+                                      humidityCalibrationData + sizeof(humidityCalibrationData)));
+    assert(sensor.start());
+
+    assert(sensor.isInitialized());
+    assert(sensor.digT1 == 27504);
+    assert(sensor.digT2 == 26435);
+    assert(sensor.digT3 == -1000);
+    assert(sensor.digP1 == 36477);
+    assert(sensor.digP2 == -10685);
+    assert(sensor.digP3 == 3024);
+    assert(sensor.digP4 == 2855);
+    assert(sensor.digP5 == 140);
+    assert(sensor.digP6 == -7);
+    assert(sensor.digP7 == 15500);
+    assert(sensor.digP8 == -14600);
+    assert(sensor.digP9 == 6000);
+    assert(sensor.digH1 == 75);
+    assert(sensor.digH2 == 362);
+    assert(sensor.digH3 == 0);
+    assert(sensor.digH4 == 325);
+    assert(sensor.digH5 == 50);
+    assert(sensor.digH6 == 30);
+    std::cout << "Test: initialize() decodes BME280 calibration coefficients... PASSED" << std::endl;
 }
 
 void testInitializeFailsOnBadChipId() {
@@ -514,6 +569,7 @@ int main() {
 
     testConstructorInitializesState();
     testInitializeReadsCalibrationData();
+    testInitializeParsesBme280CalibrationCoefficients();
     testInitializeFailsOnBadChipId();
     testProcessEventSuppressesWhenUninitialized();
     testFirstReadingEmitsDataReadEvent();
