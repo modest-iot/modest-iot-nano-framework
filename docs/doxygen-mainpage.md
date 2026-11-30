@@ -38,12 +38,14 @@ adapters, gateway clients, and 19 built-in sensors plus 7 actuators.
 
 ## Module Navigation
 
-- @ref core_module — Device, Sensor, Actuator, Event, Command, TelemetryPackage, SamplingScheduler, EventAggregator, RulesEngine, ChangeFilter, and ML inference
+- @ref core_module — Device, Sensor, Actuator, Event, Command, scheduling, rules, filtering, inference, persistence, power, OTA, and time services
 - @ref hardware_io_module — Shared `I2cBus` contract and Arduino-ESP32 `ArduinoI2cBus` backend
 - @ref sensors_module — 19 sensor implementations (environmental, security, biometric, etc.)
 - @ref actuators_module — 7 actuator implementations (LED, display, servo, buzzer, etc.)
 - @ref connectivity_module — Wi-Fi and BLE transport drivers
 - @ref gateway_module — MQTT, HTTP, and BLE NUS telemetry gateways
+
+The main architecture snapshot is `docs/class-diagram.puml`. It depicts the v1.3.0 released baseline together with explicitly identified unreleased work in the current checkout.
 
 ## Key Features
 
@@ -56,6 +58,10 @@ adapters, gateway clients, and 19 built-in sensors plus 7 actuators.
 - **Automation and filtering**: Time-windowed event aggregation, fixed-capacity rules, and per-slot deadband-based telemetry suppression.
 - **On-device sensing and inference**: MPU6050 accelerometer/gyroscope statistics with an optional emlearn-backed inference adapter.
 - **Host testing**: Platform-independent core compiles natively for unit testing (54 registered CTest cases); `tests/run_all.sh` and `tests/run_coverage.sh` currently enumerate 53 runners and omit `I2cBus`.
+
+## Behavioral Validation
+
+Compilation and host tests are complemented by selective Wokwi automation scenarios for `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, and `WeatherStation`. These scenarios exercise selected, controllable integration paths and keep the sketches' runtime logic the same for simulation and physical hardware. Some paths require manual interaction or are not modeled; scenario results are simulator evidence only and do not certify wiring, electrical safety, calibration, physical display readability, actuator movement, or network-service behavior. See each example's `README.md` and `scenario.yaml` for coverage and run instructions.
 
 ## Documentation Conventions
 
