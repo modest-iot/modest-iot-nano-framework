@@ -365,6 +365,7 @@ static const char* WIRELESS_PASSWORD = "";
 /**
  * @brief MQTT broker IP address.
  */
+/** @brief Plaintext demo broker on port 1883; use only on an isolated trusted network. */
 static const char* MQTT_BROKER_IP = "192.168.1.200";
 
 /**
