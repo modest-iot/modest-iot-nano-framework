@@ -143,6 +143,7 @@ void testValidDht22WaveformAllowsResponseDelayAndIdleHighAndReadsMeasurements() 
     fakeDigitalReadHandler = nullptr;
     assert(fakeDigitalWrite[27] == LOW);
     assert(capture.lastEvent.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
+    assert(capture.lastEvent.sourceId == 27);
     assert(sensor.getTemperatureInCelsius() == 30.0f);
     assert(sensor.getRelativeHumidityInPercentage() == 55.0f);
     printf("  DHT22 accepts delayed response and idle-high data waveform\n");
