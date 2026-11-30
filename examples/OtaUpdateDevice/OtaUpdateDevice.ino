@@ -33,12 +33,23 @@
  */
 
 #include <Arduino.h>
+#include <cstring>
 #include <ModestIoT.h>
+
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+namespace ExampleSecrets {
+static const char WIFI_SSID[] = "";
+static const char WIFI_PASSWORD[] = "";
+static const char OTA_PASSWORD[] = "";
+}
+#endif
 
 /** @name Network Configuration */
 //@{
-static const char* WIRELESS_SSID = "ModestIoT_Network";
-static const char* WIRELESS_PASSWORD = "SecureMesh2026";
+static const char* WIRELESS_SSID = ExampleSecrets::WIFI_SSID;
+static const char* WIRELESS_PASSWORD = ExampleSecrets::WIFI_PASSWORD;
 //@} // Network Configuration
 
 /** @name OTA Configuration */
@@ -47,7 +58,9 @@ static const char* WIRELESS_PASSWORD = "SecureMesh2026";
 static const char* OTA_HOSTNAME = "modest-iot-ota";
 
 /** @brief Password required for OTA update authentication. */
-static const char* OTA_PASSWORD = "ota-secret-2026";
+static const char* OTA_PASSWORD = ExampleSecrets::OTA_PASSWORD;
+/** @brief Minimum recommended OTA password length for this example. */
+static const size_t OTA_PASSWORD_MINIMUM_LENGTH = 16;
 //@} // OTA Configuration
 
 /** @name Sensor Configuration */
@@ -150,9 +163,16 @@ public:
      * @param hostname The device hostname for OTA discovery.
      * @param password The password required for OTA authentication.
      */
-    void configureOtaUpdate(const char* hostname, const char* password) {
-        OtaUpdateHandler::begin(hostname);
+    bool configureOtaUpdate(const char* hostname, const char* password) {
+        if (password == nullptr || strlen(password) < OTA_PASSWORD_MINIMUM_LENGTH) {
+            Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) + " OTA password must be at least 16 characters.").c_str());
+            return false;
+        }
         OtaUpdateHandler::setPassword(password);
+        if (!OtaUpdateHandler::begin(hostname)) {
+            Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) + " OTA refused to start without a password.").c_str());
+            return false;
+        }
 
         OtaUpdateHandler::onProgress([](uint32_t progressInNumberOfBytesWritten,
                                          uint32_t totalNumberOfBytes) {
@@ -178,6 +198,7 @@ public:
         Serial.printf("%s OTA updates enabled on hostname: %s\n",
                       OTA_UPDATE_DEVICE_LOG_PREFIX, hostname);
         Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) + " To update firmware, select this device from Arduino IDE > Tools > Port").c_str());
+        return true;
     }
 
     /**
@@ -213,9 +234,7 @@ public:
                       transport.getLocalIpAddress().toString().c_str());
 
         // Configure OTA updates
-        configureOtaUpdate(hostname, password);
-
-        return true;
+        return configureOtaUpdate(hostname, password);
     }
 };
 
@@ -227,6 +246,12 @@ static OtaUpdateDevice* otaDeviceApplication = nullptr;
 
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
+
+    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0' ||
+        strlen(OTA_PASSWORD) < OTA_PASSWORD_MINIMUM_LENGTH) {
+        Serial.println("[OtaUpdateDevice] Configure Wi-Fi and a unique 16+ character OTA password in local secrets.h.");
+        return;
+    }
 
     transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
 
