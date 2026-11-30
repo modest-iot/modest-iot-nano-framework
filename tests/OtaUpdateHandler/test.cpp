@@ -25,9 +25,12 @@ int main() {
     }
 
     // =========================================================================
-    // Test 2: begin() initializes OtaUpdateHandler
+    // Test 2: begin() refuses to start without a password
     // =========================================================================
     {
+        assert(OtaUpdateHandler::begin("test-device") == false);
+        assert(OtaUpdateHandler::isInitialized() == false);
+        OtaUpdateHandler::setPassword("test-device-specific-password");
         assert(OtaUpdateHandler::begin("test-device") == true);
         assert(OtaUpdateHandler::isInitialized() == true);
         std::printf("  [PASS] begin() initializes OtaUpdateHandler\n");
@@ -235,8 +238,7 @@ int main() {
     // Test 19: setPassword() before begin() is safe
     // =========================================================================
     {
-        // Per KDoc, setPassword() can be called before or after begin()
-        // This test verifies the order works without crash
+        // A non-empty password can be configured before initialization.
         OtaUpdateHandler::setPassword("pre-begin-password");
         OtaUpdateHandler::begin("ordered-device");
         assert(OtaUpdateHandler::isInitialized() == true);
