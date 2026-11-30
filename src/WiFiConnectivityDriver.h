@@ -11,14 +11,13 @@
  */
 
 #include <WiFi.h>
-#if defined(ARDUINO_ARCH_ESP32)
-#include <WiFiClientSecure.h>
-#endif // ARDUINO_ARCH_ESP32
 #include "ConnectivityDriver.h"
+#include "SecureNetworkSocket.h"
 
-// Forward declarations notify the compiler of types without forcing
-// heavy downstream library include leaks into the application layer.
-class Client;
+// Forward declarations keep socket implementation details out of callers.
+#if defined(ARDUINO_ARCH_ESP32)
+class NetworkClientSecure;
+#endif // ARDUINO_ARCH_ESP32
 
 /**
  * @brief Connectivity adapter that manages Wi-Fi provisioning and socket access.
@@ -34,8 +33,13 @@ private:
     unsigned long lastConnectAttemptTimestamp; ///< Timestamp of the last connection attempt.
     unsigned long reconnectIntervalMilliseconds; ///< Cooldown interval between reconnection attempts in milliseconds.
 
-    // Encapsulated concrete socket footprint hidden from outer layers
+    // The driver owns both transports and exposes only the generic network client.
     WiFiClient* hardwareSocket{}; ///< Pointer to the hardware socket.
+    NetworkClient* activeNetworkSocket{}; ///< Currently selected network socket.
+#if defined(ARDUINO_ARCH_ESP32)
+    NetworkClientSecure* secureSocket{}; ///< Optional driver-owned TLS socket.
+    SecureNetworkSocket secureNetworkSocket; ///< Capability handle for the configured TLS socket.
+#endif // ARDUINO_ARCH_ESP32
 
 public:
     /**
@@ -74,11 +78,10 @@ public:
     bool transmit(const char* target, const char* data) override;
 
     /**
-     * @brief Explicit Protocol Bridge: Exposes the internal socket interface
-     * upcasted cleanly to the generic Arduino Client contract.
-     * @return Reference to the underlying network socket.
+     * @brief Returns the selected network socket through the generic network API.
+     * @return Reference to the driver's plain or configured secure network socket.
      */
-    [[nodiscard]] Client& getNetworkSocket() const;
+    [[nodiscard]] NetworkClient& getNetworkSocket() const;
 
     /**
      * @brief Sets the cooldown interval between Wi-Fi connection attempts.
@@ -125,17 +128,31 @@ public:
 
 #if defined(ARDUINO_ARCH_ESP32)
     /**
-     * @brief Creates and optionally configures a `WiFiClientSecure` for TLS/SSL connections.
-     * @param caCert Optional CA certificate in PEM format for certificate pinning.
-     *               Pass `nullptr` when using `insecure = true` for self-signed demos.
-     * @param insecure If `true`, calls `setInsecure()` to skip certificate validation
-     *                 (for development only; use `caCert` for production).
-     * @return Pointer to a newly allocated `WiFiClientSecure`. The caller owns the
-     *         pointer and is responsible for deletion.
-     * @note For production use, provide a CA certificate via `caCert` rather than
-     *       enabling `insecure` mode. See MqttTlsDevice example for usage.
+     * @brief Configures the driver-owned socket to validate server certificates.
+     * @param caCertificate Non-empty CA certificate in PEM format used as a trust anchor.
+     *               This configures CA validation; it is not leaf-certificate pinning.
+     * @return `true` when a non-empty CA certificate is supplied and the TLS socket is selected;
+     *         `false` when the certificate is null or empty. Certificate validation occurs
+     *         when the socket connects to a server.
+     * @note Configure the transport before constructing gateways that retain its socket.
      */
-    static WiFiClientSecure* createSecureSocket(const char* caCert = nullptr, const bool insecure = false);
+    bool configureSecureSocket(const char* caCertificate);
+
+    /**
+     * @brief Returns the TLS socket capability after a TLS mode is configured.
+     * @return Pointer to the configured handle, or `nullptr` before configuration.
+     * @note The handle and its socket are owned by this driver.
+     */
+    [[nodiscard]] const SecureNetworkSocket* getSecureNetworkSocket() const;
+
+    /**
+     * @brief Configures the driver-owned socket to skip server-certificate validation.
+     * @return `true` when the TLS socket is selected with peer verification disabled.
+     * @note Configure the transport before constructing gateways that retain its socket.
+     * @warning This disables peer identity verification and is only suitable for
+     *          isolated development/testing; never use it for production traffic.
+     */
+    bool configureInsecureSocket();
 #endif // ARDUINO_ARCH_ESP32
 };
 
