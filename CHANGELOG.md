@@ -28,6 +28,9 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 - **src/CommandHandler.h**, **src/Actuator.h/.cpp**, and **src/RulesEngine.h/.cpp**: Added a backward-compatible checked command result path and optional rule-action result observer. Legacy `void` handlers report `Unknown` unless a backend provides verifiable evidence.
 - **src/ServoMotor.h/.cpp**: Reports PWM setup and write outcomes, separates requested from driver-accepted angles, and leaves the applied angle unchanged when a write fails. Driver acceptance does not prove physical movement.
 
+#### Wokwi Example Validation
+- **examples/AirConditioningDevice/**, **examples/DriverAssistantDevice/**, **examples/ColdChainMonitor/**, **examples/SmartGreenhouseDevice/**, and **examples/WeatherStation/**: Added Wokwi circuits and automation scenarios to exercise representative sensor, event-routing, display, and actuator behavior. The scenarios validate simulated behavior only; physical wiring, calibration, electrical safety, and actual actuator movement still require hardware testing. ColdChainMonitor's PIR-triggered paths require manual interaction in Wokwi.
+
 ### Changed
 
 #### Event Delivery and Sampler Diagnostics
@@ -75,8 +78,8 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ### Changed
 
-#### Host Test Runner Alignment
-- **CMakeLists.txt**: Registered `JsonParserTest` with CTest and the `run_tests` target, and added `src/BleHal.cpp` to the BLE host-test targets. The CMake/CTest path now covers the same 53 host suites as `tests/run_all.sh` and `tests/run_coverage.sh`.
+#### CTest Registration and Runner Inventory
+- **CMakeLists.txt**: Registered `JsonParserTest` with CTest and the `run_tests` target, and added `src/BleHal.cpp` to the BLE host-test targets. CTest registers 54 suites; `tests/run_all.sh` and `tests/run_coverage.sh` each run 53 and omit `I2cBus`.
 
 #### Release Documentation Alignment
 - **docs/release.md**: Expanded the pre-release checklist to verify ADR coverage, class-diagram and Doxygen alignment, public API keywords, user-story acceptance criteria, benchmark evidence, and consistent test-runner coverage.
