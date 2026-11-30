@@ -550,6 +550,7 @@ add_executable(test_OtaUpdateHandler
         ${TEST_FAKES_SRC}
 )
 target_include_directories(test_OtaUpdateHandler PRIVATE tests/fakes src)
+target_compile_definitions(test_OtaUpdateHandler PRIVATE ARDUINO_ARCH_ESP32 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE UPDATE_SIGN)
 target_compile_options(test_OtaUpdateHandler PRIVATE -Wall -Wextra -Werror)
 
 # --- New tests for previously untested components ---
