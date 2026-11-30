@@ -56,6 +56,12 @@ static const int SAMPLER_QUEUE_LENGTH = 10;
 #include <Arduino.h>
 #include "ModestIoT.h"
 
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.h.example"
+#endif
+
 /** @brief Serial communication baud rate. */
 static const unsigned long SERIAL_BAUD_RATE = 115200;
 
@@ -234,10 +240,11 @@ static const int RGB_LED_RED_PIN = 25;
 static const int RGB_LED_GREEN_PIN = 26;
 static const int RGB_LED_BLUE_PIN = 27;
 
-static const char* WIRELESS_SSID = "HomeAutomation";
-static const char* WIRELESS_PASSWORD = "SmartHomePass2026";
+static const char* WIRELESS_SSID = ExampleSecrets::WIFI_SSID;
+static const char* WIRELESS_PASSWORD = ExampleSecrets::WIFI_PASSWORD;
 
 static const char* MQTT_BROKER_ADDRESS = "192.168.1.100";
+/** @brief Plaintext demo MQTT port; restrict this example to an isolated trusted network. */
 static const int MQTT_BROKER_PORT = 1883;
 static const char* MQTT_PUBLISH_TOPIC = "home/lamp/01/status";
 static const char* MQTT_SUBSCRIBE_TOPIC = "home/lamp/01/color";
@@ -253,6 +260,11 @@ static MqttGatewayClient* gatewayClient = nullptr;
 
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
+
+    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0') {
+        Serial.println("[RemoteLedController] Configure Wi-Fi credentials in local secrets.h; do not commit it.");
+        return;
+    }
 
     transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
 
