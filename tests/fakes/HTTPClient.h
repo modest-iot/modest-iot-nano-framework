@@ -3,6 +3,7 @@
 
 #include <time.h>
 #include "Client.h"
+#include "WiFi.h"
 #include <cstdint>
 #include <string>
 
@@ -18,6 +19,8 @@ private:
 public:
     // Static simulation controls
     static inline int beginCount = 0;
+    static inline int beginWithNetworkClientCount = 0;
+    static inline NetworkClient* lastNetworkClient = nullptr;
     static inline std::string lastUrl = "";
     static inline int getCount = 0;
     static inline int postCount = 0;
@@ -34,6 +37,8 @@ public:
 
     static void resetMockState() {
         beginCount = 0;
+        beginWithNetworkClientCount = 0;
+        lastNetworkClient = nullptr;
         lastUrl.clear();
         getCount = 0;
         postCount = 0;
@@ -75,6 +80,13 @@ public:
 
     void begin(const char* aUrl) {
         begin(std::string(aUrl ? aUrl : ""));
+    }
+
+    bool begin(NetworkClient& networkClient, const char* aUrl) {
+        beginWithNetworkClientCount++;
+        lastNetworkClient = &networkClient;
+        begin(aUrl);
+        return true;
     }
 
     void end() {
