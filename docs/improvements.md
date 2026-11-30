@@ -6,7 +6,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 >
 > **Internal planning**: A full internal planning document with detailed prioritization, cost/impact analysis, interdependency graphs, and implementation paths is maintained separately for framework maintainers.
 >
-> **Status snapshot**: Updated 2026-11-27. Tier completion describes the scoped work recorded for those tiers; it does not mean all platform-readiness or release gates are closed. v1.3.0 is the latest release; the I²C and sensor/event/actuator readiness work is unreleased, with physical validation still open.
+> **Status snapshot**: Updated 2026-11-29. Tier completion describes the scoped work recorded for those tiers; it does not mean all platform-readiness or release gates are closed. v1.3.0 is the latest release; the I²C and sensor/event/actuator readiness work is unreleased, with physical validation still open.
 
 ## Document Map
 
@@ -48,7 +48,7 @@ Improvements are grouped by theme. Target versions indicate when each improvemen
 
 Improve reliability on physical ESP32 devices while preparing incrementally for a native ESP-IDF component without destabilizing the existing Arduino library. Readiness work covers runtime and peripheral lifecycles, bounded I²C failure handling, sensor and actuator behavior, networking and OTA safety, preserved CI support, and validation on physical hardware where simulation is insufficient. Internal implementation gates and acceptance criteria are maintained in `.junie/plans/hardware-platform-readiness.md`.
 
-The shared I²C backend and injected peripheral migration, runtime lifecycle/ISR work, and sensor/event/actuator/sampler-diagnostics gate are implemented in the current checkout and recorded under `[Unreleased]` in `CHANGELOG.md`. Host tests and the configured ESP32/ESP32-S3 × Arduino-ESP32 3.3.13/4.0.0 GitHub build matrix completed successfully. Physical electrical, stuck-line, sensor-recovery, and actuator-response checks remain outstanding, as do the power/storage and networking/security gates; CI and host evidence do not close those physical or broader readiness requirements.
+The shared I²C backend and injected peripheral migration, runtime lifecycle/ISR work, and sensor/event/actuator/sampler-diagnostics gate are implemented in the current checkout and recorded under `[Unreleased]` in `CHANGELOG.md`. Host tests and the configured ESP32/ESP32-S3 × Arduino-ESP32 3.3.13/4.0.0 GitHub build matrix completed successfully. Wokwi automation scenarios exercise representative sensor, event-routing, display, and actuator behavior in `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, and `WeatherStation`; these validate simulated behavior only, and ColdChainMonitor's PIR-triggered paths still require manual interaction. Physical electrical, stuck-line, sensor-recovery, and actuator-response checks remain outstanding, as do the power/storage and networking/security gates; CI, host, and simulator evidence do not close those physical or broader readiness requirements.
 
 ### Sensor, Event, Actuator, and Sampler Readiness (W49)
 
