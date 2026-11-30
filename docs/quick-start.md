@@ -248,7 +248,7 @@ Now that your first device is running, explore the following resources:
 
 1. **HomeSecurityDevice** — Demonstrates the high-priority telemetry lane: routine sensor state uses `enqueueTelemetryPayload()` while critical alerts (water leak, door opened) bypass the standard queue via `enqueueHighPriorityPayload()`. The network task processes high-priority packets first, ensuring alerts reach the MQTT broker before routine telemetry.
 2. **CropMonitoringStation** — Add real sensors (DHT, BH1750, soil moisture) with the framework's sampling scheduler and MQTT telemetry.
-3. **MqttTelemetryDevice** — Connect to an MQTT broker and publish environmental telemetry data with configurable topics.
+3. **[AirQualityMonitor](../examples/AirQualityMonitor/)** — Publish gas-sensor telemetry over MQTT and exercise keep-alive and reconnection behavior.
 4. **IntrusionDetector** — Composite event pattern matching using `EventAggregator`: motion and door opened within a time window triggers an intrusion alert.
 
 ---
