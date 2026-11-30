@@ -31,6 +31,14 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 #### Wokwi Example Validation
 - **examples/AirConditioningDevice/**, **examples/DriverAssistantDevice/**, **examples/ColdChainMonitor/**, **examples/SmartGreenhouseDevice/**, and **examples/WeatherStation/**: Added Wokwi circuits and automation scenarios to exercise representative sensor, event-routing, display, and actuator behavior. The scenarios validate simulated behavior only; physical wiring, calibration, electrical safety, and actual actuator movement still require hardware testing. ColdChainMonitor's PIR-triggered paths require manual interaction in Wokwi.
 
+#### Network Security
+- **src/HttpGatewayClient.h/.cpp**: HTTPS gateways require a driver-issued TLS capability handle, preventing accidental plaintext fallback while keeping the concrete TLS socket type private to the connectivity driver.
+- **src/WiFiConnectivityDriver.h/.cpp** and **src/SecureNetworkSocket.h**: Replaced caller-owned TLS socket factories with driver-owned plain/TLS sockets, generic transport access, and explicit `configureSecureSocket()` / `configureInsecureSocket()` methods. Certificate-validating configuration requires a non-empty CA; insecure mode remains an explicit development-only choice.
+- **src/OtaUpdateHandler.h/.cpp**: Refuse to start OTA without a configured non-empty password; the example credentials now live in ignored local configuration files.
+- **examples/MqttTlsDevice/** and **examples/ClimateDataUploader/**: Require certificate validation, use HTTPS for API token and telemetry requests, remove embedded Wi-Fi credentials, and avoid logging bearer-token material or buffered telemetry payloads. The Climate uploader also rejects unsafe token characters before constructing the Authorization header.
+- **examples/OtaUpdateDevice/**: Removed embedded credentials and requires a unique 16-character-or-longer OTA password. ArduinoOTA still does not provide signed-image verification, transport confidentiality, or rollback/health guarantees; the example documents this limitation.
+- **examples/HomeSecurityDevice/**, **examples/RemoteLedController/**, and **examples/SmartBandMqtt/**: Moved Wi-Fi credentials to ignored local configuration and fail closed until configured. Their port-1883 MQTT transport remains plaintext and is explicitly limited to trusted, isolated demonstration networks.
+
 ### Changed
 
 #### Event Delivery and Sampler Diagnostics
