@@ -44,6 +44,7 @@ static const int EMERGENCY_VENTILATION_PIN = 19;
 
 // --- MQTT configuration ---
 static const char* MQTT_BROKER = "broker.example.com";
+/** @brief Plaintext demo MQTT; use only on an isolated trusted network. */
 static const int MQTT_PORT = 1883;
 static const char* MQTT_TOPIC = "factory/alarm";
 
