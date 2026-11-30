@@ -90,6 +90,8 @@ public:
      * @brief Sets the Authorization header for subsequent HTTP requests.
      * @param authorizationHeaderValue Authorization header value (e.g., "Bearer <token>" or "ApiKey <key>").
      *        Pass nullptr to remove the authorization header.
+     * @note Requests containing an Authorization header are rejected unless the endpoint uses HTTPS
+     *       with a certificate-validating TLS socket.
      */
     void setAuthorizationHeader(const char* authorizationHeaderValue);
 

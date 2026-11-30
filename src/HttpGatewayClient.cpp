@@ -110,16 +110,29 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
         return false;
     }
 
-    // HTTPS must use the driver's configured TLS capability; never silently
-    // downgrade an HTTPS URL to the default transport.
+    // HTTPS requires the driver's certificate-validating TLS capability; never
+    // silently downgrade or accept an explicitly insecure TLS socket.
     const bool usesHttpsEndpoint = serviceEndpointUrl != nullptr &&
                                    strncmp(serviceEndpointUrl, "https://", 8) == 0;
 #if defined(ARDUINO_ARCH_ESP32)
-    if (usesHttpsEndpoint != (secureNetworkSocket != nullptr && secureNetworkSocket->isConfigured())) {
+    const bool hasConfiguredSecureSocket = secureNetworkSocket != nullptr &&
+                                           secureNetworkSocket->isConfigured();
+    if (usesHttpsEndpoint != hasConfiguredSecureSocket ||
+        (usesHttpsEndpoint && !secureNetworkSocket->isCertificateValidationEnabled())) {
 #else
     if (usesHttpsEndpoint) {
 #endif
-        MODEST_LOG_E("HTTP", "HTTPS requires an explicitly configured secure socket");
+        MODEST_LOG_E("HTTP", "HTTPS requires a certificate-validating TLS socket");
+        sendsFailedCount++;
+        lastResponseStatusCode = 0;
+        return false;
+    }
+
+    // Authorization headers carry credentials and must never cross an
+    // unauthenticated plaintext transport, even when the caller uses a generic
+    // HTTP URL rather than the ClimateDataUploader example.
+    if (authorizationHeader != nullptr && !usesHttpsEndpoint) {
+        MODEST_LOG_E("HTTP", "Authorization headers require HTTPS");
         sendsFailedCount++;
         lastResponseStatusCode = 0;
         return false;
