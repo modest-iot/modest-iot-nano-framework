@@ -8,6 +8,7 @@
  */
 
 #include "OtaUpdateHandler.h"
+#include <cstring>
 
 #ifdef ARDUINO_ARCH_ESP32
 #include <ArduinoOTA.h>
@@ -89,7 +90,7 @@ bool OtaUpdateHandler::begin(const char* hostnameParam) {
 }
 
 void OtaUpdateHandler::setPassword(const char* password) {
-    if (password == nullptr || password[0] == '\0') {
+    if (password == nullptr || strlen(password) < MINIMUM_PASSWORD_LENGTH_IN_BYTES) {
         return;
     }
 #ifdef ARDUINO_ARCH_ESP32

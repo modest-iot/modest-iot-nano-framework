@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <cstdint>
+#include <cstddef>
 
 /**
  * @brief OTA update status codes for tracking the current state of an update.
@@ -84,6 +85,8 @@ using OtaEndCallback = std::function<void()>;
  */
 class OtaUpdateHandler {
 public:
+    static constexpr size_t MINIMUM_PASSWORD_LENGTH_IN_BYTES = 16; ///< Minimum accepted OTA password length.
+
     /**
      * @brief Initializes the OTA update service.
      * @param hostname Device hostname for OTA discovery (default: "modest-iot").
@@ -105,8 +108,8 @@ public:
     /**
      * @brief Sets the password required for OTA updates.
      * @param password Password string for authenticating OTA update requests.
-     * @note Must be called with a non-empty password before begin(). Empty or
-     *       null values are ignored so an unprotected OTA listener cannot start.
+     * @note Must be called with a password at least MINIMUM_PASSWORD_LENGTH_IN_BYTES bytes long before begin().
+     *       Null or shorter values are ignored so a weak or unprotected OTA listener cannot start.
      */
     static void setPassword(const char* password);
 
