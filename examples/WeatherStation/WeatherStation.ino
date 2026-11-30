@@ -32,15 +32,20 @@
 /** @name Hardware Configuration */
 //@{
 /** @brief GPIO pin for the DHT22 sensor data line. */
-static const int DHT_SENSOR_PIN = 4;
+static const int DHT_SENSOR_PIN = 27;
 /** @brief ADC pin for the battery voltage divider circuit. */
 static const int BATTERY_ADC_PIN = 34;
 //@} // Hardware Configuration
 
 /** @name Timing Configuration */
 //@{
-/** @brief Default deep sleep interval in milliseconds (5 minutes). */
-static const unsigned long DEFAULT_DEEP_SLEEP_INTERVAL_IN_MILLISECONDS = 300000UL;
+/** @brief Demonstration sampling interval in milliseconds (30 seconds). */
+static const unsigned long DEFAULT_DEEP_SLEEP_INTERVAL_IN_MILLISECONDS = 30000UL;
+/** @brief Initial sensor settling delay, matching the DHT22 minimum sample interval. */
+static const unsigned long INITIAL_SENSOR_SETTLING_DELAY_IN_MILLISECONDS =
+    DhtSensor::minimumSamplingIntervalFor(DhtSensor::SENSOR_MODEL_DHT22);
+/** @brief Maximum number of attempts for the initial DHT22 measurement. */
+static const uint8_t INITIAL_DHT_READ_ATTEMPT_COUNT = 3;
 /** @brief Delay in the main loop when no work is pending. */
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 //@} // Timing Configuration
@@ -244,6 +249,12 @@ public:
                 Serial.printf("%s Waiting for next sample (Periodic mode)...\n",
                               WEATHER_STATION_LOG_PREFIX);
             }
+        } else if (event.identifier == DigitalLightIntensitySensor::LIGHT_DETECTED_EVENT_IDENTIFIER) {
+            Serial.printf("%s Light threshold crossed: bright.\n", WEATHER_STATION_LOG_PREFIX);
+            displayWeatherReadings();
+        } else if (event.identifier == DigitalLightIntensitySensor::LIGHT_ABSENT_EVENT_IDENTIFIER) {
+            Serial.printf("%s Light threshold crossed: dark.\n", WEATHER_STATION_LOG_PREFIX);
+            displayWeatherReadings();
         }
     }
 
@@ -296,8 +307,34 @@ public:
         // Register the PthSensor for atmospheric pressure
         appendSensorToScheduler(&pthSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
 
-        // Register the light sensor for ambient light detection
-        appendSensorToScheduler(&lightSensor, DigitalLightIntensitySensor::LIGHT_DETECTED_EVENT_IDENTIFIER);
+        // Register the BH1750 to sample on each measurement request; it emits
+        // light-detected/light-absent events only when its threshold state changes.
+        appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+
+        // Let the DHT22 and BH1750 settle before the first sample; later reads
+        // follow the demonstration's 30-second periodic scheduler cadence.
+        delay(INITIAL_SENSOR_SETTLING_DELAY_IN_MILLISECONDS);
+        const Event startupMeasurementRequest(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        pthSensor.on(startupMeasurementRequest);
+        lightSensor.on(startupMeasurementRequest);
+        for (uint8_t attempt = 0; attempt < INITIAL_DHT_READ_ATTEMPT_COUNT; ++attempt) {
+            dhtSensor.on(startupMeasurementRequest);
+            if (dhtSensor.hasValidReading()) {
+                break;
+            }
+
+            if (attempt + 1U < INITIAL_DHT_READ_ATTEMPT_COUNT) {
+                Serial.printf("%s Initial DHT22 read failed (attempt %u/%u); retrying.\n",
+                              WEATHER_STATION_LOG_PREFIX,
+                              static_cast<unsigned int>(attempt + 1U),
+                              static_cast<unsigned int>(INITIAL_DHT_READ_ATTEMPT_COUNT));
+                delay(INITIAL_SENSOR_SETTLING_DELAY_IN_MILLISECONDS);
+            } else {
+                Serial.printf("%s Initial DHT22 reading unavailable after %u attempts.\n",
+                              WEATHER_STATION_LOG_PREFIX,
+                              static_cast<unsigned int>(INITIAL_DHT_READ_ATTEMPT_COUNT));
+            }
+        }
 
         // Launch internal background task workers with a small queue for battery operation
         return initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
