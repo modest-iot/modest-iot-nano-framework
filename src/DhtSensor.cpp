@@ -137,7 +137,7 @@ void DhtSensor::processEvent(Event& event) {
         reportReadSuccess(event);
         cachedTemperatureInCelsius = temperature;
         cachedRelativeHumidityInPercentage = humidity;
-        event = Event(DATA_READ_EVENT_IDENTIFIER);
+        event = Event(DATA_READ_EVENT_IDENTIFIER, pin);
     }
 }
 
