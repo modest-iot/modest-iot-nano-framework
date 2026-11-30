@@ -22,6 +22,12 @@
 #include <memory>
 #include "ModestIoT.h"
 
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.h.example"
+#endif
+
 /** @name Telemetry JSON Keys */
 //@{
 /** @brief JSON key for heart rate in beats per minute. */
@@ -155,9 +161,10 @@ static const int BIOLOGICAL_PULSE_ANALOG_PIN = 34;
 static const int CLIMATE_ONE_WIRE_BUS_PIN    = 4;
 static const int USER_INTERFACE_BUTTON_PIN   = 14;
 
-static const char* WIRELESS_SSID             = "SmartBand_Secure_Mesh";
-static const char* WIRELESS_PASSWORD         = "TelemetryNodePass2026";
+static const char* WIRELESS_SSID             = ExampleSecrets::WIFI_SSID;
+static const char* WIRELESS_PASSWORD         = ExampleSecrets::WIFI_PASSWORD;
 static const char* MQTT_BROKER_IP            = "192.168.1.200";
+/** @brief Plaintext demo MQTT port; restrict this example to an isolated trusted network. */
 static const uint16_t MQTT_BROKER_PORT       = 1883;
 static const char* MQTT_PUBLISH_TOPIC        = "nodes/smartband/vitals";
 
@@ -177,6 +184,11 @@ static SmartBandDevice* smartBandApplication   = nullptr;
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
     Device::setFirmwareVersion("SBM-606 FW 1.0.0");
+
+    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0') {
+        Serial.println("[SmartBand] Configure Wi-Fi credentials in local secrets.h; do not commit it.");
+        return;
+    }
 
     transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
 
