@@ -6,9 +6,9 @@ Each ADR documents **why** a decision was made, not just **what** was decided. T
 
 ## Overview
 
-The Modest IoT Nano Framework is a lightweight, deterministic IoT framework for ESP32-based devices. It provides a Mediator design pattern for sensor-actuator wiring, a per-slot sampling scheduler, a telemetry pipeline with ownership safety and change-only filtering, event-driven rules and on-device inference, and connectivity drivers for Wi-Fi, BLE, and MQTT. The framework runs on FreeRTOS with two isolated tasks: a sampler task for all sensor/actuator I/O and a network task for asynchronous transmission.
+The Modest IoT Nano Framework is a resource-conscious, event-driven framework for ESP32-based devices. It provides a Mediator design pattern for sensor-actuator wiring, a per-slot sampling scheduler, a telemetry pipeline with ownership safety and change-only filtering, event-driven rules and on-device inference, and connectivity drivers for Wi-Fi, BLE, and MQTT. The framework runs on FreeRTOS with a sampler task for sensor/actuator work and a network task for asynchronous transmission; it does not claim hard real-time execution guarantees, and synchronous handler work can delay or coalesce sampling ticks.
 
-The 35 ADRs below span 12 categories that shaped the framework's architecture. Two are superseded by later decisions.
+The 36 ADRs below span 12 categories that shaped the framework's architecture. Two are superseded by later decisions.
 
 | #                                                                                          | Title                                                         | Status   | Category     |
 |--------------------------------------------------------------------------------------------|---------------------------------------------------------------|----------|--------------|
@@ -47,6 +47,7 @@ The 35 ADRs below span 12 categories that shaped the framework's architecture. T
 | [ADR-033](#adr-033-runtime-independent-on-device-inference-interface)                     | Runtime-Independent On-Device Inference Interface              | Accepted | Architecture |
 | [ADR-034](#adr-034-device-owned-shared-i2c-bus-for-composed-devices)                       | Device-Owned Shared I²C Bus for Composed Devices               | Accepted | Architecture |
 | [ADR-035](#adr-035-additive-sensor-validity-event-delivery-and-checked-actuation)           | Additive Sensor Validity, Event Delivery, and Checked Actuation | Accepted | API Design |
+| [ADR-036](#adr-036-selective-wokwi-automation-for-example-behavior)                         | Selective Wokwi Automation for Example Behavior                | Accepted | Testing |
 
 ### Status Legend
 
@@ -1306,6 +1307,36 @@ Keep `Sensor::on(Event)`, event identifiers, `CommandHandler::handle(Command)`, 
 
 ---
 
+<a id="adr-036-selective-wokwi-automation-for-example-behavior"></a>
+## ADR-036: Selective Wokwi Automation for Example Behavior
+
+**Status**: Accepted | **Date**: 2026-11-29 | **Supersedes**: N/A
+
+### Context
+
+Compilation verifies that examples build, and host tests cover isolated framework logic, but neither establishes that composed sensor, event-routing, display, and actuator paths behave as intended. Wokwi can make selected inputs repeatable, while it cannot faithfully model every peripheral or establish physical wiring, electrical safety, calibration, or mechanical output. Adding simulator-specific branches to sketches would also risk testing behavior different from the physical-device path.
+
+### Decision
+
+Use Wokwi automation as a selective behavioral integration layer for examples where supported native parts or narrowly scoped custom chips provide useful, controllable inputs and observable results. Keep example firmware simulation-agnostic, assert stable behavior with bounded scenario waits, and document uncovered or manually triggered paths. Treat scenario success as simulated evidence only; retain compilation and host tests, and require separate physical validation for hardware claims. Keep simulator credentials out of source control and do not make an unavailable simulator credential block unrelated build checks.
+
+### Consequences
+
+- **Positive**: Deterministic scenarios can exercise composed sensor, event, display, and actuator paths that compilation and host unit tests do not reach; custom chips can model a needed device interface without changing the sketch's execution path.
+- **Negative**: Scenario coverage is limited by simulator models and observable signals. A passing scenario cannot prove readable physical displays, actual actuator movement, electrical safety, calibration, or real-world network behavior; simulator service availability and credentials are separate operational dependencies.
+- **Rationale**: Selective scenarios provide additional integration evidence where simulation has real value without implying that all examples or physical conditions are simulated.
+
+### References
+
+- `examples/AirConditioningDevice/scenario.yaml`
+- `examples/DriverAssistantDevice/scenario.yaml`
+- `examples/ColdChainMonitor/scenario.yaml`
+- `examples/SmartGreenhouseDevice/scenario.yaml`
+- `examples/WeatherStation/scenario.yaml`
+- `docs/user-stories.md` (TS55)
+
+---
+
 ## Consolidated Improvements Document
 
 The 8 individual improvement documents and the roadmap have been consolidated into a single `docs/improvements.md` file, organized by tier. This eliminates cross-document maintenance overhead while keeping all information accessible through headings and search.
@@ -1318,7 +1349,7 @@ docs/
 ├── improvements.md                  (Consolidated: all tiers, work items, and detailed plans)
 ├── user-stories.md                  (Original requirements)
 ├── class-diagram.puml               (PlantUML class diagram)
-└── doxygen-mainpage.dox             (Doxygen main page)
+└── doxygen-mainpage.md              (Doxygen main page)
 ```
 
 The flat structure is simpler for small teams but becomes unwieldy as the number of documents grows. The subdirectory approach scales better for long-term maintenance.
@@ -1353,4 +1384,4 @@ For future architecture decisions, use this template:
 
 ---
 
-*Last updated: 2026-11-27 (35 ADRs: 13 original + 9 from improvements.md review + 1 DDD adoption + 4 from W12-W16 + 1 from W17 + 1 from W19 + 1 BME base class + 3 from v1.3.0 + 1 I²C shared-bus ownership decision + 1 additive sensor/event/actuator contract)*
+*Last updated: 2026-11-29 (36 ADRs: 13 original + 9 from improvements.md review + 1 DDD adoption + 4 from W12-W16 + 1 from W17 + 1 from W19 + 1 BME base class + 3 from v1.3.0 + 1 I²C shared-bus ownership decision + 1 additive sensor/event/actuator contract + 1 selective Wokwi validation decision)*
