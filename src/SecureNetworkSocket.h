@@ -26,10 +26,12 @@ class SecureNetworkSocket {
     friend class WiFiConnectivityDriver;
 
     NetworkClient* networkSocket;
+    bool certificateValidationEnabled;
 
-    SecureNetworkSocket() : networkSocket(nullptr) {}
-    void configure(NetworkClient& socket) {
+    SecureNetworkSocket() : networkSocket(nullptr), certificateValidationEnabled(false) {}
+    void configure(NetworkClient& socket, const bool validateCertificate) {
         networkSocket = &socket;
+        certificateValidationEnabled = validateCertificate;
     }
 
 public:
@@ -39,6 +41,15 @@ public:
      */
     [[nodiscard]] bool isConfigured() const {
         return networkSocket != nullptr;
+    }
+
+    /**
+     * @brief Indicates whether the configured TLS mode validates the server certificate.
+     * @return `true` when the socket was configured with a trusted CA certificate.
+     * @note This reports the configured mode; a TLS handshake must still succeed.
+     */
+    [[nodiscard]] bool isCertificateValidationEnabled() const {
+        return certificateValidationEnabled;
     }
 };
 
