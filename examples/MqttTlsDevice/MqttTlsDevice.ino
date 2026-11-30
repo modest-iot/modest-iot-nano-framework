@@ -2,29 +2,39 @@
  * @file MqttTlsDevice.ino
  * @brief Secure environmental monitor that transmits telemetry over encrypted MQTT (TLS).
  *
- * @details This example demonstrates MQTT over TLS using `WiFiConnectivityDriver::createSecureSocket()`
- *          to create and configure a `WiFiClientSecure` in one call. The device monitors temperature,
+ * @details This example demonstrates MQTT over TLS using the secure socket managed by
+ *          `WiFiConnectivityDriver`. The device monitors temperature,
  *          humidity, and pressure via a BME280 sensor and publishes encrypted telemetry to an MQTT
  *          broker supporting TLS (e.g., port 8883).
  *
  * Modest IoT Nano Framework aspects illustrated:
- * - `MqttGatewayClient` with `WiFiClientSecure` for TLS 1.2/1.3 encrypted MQTT
- * - `WiFiConnectivityDriver::createSecureSocket()` builder method for TLS socket creation
+ * - `MqttGatewayClient` with the driver's generic network socket for TLS-encrypted MQTT
+ * - `WiFiConnectivityDriver::configureSecureSocket()` for certificate-validated TLS
  * - `PthSensor` (BME280) for environmental telemetry
  * - `TelemetryPackage` serialization and queue-based publishing
  * - `Device` mediator pattern with async engine and per-slot scheduler
  * - Empty `loop()` — all execution is event-driven and async
  *
- * @note For production use, pass a CA certificate to `createSecureSocket()` rather than
- *       enabling `insecure` mode. Self-signed certificates should only be used for testing.
+ * @note The example requires a CA certificate so the broker's identity is verified.
  *
  * @date 2026-11-12
  * @version 1.0
  */
 
 #include <Arduino.h>
+#include <cstring>
 #include <memory>
 #include "ModestIoT.h"
+
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+namespace ExampleSecrets {
+static const char WIFI_SSID[] = "";
+static const char WIFI_PASSWORD[] = "";
+static const char MQTT_BROKER_CA_CERTIFICATE[] = "";
+}
+#endif
 
 /** @brief Sampler event queue length for MQTT TLS telemetry. */
 static const int MQTT_TLS_SAMPLER_QUEUE_LENGTH = 10;
@@ -148,11 +158,12 @@ class MqttTlsDevice : public Device {
 
 static const int ENVIRONMENTAL_SENSOR_I2C_PIN = 21;
 
-static const char* WIRELESS_SSID              = "SecureNetwork";
-static const char* WIRELESS_PASSWORD          = "SecurePassword123";
+static const char* WIRELESS_SSID              = ExampleSecrets::WIFI_SSID;
+static const char* WIRELESS_PASSWORD          = ExampleSecrets::WIFI_PASSWORD;
 
 /** @brief MQTT broker address supporting TLS (e.g., test.mosquitto.org). */
 static const char* MQTT_BROKER_IP             = "test.mosquitto.org";
+static const char* MQTT_BROKER_CA_CERTIFICATE = ExampleSecrets::MQTT_BROKER_CA_CERTIFICATE;
 
 /** @brief Standard MQTT over TLS port. */
 static const uint16_t MQTT_TLS_PORT           = 8883;
@@ -175,7 +186,6 @@ static const char* MQTT_TLS_DEVICE_LOG_PREFIX = "[MqttTlsDevice]";
 //@} // Serial Output Configuration
 
 static WiFiConnectivityDriver* transportDriver = nullptr;
-static WiFiClientSecure* secureSocket          = nullptr;
 static MqttGatewayClient* gatewayClient        = nullptr;
 static MqttTlsDevice* tlsApplication           = nullptr;
 
@@ -183,23 +193,18 @@ void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
     Device::setFirmwareVersion("MTL-900 FW 1.0.0");
 
-    transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
+    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0' ||
+        strstr(MQTT_BROKER_CA_CERTIFICATE, "BEGIN CERTIFICATE") == nullptr) {
+        Serial.println("[MqttTlsDevice] Configure Wi-Fi credentials and the broker CA in local secrets.h.");
+        return;
+    }
 
-    /**
-     * @brief Create and configure a TLS-encrypted socket using the builder method.
-     *
-     * @warning `insecure = true` disables certificate verification — use only for testing.
-     *          For production, pass a CA certificate:
-     *          @code
-     *          static const char caCert[] = R"EOF(
-     *          -----BEGIN CERTIFICATE-----
-     *          MIID... (base64-encoded certificate) ...
-     *          -----END CERTIFICATE-----
-     *          )EOF";
-     *          secureSocket = transportDriver->createSecureSocket(caCert, false);
-     *          @endcode
-     */
-    secureSocket = transportDriver->createSecureSocket(nullptr, true);
+    transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
+    if (!transportDriver->configureSecureSocket(MQTT_BROKER_CA_CERTIFICATE) ||
+        transportDriver->getSecureNetworkSocket() == nullptr) {
+        Serial.println("[MqttTlsDevice] Could not configure the certificate-validating TLS socket.");
+        return;
+    }
 
     /**
      * @brief Construct MqttGatewayClient with the TLS-encrypted socket.
@@ -209,7 +214,7 @@ void setup() {
      */
     gatewayClient = new MqttGatewayClient(
         *transportDriver,
-        *secureSocket,
+        transportDriver->getNetworkSocket(),
         MQTT_BROKER_IP,
         MQTT_TLS_PORT,
         MQTT_PUBLISH_TOPIC,
