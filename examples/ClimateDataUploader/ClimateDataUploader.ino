@@ -4,7 +4,7 @@
  *
  * This example demonstrates a grounded real-world device: a climate data uploader
  * that reads temperature and humidity from a DHT22 sensor and posts the readings
- * to an HTTP REST API endpoint. It handles authentication by acquiring a Bearer
+ * to an HTTPS REST API endpoint. It handles authentication by acquiring a Bearer
  * token before sending telemetry data. When the network is unavailable, failed
  * sends are buffered in LittleFS via TelemetryBuffer and replayed when connectivity
  * is restored.
@@ -32,6 +32,18 @@
 #include <memory>
 #include "ModestIoT.h"
 
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+namespace ExampleSecrets {
+static const char WIFI_SSID[] = "";
+static const char WIFI_PASSWORD[] = "";
+static const char API_CA_CERTIFICATE[] = "";
+static const char AUTHENTICATION_ENDPOINT_URL[] = "";
+static const char TELEMETRY_ENDPOINT_URL[] = "";
+}
+#endif
+
 /** @name Hardware Configuration */
 //@{
 /** @brief GPIO pin for the DHT22 sensor data line. */
@@ -43,9 +55,11 @@ static const uint8_t HARDWARE_TIMER_CHANNEL_INDEX = 0;
 /** @name Network Configuration */
 //@{
 /** @brief Wi-Fi SSID for the device to connect to. */
-static const char* WIRELESS_SSID = "HttpTelemetry_Secure_Mesh";
+static const char* WIRELESS_SSID = ExampleSecrets::WIFI_SSID;
 /** @brief Wi-Fi password for authentication. */
-static const char* WIRELESS_PASSWORD = "TelemetryNodePass2026";
+static const char* WIRELESS_PASSWORD = ExampleSecrets::WIFI_PASSWORD;
+/** @brief Trusted CA certificate for both HTTPS API endpoints. */
+static const char* API_CA_CERTIFICATE = ExampleSecrets::API_CA_CERTIFICATE;
 /** @brief Maximum time to wait for Wi-Fi connection before timing out. */
 static const unsigned long CONNECTION_TIMEOUT_IN_MILLISECONDS = 15000;
 //@} // Network Configuration
@@ -53,9 +67,9 @@ static const unsigned long CONNECTION_TIMEOUT_IN_MILLISECONDS = 15000;
 /** @name API Endpoints */
 //@{
 /** @brief REST API endpoint for acquiring a Bearer authentication token. */
-static const char* AUTHENTICATION_ENDPOINT_URL = "http://192.168.1.100:8080/api/v1/tokens";
+static const char* AUTHENTICATION_ENDPOINT_URL = ExampleSecrets::AUTHENTICATION_ENDPOINT_URL;
 /** @brief REST API endpoint for posting telemetry data. */
-static const char* TELEMETRY_ENDPOINT_URL = "http://192.168.1.100:8080/api/v1/telemetry-records";
+static const char* TELEMETRY_ENDPOINT_URL = ExampleSecrets::TELEMETRY_ENDPOINT_URL;
 //@} // API Endpoints
 
 /** @name Timing Configuration */
@@ -96,12 +110,10 @@ static const char BEARER_TOKEN_VALUE_DELIMITER = '"';
 static const char* BEARER_AUTHORIZATION_PREFIX = "Bearer ";
 /** @brief Length of the "Bearer " prefix plus null terminator. */
 static const size_t BEARER_AUTHORIZATION_PREFIX_LENGTH_WITH_NULL = 8;
-/** @brief Buffer size for extracted token values. */
+/** @brief Maximum accepted Bearer token length. */
 static const size_t BEARER_TOKEN_MAX_LENGTH = 128;
 /** @brief Buffer size for the Authorization header string. */
 static const size_t BEARER_AUTHORIZATION_HEADER_MAX_LENGTH = 150;
-/** @brief Number of characters to preview in the token log message. */
-static const size_t BEARER_TOKEN_PREVIEW_LENGTH = 20;
 //@} // Bearer Token Parsing Configuration
 
 /** @name Serial Output Configuration */
@@ -127,15 +139,11 @@ public:
      * @param outAuthorizationHeader Buffer to receive the formatted header
      * (must be at least BEARER_AUTHORIZATION_HEADER_MAX_LENGTH bytes).
      * @param maxHeaderLength Maximum length of the header buffer.
-     * @param outTokenPreview Optional buffer to receive a truncated token
-     * preview for logging (must be at least BEARER_TOKEN_MAX_LENGTH bytes).
-     * Pass nullptr if not needed.
      * @return True if the authorization header was successfully built.
      */
     static bool buildAuthorizationHeader(const char* responseBody,
                                           char* outAuthorizationHeader,
-                                          size_t maxHeaderLength,
-                                          char* outTokenPreview) {
+                                          size_t maxHeaderLength) {
         if (responseBody == nullptr || outAuthorizationHeader == nullptr || maxHeaderLength == 0) {
             return false;
         }
@@ -157,18 +165,27 @@ public:
             return false;
         }
 
-        size_t tokenLength = tokenEnd - tokenStart;
-        if (tokenLength >= maxHeaderLength - BEARER_AUTHORIZATION_PREFIX_LENGTH_WITH_NULL) {
+        const size_t tokenLength = tokenEnd - tokenStart;
+        if (tokenLength == 0 || tokenLength > BEARER_TOKEN_MAX_LENGTH ||
+            maxHeaderLength < BEARER_AUTHORIZATION_PREFIX_LENGTH_WITH_NULL ||
+            tokenLength >= maxHeaderLength - BEARER_AUTHORIZATION_PREFIX_LENGTH_WITH_NULL) {
             return false;
         }
 
-        // Copy token for optional preview before building the header
-        if (outTokenPreview != nullptr) {
-            size_t previewLength = (tokenLength < BEARER_TOKEN_PREVIEW_LENGTH)
-                                        ? tokenLength
-                                        : BEARER_TOKEN_PREVIEW_LENGTH;
-            memcpy(outTokenPreview, tokenStart, previewLength);
-            outTokenPreview[previewLength] = '\0';
+        // RFC 6750's b64token characters exclude whitespace and control bytes,
+        // preventing a response value from injecting additional HTTP headers.
+        for (size_t index = 0; index < tokenLength; ++index) {
+            const char character = tokenStart[index];
+            const bool isAlphaNumeric = (character >= 'A' && character <= 'Z') ||
+                                        (character >= 'a' && character <= 'z') ||
+                                        (character >= '0' && character <= '9');
+            const bool isAllowedPunctuation = character == '-' || character == '.' ||
+                                              character == '_' || character == '~' ||
+                                              character == '+' || character == '/' ||
+                                              character == '=';
+            if (!isAlphaNumeric && !isAllowedPunctuation) {
+                return false;
+            }
         }
 
         // Build the complete "Bearer <token>" authorization header
@@ -231,8 +248,8 @@ private:
     void replayBufferedPackets() const {
         TelemetryPacketClaim claim;
         while (TelemetryBuffer::claimNext(claim)) {
-            Serial.printf("%s Replaying packet %lu: %s\n", CLIMATE_DATA_UPLOADER_LOG_PREFIX,
-                          static_cast<unsigned long>(claim.packetId), claim.payload.c_str());
+            Serial.printf("%s Replaying buffered packet %lu.\n", CLIMATE_DATA_UPLOADER_LOG_PREFIX,
+                          static_cast<unsigned long>(claim.packetId));
             const bool requestSent = gatewayClient.sendRequest(
                 HttpGatewayClient::HttpMethod::Post, claim.payload.c_str());
             const int statusCode = requestSent ? gatewayClient.getLastResponseStatusCode() : 0;
@@ -268,6 +285,7 @@ private:
             HttpGatewayClient::HttpMethod::Get, nullptr);
 
         if (!tokenReceived) {
+            gatewayClient.clearResponseBody();
             Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) + " Failed to obtain Bearer token").c_str());
             return false;
         }
@@ -281,18 +299,17 @@ private:
             return false;
         }
 
-        Serial.printf("%s Response body: %s\n", CLIMATE_DATA_UPLOADER_LOG_PREFIX, responseBody);
-
-        char tokenPreview[BEARER_TOKEN_MAX_LENGTH];
         if (!BearerTokenParser::buildAuthorizationHeader(responseBody, authorizationHeaderBuffer,
-                                                         sizeof(authorizationHeaderBuffer), tokenPreview)) {
+                                                         sizeof(authorizationHeaderBuffer))) {
+            memset(authorizationHeaderBuffer, 0, sizeof(authorizationHeaderBuffer));
+            gatewayClient.clearResponseBody();
             Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) + " Could not parse token from response").c_str());
             return false;
         }
 
+        gatewayClient.clearResponseBody();
         gatewayClient.setAuthorizationHeader(authorizationHeaderBuffer);
-
-        Serial.printf("%s Bearer token configured: %s...\n", CLIMATE_DATA_UPLOADER_LOG_PREFIX, tokenPreview);
+        Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) + " Bearer token configured.").c_str());
         return true;
     }
 
@@ -387,6 +404,11 @@ public:
         if (!isAsynchronousEngineStarted()) {
             return false;
         }
+        if (authenticationEndpointUrl == nullptr || strncmp(authenticationEndpointUrl, "https://", 8) != 0 ||
+            telemetryEndpointUrl == nullptr || strncmp(telemetryEndpointUrl, "https://", 8) != 0) {
+            Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) + " HTTPS API endpoints are required.").c_str());
+            return false;
+        }
         replayEndpointConfigured.store(false, std::memory_order_relaxed);
         // Set firmware version for fleet management in telemetry
         Device::setFirmwareVersion("CLD-100 FW 1.1.0");
@@ -437,7 +459,7 @@ public:
         gatewayClient.setHttpMethod(HttpGatewayClient::HttpMethod::Post);
         replayEndpointConfigured.store(true, std::memory_order_release);
 
-        Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) + " HTTP telemetry online with Bearer token authentication.").c_str());
+        Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) + " HTTPS telemetry online with Bearer token authentication.").c_str());
         return true;
     }
 };
@@ -453,9 +475,26 @@ static ClimateDataUploader* climateUploaderApplication = nullptr;
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
 
-    transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
+    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0' ||
+        strstr(API_CA_CERTIFICATE, "BEGIN CERTIFICATE") == nullptr ||
+        strncmp(AUTHENTICATION_ENDPOINT_URL, "https://", 8) != 0 ||
+        strncmp(TELEMETRY_ENDPOINT_URL, "https://", 8) != 0) {
+        Serial.println("[ClimateDataUploader] Configure Wi-Fi, trusted CA, and HTTPS endpoints in local secrets.h.");
+        return;
+    }
 
-    gatewayClient = new HttpGatewayClient(*transportDriver, AUTHENTICATION_ENDPOINT_URL,
+    transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
+    if (!transportDriver->configureSecureSocket(API_CA_CERTIFICATE)) {
+        Serial.println("[ClimateDataUploader] Could not configure the certificate-validating TLS socket.");
+        return;
+    }
+    const SecureNetworkSocket* secureNetworkSocket = transportDriver->getSecureNetworkSocket();
+    if (secureNetworkSocket == nullptr) {
+        Serial.println("[ClimateDataUploader] TLS socket configuration did not produce a secure transport handle.");
+        return;
+    }
+
+    gatewayClient = new HttpGatewayClient(*transportDriver, *secureNetworkSocket, AUTHENTICATION_ENDPOINT_URL,
                                            HttpGatewayClient::HttpMethod::Get);
 
     climateUploaderApplication = new ClimateDataUploader(
