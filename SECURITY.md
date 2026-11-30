@@ -56,10 +56,11 @@ The following are out of scope for security reporting:
 
 When using the Modest IoT Nano Framework in production, follow these security best practices:
 
-- **Use OTA password protection**: Always call `OtaUpdateHandler::setPassword()` with a strong password before `begin()`.
-- **Enable TLS/SSL**: Use `WiFiConnectivityDriver::createSecureSocket()` for HTTPS connections instead of plain HTTP.
+- **Use OTA password protection**: Configure a unique, strong password before `OtaUpdateHandler::begin()`; the handler refuses to start without one. ArduinoOTA password protection does not provide signed-image verification, transport confidentiality, or rollback/health guarantees, so restrict OTA to a trusted network and use a platform with secure boot and signed updates for production.
+- **Enable TLS/SSL**: Configure certificate validation with `WiFiConnectivityDriver::configureSecureSocket()` and pass its `SecureNetworkSocket` handle to `HttpGatewayClient` for HTTPS. HTTPS requests without the driver-issued TLS handle are rejected; do not use `configureInsecureSocket()` in production.
 - **Validate certificates**: Ensure your ESP32 firmware validates server certificates for TLS connections.
 - **Secure credentials**: Store sensitive data (API tokens, passwords) in `ConfigurationStore` using separate NVS namespaces.
+- **Keep example credentials local**: Copy each example's `secrets.h.example` to `secrets.h`; the latter is ignored by Git. Never commit credentials or paste them into logs, and rotate any credentials that were previously committed if they were real.
 - **Keep dependencies updated**: Regularly update the MQTT library dependency to its latest version. The framework monitors dependencies automatically via Dependabot (GitHub Actions) and weekly version checks (MQTT, ESP32 core) with shields.io status badges.
 
 ## Acknowledgments
