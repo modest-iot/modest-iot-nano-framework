@@ -1004,12 +1004,17 @@ package "Connectivity" #EDF3FF {
     -networkPasswordCredential : const char*
     -provisioningRequested : volatile bool
     -hardwareSocket : WiFiClient*
+    -activeNetworkSocket : NetworkClient*
+    -secureSocket : NetworkClientSecure*
+    -secureNetworkSocket : SecureNetworkSocket
     +WiFiConnectivityDriver(ssid : const char*, password : const char*)
     +connect() : void
     +isConnected() : bool
     +canTransmit() : bool
-    +getNetworkSocket() : Client&
-    +{static} createSecureSocket(caCert : const char*, insecure : bool) : WiFiClientSecure*
+    +getNetworkSocket() const : NetworkClient&
+    +configureSecureSocket(caCertificate : const char*) : bool
+    +configureInsecureSocket() : bool
+    +getSecureNetworkSocket() const : const SecureNetworkSocket*
     +getWiFiStatus() : wl_status_t
     +disconnect() : void
     +getLocalIpAddress() : IPAddress
@@ -1017,6 +1022,11 @@ package "Connectivity" #EDF3FF {
     +waitForConnection(timeoutMilliseconds : unsigned long) : bool
     +setReconnectInterval(intervalMilliseconds : unsigned long) : void
     +getReconnectInterval() : unsigned long
+  }
+
+  class SecureNetworkSocket {
+    -networkSocket : NetworkClient*
+    +isConfigured() const : bool
   }
 
   class BleHalCharacteristic {
@@ -1108,6 +1118,7 @@ package "Gateway" #FFF8EE {
     -contentTypeHeader : const char*
     -authorizationHeader : const char*
     -httpMethod : const char*
+    -secureNetworkSocket : const SecureNetworkSocket*
     -lastResponseStatusCode : int
     -sendsSucceededCount : uint32_t
     -sendsFailedCount : uint32_t
@@ -1122,6 +1133,7 @@ package "Gateway" #FFF8EE {
     +{static} HTTP_HEADER_CONTENT_TYPE : const char*
     +{static} HTTP_HEADER_AUTHORIZATION : const char*
     +HttpGatewayClient(transportDriver : ConnectivityDriver&, targetEndpoint : const char*, method : HttpMethod)
+    +HttpGatewayClient(transportDriver : ConnectivityDriver&, secureNetworkSocket : const SecureNetworkSocket&, targetEndpoint : const char*, method : HttpMethod)
     +setAuthorizationHeader(header : const char*) : void
     +setHttpMethod(method : HttpMethod) : void
     +getLastResponseStatusCode() : int
@@ -1274,9 +1286,9 @@ MqttGatewayClient --> Client       : uses socket
 MqttGatewayClient --> Device       : enqueueCommand
 MqttGatewayClient ..> JsonParser   : parses commands
 
-WiFiConnectivityDriver ..> WiFiClient : allocates
-WiFiConnectivityDriver ..> Client     : exposes
-WiFiConnectivityDriver ..> WiFiClientSecure : creates
+WiFiConnectivityDriver *-- SecureNetworkSocket : owns configured handle
+WiFiConnectivityDriver ..> NetworkClient : exposes selected socket
+HttpGatewayClient ..> SecureNetworkSocket : requires for HTTPS
 
 BleConnectivityDriver *-- BleHalServer : owns
 BleConnectivityDriver *-- BleHalService : owns
