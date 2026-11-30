@@ -1,0 +1,5 @@
+{
+  "name": "BME280 Environmental Sensor Simulator",
+  "author": "Modest IoT Nano Framework",
+  "pins": [ "VCC", "GND", "SDA", "SCL" ]
+}
