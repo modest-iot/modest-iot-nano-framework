@@ -172,5 +172,34 @@ protected:
         assert(gatewayClient.getResponseBodyLength() > 0);
     }
 
+    // 9. HTTPS fails closed unless the driver has configured a TLS socket
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+
+        HttpGatewayClient gatewayClient(driver, "https://example.com/api");
+        assert(!gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::beginCount == 0);
+        assert(HTTPClient::beginWithNetworkClientCount == 0);
+    }
+
+    // 10. HTTPS uses the driver-owned socket exposed through its TLS capability handle
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        const char caCertificate[] = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----";
+        assert(driver.configureSecureSocket(caCertificate));
+        const auto* secureNetworkSocket = driver.getSecureNetworkSocket();
+        assert(secureNetworkSocket != nullptr);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, *secureNetworkSocket, "https://example.com/api");
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::beginWithNetworkClientCount == 1);
+        assert(HTTPClient::lastNetworkClient == &driver.getNetworkSocket());
+    }
+
     return 0;
 }
