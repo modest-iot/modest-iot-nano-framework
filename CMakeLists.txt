@@ -477,6 +477,7 @@ add_executable(test_HttpGatewayClient
         ${TEST_FAKES_SRC}
 )
 target_include_directories(test_HttpGatewayClient PRIVATE tests/fakes src)
+target_compile_definitions(test_HttpGatewayClient PRIVATE ARDUINO_ARCH_ESP32)
 
 add_executable(test_Buzzer
         tests/Buzzer/test.cpp
@@ -617,6 +618,7 @@ add_executable(test_WiFiConnectivityDriver
         ${TEST_FAKES_SRC}
 )
 target_include_directories(test_WiFiConnectivityDriver PRIVATE tests/fakes src)
+target_compile_definitions(test_WiFiConnectivityDriver PRIVATE ARDUINO_ARCH_ESP32)
 target_compile_options(test_WiFiConnectivityDriver PRIVATE -Wall -Wextra -Werror)
 
 add_executable(test_BmeEnvironmentalSensor

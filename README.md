@@ -20,7 +20,7 @@
 **Version**: 1.3.0 (latest released version)<br>
 **Author**: Angel Velasquez  
 **Date created**: 2025-03-23  
-**Last updated**: 2026-11-27
+**Last updated**: 2026-11-29
 
 > Changes in the `CHANGELOG.md` `Unreleased` section are present in this development checkout but are not part of the v1.3.0 release.
 
@@ -375,46 +375,36 @@ Provides keep-alive servicing via `service()`, reconnection backoff, and bounded
 
 ### Secure Communication
 
-Both `MqttGatewayClient` and `HttpGatewayClient` accept a `Client&` reference for the network socket, making `WiFiClientSecure` a drop-in replacement for `WiFiClient`. This enables TLS 1.2/1.3 encrypted communication with no framework code changes.
+`WiFiConnectivityDriver` owns the plain and TLS sockets and exposes the selected transport through the generic `NetworkClient` interface. Applications configure TLS through the driver without including or constructing `WiFiClientSecure`.
 
-**Recommended: Use the `createSecureSocket()` builder method** for concise TLS setup:
-
-```cpp
-// Create and configure a TLS socket in one call
-WiFiClientSecure* secureSocket = WiFiConnectivityDriver::createSecureSocket(nullptr, true); // insecure mode for testing
-// For production:
-// WiFiClientSecure* secureSocket = WiFiConnectivityDriver::createSecureSocket(caCertificate, false);
-
-MqttGatewayClient mqttGateway(wifiDriver, *secureSocket, "broker.example.com", 8883, "device/telemetry", "device-001");
-```
-
-**Alternative: Manual `WiFiClientSecure` construction** for advanced use cases:
+**For MQTT**, configure certificate validation before constructing the gateway:
 
 ```cpp
-WiFiClientSecure secureClient;
-secureClient.setInsecure(); // For testing; use setCACert() in production
+if (!wifiDriver.configureSecureSocket(caCertificate)) {
+    return; // Refuse to connect without a trusted CA certificate.
+}
 
-MqttGatewayClient mqttGateway(wifiDriver, secureClient, "broker.example.com", 8883, "device/telemetry", "device-001");
+MqttGatewayClient mqttGateway(wifiDriver, wifiDriver.getNetworkSocket(),
+                              "broker.example.com", 8883, "device/telemetry", "device-001");
 ```
 
-**HTTP over TLS** (HTTPS) follows the same pattern:
+**For HTTPS**, pass the driver's TLS capability handle; the gateway rejects HTTPS construction without one:
 
 ```cpp
-WiFiClientSecure* secureSocket = WiFiConnectivityDriver::createSecureSocket(nullptr, true);
-HttpGatewayClient httpGateway(wifiDriver, "https://api.example.com/device/telemetry");
+if (!wifiDriver.configureSecureSocket(caCertificate)) {
+    return;
+}
+const SecureNetworkSocket* tlsSocket = wifiDriver.getSecureNetworkSocket();
+if (tlsSocket == nullptr) {
+    return;
+}
+HttpGatewayClient httpGateway(wifiDriver, *tlsSocket,
+                              "https://api.example.com/device/telemetry");
 ```
 
-**Certificate options**:
+For isolated development/testing only, `WiFiConnectivityDriver::configureInsecureSocket()` explicitly disables peer-certificate validation. Never use it for production traffic. The driver owns the socket, so it must outlive gateways using its transport.
 
-| Method | Use Case | Security Level |
-|--------|----------|----------------|
-| `setInsecure()` | Testing and development only | None — skips certificate verification |
-| `setCACert(pemCert)` | Production with CA-signed certificates | High — verifies broker/server certificate chain |
-| `setCertificate(pemCert)` | Mutual TLS (client authentication) | Highest — both server and client authenticate |
-
-**Memory overhead**: `WiFiClientSecure` uses approximately 4-6KB more RAM than `WiFiClient` due to TLS state and buffer requirements. This is a trade-off for encrypted communication.
-
-**See also**: [`MqttTlsDevice`](examples/MqttTlsDevice/) example for a complete MQTT over TLS implementation using `createSecureSocket()`.
+**See also**: [`MqttTlsDevice`](examples/MqttTlsDevice/) and [`ClimateDataUploader`](examples/ClimateDataUploader/) for certificate-validated MQTT and HTTPS examples.
 
 ## Examples
 
@@ -442,7 +432,7 @@ The framework ships with 28 example sketches demonstrating various use cases:
 | `SmartScaleDevice` | Four HX711 load cells for precision weighing; demonstrates multi-sensor averaging. |
 | `TogglableLedDevice` | Button-controlled LED with MQTT telemetry; demonstrates CQRS command/event separation. |
 | `WaterFlowMonitor` | YF-S201 water flow sensor with hybrid interrupt/periodic scheduling. |
-| `MqttTlsDevice` | Secure environmental monitor with encrypted MQTT (TLS); demonstrates `WiFiConnectivityDriver::createSecureSocket()` builder method for TLS socket creation. |
+| `MqttTlsDevice` | Secure environmental monitor with encrypted MQTT (TLS); demonstrates driver-owned, certificate-validated TLS socket configuration. |
 | `WeatherStation` | Battery-powered weather station with deep sleep, DHT22, BH1750, and PthSensor; demonstrates `PowerManager` for battery voltage sensing, adaptive power mode switching (Periodic → DeepSleep on low battery), and RTC-persisted low-battery state. |
 | `OtaUpdateDevice` | Minimal device with DHT22 and OTA firmware updates; demonstrates `OtaUpdateHandler` with hostname configuration, password protection, progress/error/start/end callbacks, and `service()` in `maintainNetworkServices()`. |
 | `IntrusionDetector` | Motion, door, and water leak sensors with composite event patterns; demonstrates `EventAggregator` standard AND patterns for home security. |
