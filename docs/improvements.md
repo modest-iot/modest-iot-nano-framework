@@ -162,7 +162,7 @@ Expand the component library (22 sensors and 9 actuators in the current README i
 
 ## Comparison with traditional development
 
-Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (previous), and Modest IoT v1.3.0 (current release). Features recorded under `[Unreleased]` are not attributed to v1.3.0.
+Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (previous), and Modest IoT v1.3.0 (current release). Features recorded under `[Unreleased]` are not attributed to v1.3.0; testing and documentation counts marked as current-checkout snapshots are context only, not release evidence.
 
 > **Note**: Comparison tables are replaced with each release — past comparisons are not archived. Hardware resource and performance figures remain estimates until the validation methodology below is run on physical boards.
 
@@ -182,8 +182,8 @@ Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (pr
 | Cloud-to-device | Hand-rolled callback                         | `Device::enqueueCommand` with `int32_t` payload for parameterized commands                   | Same, with event aggregation and rules engine for automated actions (W29 + W31)   |
 | Offline data    | Lost when network unavailable                | `TelemetryBuffer` with LittleFS persistence for offline replay                                      | Same, with event aggregation and rules engine for automated actions (W29 + W31)       |
 | Updates         | Manual reflashing required                   | OTA updates via `OtaUpdateHandler` component                                                    | Same                                                     |
-| Testing         | Rarely possible off-device                   | 53 host test runners                                                           | 54 registered CTest cases passed 54/54; `tests/run_all.sh` passed 53/53; filtered coverage is 90.1% line / 83.6% function over 53 runners and omits `I2cBus` |
-| Documentation   | README or inline comments                    | 30 ADRs, 19 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs | 35 ADRs, 54 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs (current checkout includes unreleased W49) |
+| Testing         | Rarely possible off-device                   | 53 host test runners                                                           | Current-checkout snapshot (not v1.3.0 evidence): 54 registered CTest cases passed 54/54; `tests/run_all.sh` passed 53/53; filtered coverage is 90.1% line / 83.6% function over 53 runners and omits `I2cBus` |
+| Documentation   | README or inline comments                    | 30 ADRs, 19 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs | Current-checkout snapshot (not v1.3.0 evidence): 35 ADRs, 54 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs (includes unreleased W49) |
 | v1.3.0 additions | N/A                                           | N/A                                                                           | BLE core 3.x/4.x HAL, `RulesEngine`, `ChangeFilter<T>`, `ImuSensor`, and optional on-device ML |
 
 ### Performance
