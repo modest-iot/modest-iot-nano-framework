@@ -9,7 +9,7 @@
 
 ## Overview
 
-The host CMake/CTest configuration has **54 registered test cases**, and the latest run passed 54/54. `tests/run_coverage.sh` enumerates **53 test runners** and does not include `I2cBus`; its latest run passed 53/53 and measured 90.1% line and 83.6% function coverage for its filtered, testable-code set. These are current results for the coverage runner, not coverage of every registered CTest case.
+The host CMake/CTest configuration has **54 registered test cases**. The recorded CTest run passed 54/54. `tests/run_coverage.sh` enumerates **53 test runners** and does not include `I2cBus`; the recorded coverage run passed 53/53 and measured 90.1% line and 83.6% function coverage for its filtered, testable-code set. These results describe the recorded coverage run, not coverage of every registered CTest case.
 
 ## Running Coverage Locally
 
@@ -41,7 +41,7 @@ Generate a coverage report:
 ./tests/run_coverage.sh
 ```
 
-This compiles the 53 test runners enumerated in `tests/run_coverage.sh` with coverage instrumentation (`-fprofile-arcs -ftest-coverage`), runs them, and generates an HTML report in `build/coverage/index.html`. The runner currently omits `I2cBus`; extend it and rerun before claiming coverage for every registered host test.
+This compiles the 53 test runners enumerated in `tests/run_coverage.sh` with coverage instrumentation (`-fprofile-arcs -ftest-coverage`), runs them, and generates an HTML report at `build/coverage/html/index.html`. The runner currently omits `I2cBus`; extend it and rerun before claiming coverage for every registered host test.
 
 Set a custom minimum coverage threshold (default: 80%):
 ```bash
@@ -55,11 +55,12 @@ ENFORCE_COVERAGE=1 ./tests/run_coverage.sh
 
 ### Report Structure
 
-The HTML report in `build/coverage/` contains:
+The HTML report in `build/coverage/html/` contains:
 
 - **`index.html`** — Overall summary with per-file coverage percentages.
 - **Per-file pages** — Line-by-line view showing executed (green), partially executed (yellow), and unexecuted (red) lines.
-- **`coverage.summary`** — Machine-readable summary file with overall and per-file statistics.
+
+The runner also prints the overall line coverage and threshold result to its console output.
 
 ## CI Integration
 
@@ -70,7 +71,7 @@ The coverage job runs automatically on every push and pull request. Key details:
 | **Platform** | Ubuntu (gcov requires GCC) |
 | **Trigger** | Every push to `main`, `develop`, `release/*`, `feature/*`; every PR |
 | **Artifact** | HTML report uploaded as `coverage-report` (14-day retention) |
-| **Summary** | Coverage summary posted to GitHub step summary |
+| **Summary** | Coverage totals are available in the workflow logs; the current runner does not generate a separate summary file |
 | **Threshold** | 80% line coverage (warning only, not enforced in CI) |
 
 ### Viewing CI Coverage Reports
