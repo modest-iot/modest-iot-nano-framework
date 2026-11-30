@@ -387,6 +387,9 @@ run_test "test_TelemetryBuffer" \
 
 # 36. OtaUpdateHandler Suite
 run_test "test_OtaUpdateHandler" \
+    -DARDUINO_ARCH_ESP32 \
+    -DUPDATE_SIGN \
+    -DCONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE \
     tests/fakes/ArduinoFake.cpp \
     src/OtaUpdateHandler.cpp \
     tests/OtaUpdateHandler/test.cpp
