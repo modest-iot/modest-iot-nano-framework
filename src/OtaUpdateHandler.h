@@ -57,13 +57,13 @@ using OtaEndCallback = std::function<void()>;
  * password protection, and progress/error callbacks.
  *
  * All methods are static — the component is a singleton infrastructure service.
- * Falls back to safe defaults when not initialized, preserving backward compatibility.
+ * The update listener will not start until a non-empty password is configured.
  *
  * @par Example
  * @code
- * // Configure OTA updates in setup()
+ * // Configure a non-empty password before starting the listener.
+ * OtaUpdateHandler::setPassword("a-strong-device-specific-password");
  * OtaUpdateHandler::begin("my-device-name");
- * OtaUpdateHandler::setPassword("secret123");
  *
  * // Optional: track progress
  * OtaUpdateHandler::onProgress([](uint32_t progressInNumberOfBytesWritten, uint32_t totalNumberOfBytes) {
@@ -87,7 +87,8 @@ public:
     /**
      * @brief Initializes the OTA update service.
      * @param hostname Device hostname for OTA discovery (default: "modest-iot").
-     * @return `true` if the OTA service started successfully.
+     * @return `true` if the OTA service started successfully; `false` if no
+     *         non-empty password was configured.
      *
      * Configures the device hostname and starts the OTA update listener.
      * The device will be discoverable on the network for OTA updates.
@@ -104,9 +105,8 @@ public:
     /**
      * @brief Sets the password required for OTA updates.
      * @param password Password string for authenticating OTA update requests.
-     * @note Can be called before or after begin() to require authentication for
-     *       OTA updates. Without a password, any device on the network can
-     *       trigger an update.
+     * @note Must be called with a non-empty password before begin(). Empty or
+     *       null values are ignored so an unprotected OTA listener cannot start.
      */
     static void setPassword(const char* password);
 
@@ -186,6 +186,7 @@ public:
 
 private:
     static bool initialized; ///< Tracks whether begin() was called successfully.
+    static bool passwordConfigured; ///< Tracks whether a non-empty OTA password was configured.
     static const char* hostname; ///< OTA hostname for device discovery.
     static OtaUpdateStatus status; ///< Current OTA update status.
     static int lastError; ///< Last OTA error code.

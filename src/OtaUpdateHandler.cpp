@@ -15,6 +15,7 @@
 
 // Static member definitions
 bool OtaUpdateHandler::initialized = false;
+bool OtaUpdateHandler::passwordConfigured = false;
 const char* OtaUpdateHandler::hostname = nullptr;
 OtaUpdateStatus OtaUpdateHandler::status = OtaUpdateStatus::Idle;
 int OtaUpdateHandler::lastError = 0;
@@ -29,6 +30,9 @@ namespace {
 }
 
 bool OtaUpdateHandler::begin(const char* hostnameParam) {
+    if (!passwordConfigured) {
+        return false;
+    }
 #ifdef ARDUINO_ARCH_ESP32
     if (hostnameParam != nullptr) {
         ArduinoOTA.setHostname(hostnameParam);
@@ -85,13 +89,13 @@ bool OtaUpdateHandler::begin(const char* hostnameParam) {
 }
 
 void OtaUpdateHandler::setPassword(const char* password) {
-#ifdef ARDUINO_ARCH_ESP32
-    if (password != nullptr) {
-        ArduinoOTA.setPassword(password);
+    if (password == nullptr || password[0] == '\0') {
+        return;
     }
-#else
-    (void)password;
+#ifdef ARDUINO_ARCH_ESP32
+    ArduinoOTA.setPassword(password);
 #endif
+    passwordConfigured = true;
 }
 
 void OtaUpdateHandler::onProgress(OtaProgressCallback callback) {
