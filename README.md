@@ -522,7 +522,7 @@ Documentation is split between architecture artifacts in `docs/` and code-level 
 | [`docs/troubleshooting.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/troubleshooting.md) | Common issues and solutions: serial output, board detection, Wi-Fi, BLE, MQTT, memory, and sensors. |
 | [`docs/migration.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/migration.md) | How to convert traditional `loop()` sketches to the framework's event-driven pattern with before/after examples. |
 | [`docs/adrs.md`](docs/adrs.md) | 35 Architecture Decision Records with rationale, trade-offs, and consequences. |
-| [`docs/user-stories.md`](docs/user-stories.md) | 54 user stories covering functional and non-functional requirements. |
+| [`docs/user-stories.md`](docs/user-stories.md) | 55 user stories covering functional and non-functional requirements. |
 | [`docs/improvements.md`](docs/improvements.md) | Active work items, comparison tables, and future work. |
 | [`docs/evolution.md`](docs/evolution.md) | Historical record of completed work items through W49 with implementation details. |
 | [`docs/class-diagram.puml`](docs/class-diagram.puml) | PlantUML class diagram of framework classes and their relationships. |
