@@ -593,11 +593,11 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
     - **Given** an example has supported Wokwi parts or a narrowly scoped custom-chip model, **when** its automation scenario runs, **then** it can drive deterministic inputs and assert stable observable behavior with bounded waits.
     - **Given** the same example is built for physical hardware, **when** it executes, **then** its application logic does not need a Wokwi-specific runtime branch.
     - **Given** a peripheral path cannot be automated or observed in Wokwi, **when** the scenario is documented, **then** its manual or unsupported coverage is stated explicitly.
-    - **Given** a scenario passes, **when** its result is reported, **then** it is described as simulator evidence and not as proof of physical wiring, electrical safety, calibration, display legibility, or actuator movement.
+    - **Given** a scenario passes, **when** its result is reported, **then** it is described as simulator evidence and not as proof of physical wiring, electrical safety, calibration, display legibility, actuator movement, or vibration fidelity.
     - **Given** Wokwi requires a credential, **when** simulation checks are integrated into CI, **then** the credential is protected and simulator availability does not silently block unrelated compilation checks.
-    - **Status**: ✓ Implemented in the current checkout; unreleased validation work. Passing scenarios cover selected paths in `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, and `PipeTemperatureMonitor`. ColdChainMonitor PIR paths require manual simulator interaction; physical validation is deferred to a later hardware-enabled release and remains necessary before hardware-readiness claims. See their `scenario.yaml` files and [ADR-036](adrs.md#adr-036-selective-wokwi-automation-for-example-behavior).
+    - **Status**: ✓ Implemented in the current checkout; unreleased validation work. Passing scenarios cover selected paths in `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, `PipeTemperatureMonitor`, and `VibrationMonitor`. ColdChainMonitor PIR paths require manual simulator interaction; physical validation is deferred to a later hardware-enabled release and remains necessary before hardware-readiness claims. See their `scenario.yaml` files and [ADR-036](adrs.md#adr-036-selective-wokwi-automation-for-example-behavior).
 
 ---
 
 *Created: March 23, 2025.*
-*Last Updated: November 30, 2026.*
+*Last Updated: December 1, 2026.*
