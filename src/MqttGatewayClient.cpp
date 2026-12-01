@@ -9,9 +9,11 @@
 #include "MqttGatewayClient.h"
 #include "JsonParser.h"
 #include "ModestLog.h"
+#include <inttypes.h>
 
 namespace {
 
+static constexpr char LOG_TAG[] = "MQTT";
 thread_local MqttGatewayClient* currentMqttCallbackOwner = nullptr;
 
 class MqttCallbackOwnerScope {
@@ -111,14 +113,14 @@ void MqttGatewayClient::ensureBrokerSessionConnection() {
                                                          currentTimestamp - lastReconnectAttemptTimestamp >=
                                                          reconnectIntervalInMilliseconds) {
         lastReconnectAttemptTimestamp = currentTimestamp;
-        MODEST_LOG_I("MQTT", "Attempting connection to broker for client ID: %s", clientIdentifier);
+        MODEST_LOG_I(LOG_TAG, "Attempting connection to broker for client ID: %s", clientIdentifier);
 
         if (mqttClient.connect(clientIdentifier)) {
-            MODEST_LOG_I("MQTT", "Connected to MQTT broker successfully.");
+            MODEST_LOG_I(LOG_TAG, "Connected to MQTT broker successfully.");
             // Subscribe to the inbound command topic after successful connection
             subscribeToTopic();
         } else {
-            MODEST_LOG_W("MQTT", "Failed to connect to MQTT broker, error: %d", mqttClient.lastError());
+            MODEST_LOG_W(LOG_TAG, "Failed to connect to MQTT broker, error: %d", mqttClient.lastError());
         }
     }
 }
@@ -187,7 +189,7 @@ bool MqttGatewayClient::sendTelemetryRecord(const TelemetryPackage &telemetryPac
         communicationTransportDriver.connect(); // Asynchronously attempt a link recovery
         sendsFailedCount++;
         if (!firstFailureLogged) {
-            MODEST_LOG_W("MQTT", "First send failure: transport not ready");
+            MODEST_LOG_W(LOG_TAG, "First send failure: transport not ready");
             firstFailureLogged = true;
         }
         return false;
@@ -197,23 +199,14 @@ bool MqttGatewayClient::sendTelemetryRecord(const TelemetryPackage &telemetryPac
     ensureBrokerSessionConnection();
     if (!mqttClient.connected()) {
         sendsFailedCount++;
-        if (!firstFailureLogged) {
-            MODEST_LOG_W("MQTT", "First send failure: broker not connected");
-            firstFailureLogged = true;
-        }
         return false;
     }
 
     // Serialize telemetry payload into bounded buffer
     if (const size_t serializedLength = telemetryPackage.serializeToBuffer(
         serializationBuffer, MAX_TELEMETRY_PAYLOAD_SIZE); serializedLength == 0) {
-        MODEST_LOG_W("MQTT", "Payload too large for serialization buffer (%u bytes)", MAX_TELEMETRY_PAYLOAD_SIZE);
         sendsFailedCount++;
         lastTelemetryFailurePermanent = true;
-        if (!firstFailureLogged) {
-            MODEST_LOG_W("MQTT", "First send failure: payload exceeds buffer size");
-            firstFailureLogged = true;
-        }
         return false;
     }
 
@@ -223,12 +216,12 @@ bool MqttGatewayClient::sendTelemetryRecord(const TelemetryPackage &telemetryPac
     if (!publishSuccessStatus) {
         sendsFailedCount++;
         if (!firstFailureLogged) {
-            MODEST_LOG_W("MQTT", "First send failure: publish to topic %s failed", publishTopic);
+            MODEST_LOG_W(LOG_TAG, "First send failure: publish to topic %s failed", publishTopic);
             firstFailureLogged = true;
         }
     } else {
         sendsSucceededCount++;
-        MODEST_LOG_D("MQTT", "Published telemetry payload to topic: %s", publishTopic);
+        MODEST_LOG_D(LOG_TAG, "Published telemetry payload to topic: %s", publishTopic);
     }
 
     // Maintain internal background MQTT processing states (pings, heartbeats)
@@ -290,9 +283,9 @@ void MqttGatewayClient::subscribeToTopic() {
     }
 
     if (mqttClient.subscribe(subscribeTopic, subscribeQoS)) {
-        MODEST_LOG_I("MQTT", "Subscribed to topic: %s", subscribeTopic);
+        MODEST_LOG_I(LOG_TAG, "Subscribed to topic: %s", subscribeTopic);
     } else {
-        MODEST_LOG_W("MQTT", "Failed to subscribe to topic: %s", subscribeTopic);
+        MODEST_LOG_W(LOG_TAG, "Failed to subscribe to topic: %s", subscribeTopic);
     }
 }
 
@@ -312,7 +305,7 @@ void MqttGatewayClient::mqttMessageCallback(String &topic, String &payload) {
     // Safely copy payload into fixed buffer
     const size_t length = payload.length();
     if (length >= static_cast<size_t>(MAX_SUBSCRIBE_PAYLOAD_SIZE)) {
-        MODEST_LOG_W("MQTT", "Incoming command payload too large (%d bytes)", length);
+        MODEST_LOG_W(LOG_TAG, "Incoming command payload too large (%zu bytes)", length);
         return;
     }
 
@@ -323,20 +316,21 @@ void MqttGatewayClient::mqttMessageCallback(String &topic, String &payload) {
     // Parse JSON to extract command identifier using native parser
     int commandId;
     if (!JsonParser::parseInt(callbackOwner->subscribePayloadBuffer, JSON_KEY_COMMAND_IDENTIFIER, &commandId)) {
-        MODEST_LOG_W("MQTT", "Incoming command missing command identifier field");
+        MODEST_LOG_W(LOG_TAG, "Incoming command missing command identifier field");
         return;
     }
 
     int32_t commandPayload = 0;
     JsonParser::parseInt32(callbackOwner->subscribePayloadBuffer, JSON_KEY_COMMAND_PAYLOAD, &commandPayload);
-    MODEST_LOG_D("MQTT", "Received command %d (payload %ld) on topic: %s", commandId, commandPayload, topic.c_str());
+    MODEST_LOG_D(LOG_TAG, "Received command %d (payload %" PRId32 ") on topic: %s",
+                 commandId, commandPayload, topic.c_str());
 
     // Marshal the command to the sampler task via Device::enqueueCommand()
     // The Device is both the target handler and the marshaler, ensuring cross-task safety
     const Command command(commandId, commandPayload);
     if (!callbackOwner->targetDevice->enqueueCommand(callbackOwner->targetDevice, command)) {
         callbackOwner->commandsRejectedCount.fetch_add(1, std::memory_order_relaxed);
-        MODEST_LOG_W("MQTT", "Device rejected incoming command %d", commandId);
+        MODEST_LOG_W(LOG_TAG, "Device rejected incoming command %d", commandId);
     }
 }
 
