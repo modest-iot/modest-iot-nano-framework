@@ -21,6 +21,12 @@ typedef std::int32_t UBaseType_t;
 typedef void* TaskHandle_t;
 typedef void* QueueHandle_t;
 typedef std::uint32_t TickType_t;
+using portMUX_TYPE = std::mutex;
+#define portMUX_INITIALIZER_UNLOCKED {}
+#define portENTER_CRITICAL(mux) (mux)->lock()
+#define portEXIT_CRITICAL(mux) (mux)->unlock()
+#define portENTER_CRITICAL_ISR(mux) (mux)->lock()
+#define portEXIT_CRITICAL_ISR(mux) (mux)->unlock()
 struct FakeQueueHandle { bool active = false; };
 struct FakeTaskHandle {
     std::atomic<bool> active{false};

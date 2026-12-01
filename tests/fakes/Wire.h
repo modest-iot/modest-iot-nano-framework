@@ -19,7 +19,11 @@ public:
     int transmissionCount = 0; ///< Tracks number of beginTransmission calls (W19).
     uint8_t readBuffer[64]; ///< Pre-loaded data for multi-byte reads (PthSensor).
     int readBufferSize = 0; ///< Size of readBuffer.
+    int readBufferOffset = 0; ///< Offset for tests that model sequential register reads.
+    int previousReadRequestLength = 0; ///< Previous request size when sequential mode is enabled.
     bool useReadBuffer = false; ///< If true, read() returns from readBuffer instead of raw.
+    bool advanceReadBufferBetweenRequests = false; ///< Opt-in sequential buffer reads for register-mapped devices.
+    bool hasPreviousReadRequest = false;
     bool beginResult = true;
     std::uint16_t timeOutMilliseconds = 0;
     int timeOutSetCount = 0;
@@ -40,7 +44,13 @@ public:
 
     void pushReadBuffer(uint8_t b) { if (readBufferSize < 64) readBuffer[readBufferSize++] = b; }
     void clearCommands() { commandCount = 0; }
-    void clearReadBuffer() { readBufferSize = 0; }
+    void clearReadBuffer() {
+        readBufferSize = 0;
+        readBufferOffset = 0;
+        previousReadRequestLength = 0;
+        hasPreviousReadRequest = false;
+        advanceReadBufferBetweenRequests = false;
+    }
 
     void blockNextOperation(const char operation) {
         std::lock_guard<std::mutex> lock(blockingState->mutex);
@@ -127,21 +137,28 @@ public:
         requestedLength = static_cast<int>(quantity);
         lastStop = stop;
         recordOperation('R');
+        if (useReadBuffer && advanceReadBufferBetweenRequests && hasPreviousReadRequest) {
+            readBufferOffset += previousReadRequestLength;
+        }
         readIndex = 0;
+        previousReadRequestLength = static_cast<int>(quantity);
+        hasPreviousReadRequest = useReadBuffer && advanceReadBufferBetweenRequests;
         const std::size_t available = useReadBuffer
-                                          ? static_cast<std::size_t>(readBufferSize)
+                                          ? static_cast<std::size_t>(readBufferSize - readBufferOffset)
                                           : static_cast<std::size_t>(byteCount);
         return available < quantity ? available : quantity;
     }
 
-    int available() { return useReadBuffer ? readBufferSize - readIndex : byteCount - readIndex; }
+    int available() {
+        return useReadBuffer ? readBufferSize - readBufferOffset - readIndex : byteCount - readIndex;
+    }
     int read() {
         const int index = readIndex++;
         if (index == readFailureAt) {
             return -1;
         }
-        if (useReadBuffer && index < readBufferSize) {
-            return readBuffer[index];
+        if (useReadBuffer && readBufferOffset + index < readBufferSize) {
+            return readBuffer[readBufferOffset + index];
         }
         return index == 0 ? (raw >> 8) : (raw & 0xFF);
     }
