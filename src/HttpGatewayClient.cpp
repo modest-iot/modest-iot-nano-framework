@@ -12,7 +12,21 @@
 #include "SecureNetworkSocket.h"
 #endif // ARDUINO_ARCH_ESP32
 #include <Arduino.h>
+#include <cstddef>
 #include <cstring>
+
+namespace {
+static constexpr char LOG_TAG[] = "HTTP";
+static constexpr char HTTPS_SCHEME[] = "https://";
+static constexpr size_t HTTPS_SCHEME_LENGTH = sizeof(HTTPS_SCHEME) - 1;
+static constexpr int HTTP_SUCCESS_STATUS_MIN = 200;
+static constexpr int HTTP_SUCCESS_STATUS_MAX = 299;
+static constexpr int HTTP_CLIENT_ERROR_STATUS_MIN = 400;
+static constexpr int HTTP_CLIENT_ERROR_STATUS_MAX = 499;
+static constexpr int HTTP_REQUEST_TIMEOUT_STATUS = 408;
+static constexpr int HTTP_TOO_EARLY_STATUS = 425;
+static constexpr int HTTP_TOO_MANY_REQUESTS_STATUS = 429;
+}
 
 HttpGatewayClient::HttpGatewayClient(ConnectivityDriver& transportDriver, const char* targetEndpoint,
                                      const HttpMethod method)
@@ -136,7 +150,6 @@ bool HttpGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPac
 
     // Serialize telemetry payload into bounded buffer
     if (const size_t serializedLength = telemetryPackage.serializeToBuffer(serializationBuffer, SERIALIZATION_BUFFER_SIZE); serializedLength == 0) {
-        MODEST_LOG_W("HTTP", "Payload too large for serialization buffer (%u bytes)", SERIALIZATION_BUFFER_SIZE);
         sendsFailedCount++;
         lastTelemetryFailurePermanent = true;
         return false;
@@ -144,8 +157,12 @@ bool HttpGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPac
 
     const bool success = executeHttpRequest(httpMethod, serializationBuffer);
     const int statusCode = lastResponseStatusCode;
-    lastTelemetryFailurePermanent = !success && statusCode >= 400 && statusCode < 500 &&
-                                    statusCode != 408 && statusCode != 425 && statusCode != 429;
+    const bool isClientError = statusCode >= HTTP_CLIENT_ERROR_STATUS_MIN &&
+                               statusCode <= HTTP_CLIENT_ERROR_STATUS_MAX;
+    lastTelemetryFailurePermanent = !success && isClientError &&
+                                    statusCode != HTTP_REQUEST_TIMEOUT_STATUS &&
+                                    statusCode != HTTP_TOO_EARLY_STATUS &&
+                                    statusCode != HTTP_TOO_MANY_REQUESTS_STATUS;
     return success;
 }
 
@@ -173,7 +190,7 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
     // HTTPS requires the driver's certificate-validating TLS capability; never
     // silently downgrade or accept an explicitly insecure TLS socket.
     const bool usesHttpsEndpoint = serviceEndpointUrl != nullptr &&
-                                   strncmp(serviceEndpointUrl, "https://", 8) == 0;
+                                   strncmp(serviceEndpointUrl, HTTPS_SCHEME, HTTPS_SCHEME_LENGTH) == 0;
 #if defined(ARDUINO_ARCH_ESP32)
     const bool hasConfiguredSecureSocket = secureNetworkSocket != nullptr &&
                                            secureNetworkSocket->isConfigured();
@@ -182,7 +199,7 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
 #else
     if (usesHttpsEndpoint) {
 #endif
-        MODEST_LOG_E("HTTP", "HTTPS requires a certificate-validating TLS socket");
+        MODEST_LOG_E(LOG_TAG, "HTTPS requires a certificate-validating TLS socket");
         sendsFailedCount++;
         lastResponseStatusCode = 0;
         return false;
@@ -192,7 +209,7 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
     // unauthenticated plaintext transport, even when the caller uses a generic
     // HTTP URL rather than the ClimateDataUploader example.
     if (authorizationHeaderConfigured && !usesHttpsEndpoint) {
-        MODEST_LOG_E("HTTP", "Authorization headers require HTTPS");
+        MODEST_LOG_E(LOG_TAG, "Authorization headers require HTTPS");
         sendsFailedCount++;
         lastResponseStatusCode = 0;
         return false;
@@ -257,7 +274,7 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
         default:
             // ReSharper disable once CppAssignedValueIsNeverUsed
             httpMethodString = "UNKNOWN";
-            MODEST_LOG_W("HTTP", "Unsupported HTTP method: %s", httpMethodString);
+            MODEST_LOG_W(LOG_TAG, "Unsupported HTTP method: %s", httpMethodString);
             sendsFailedCount++;
             lastResponseStatusCode = 0;
             httpClientEndpoint.end();
@@ -280,14 +297,14 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
 
     httpClientEndpoint.end();
 
-    // Standard HTTP success range (200 OK through 299)
-    const bool success = httpResponseStatusCode >= 200 && httpResponseStatusCode < 300;
+    const bool success = httpResponseStatusCode >= HTTP_SUCCESS_STATUS_MIN &&
+                         httpResponseStatusCode <= HTTP_SUCCESS_STATUS_MAX;
     if (success) {
         sendsSucceededCount++;
-        MODEST_LOG_D("HTTP", "Sent request via %s to %s (status: %d)", httpMethodString, serviceEndpointUrl, httpResponseStatusCode);
+        MODEST_LOG_D(LOG_TAG, "Sent request via %s (status: %d)", httpMethodString, httpResponseStatusCode);
     } else {
         sendsFailedCount++;
-        MODEST_LOG_W("HTTP", "Failed request via %s to %s (status: %d)", httpMethodString, serviceEndpointUrl, httpResponseStatusCode);
+        MODEST_LOG_W(LOG_TAG, "Failed request via %s (status: %d)", httpMethodString, httpResponseStatusCode);
     }
 
     return success;
