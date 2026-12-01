@@ -61,7 +61,7 @@ The main architecture snapshot is `docs/class-diagram.puml`. It depicts the v1.3
 
 ## Behavioral Validation
 
-Compilation and host tests are complemented by selective Wokwi automation scenarios for `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, and `PipeTemperatureMonitor`. These scenarios exercise selected, controllable integration paths and keep the sketches' runtime logic the same for simulation and physical hardware. Some paths require manual interaction or are not modeled; scenario results are simulator evidence only and do not certify wiring, electrical safety, calibration, physical display readability, actuator movement, or network-service behavior. See each example's `README.md` and `scenario.yaml` for coverage and run instructions.
+Compilation and host tests are complemented by selective Wokwi automation scenarios for `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, `PipeTemperatureMonitor`, and `VibrationMonitor`. These scenarios exercise selected, controllable integration paths and keep the sketches' runtime logic the same for simulation and physical hardware. Some paths require manual interaction or are not modeled; scenario results are simulator evidence only and do not certify wiring, electrical safety, calibration, physical display readability, actuator movement, vibration fidelity, or network-service behavior. See each example's `README.md` and `scenario.yaml` for coverage and run instructions.
 
 ## Documentation Conventions
 
