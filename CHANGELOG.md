@@ -20,16 +20,25 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 - **examples/ClimateDataUploader/**: Configures authentication and the telemetry endpoint before replay, acknowledges only after a successful 2xx response, and retries retained records no more than once per packet per 30-second replay pass. Ambiguous remote acknowledgments may still produce duplicates; bounded local capacity can evict the oldest packet with observable logging/callbacks.
 - **Host validation**: Added Preferences failure injection, a filesystem fake, and deep-sleep decision tests. Host tests do not establish ADC accuracy, flash power-loss durability, physical sleep/wake behavior, or delivery across ambiguous remote acknowledgments.
 
+#### Network Telemetry Delivery Outcomes
+- **src/GatewayClient.h**: Added `DeliveryDisposition` for delivered, durably retained, retryable, and permanent outcomes, with a legacy boolean-send adapter and capped exponential retry timing (1–30 seconds).
+- **src/Device.cpp**: The network worker retains retryable packets separately by priority, retries with bounded backoff, and exposes retry/permanent-failure counts; queue admission remains nonblocking. Existing overflow policy drops the oldest standard-priority packet, while high-priority admission failures are counted and reported without replacing queued urgent packets.
+- **src/HttpGatewayClient.cpp** and **src/MqttGatewayClient.cpp**: Report serialization overflow as permanent; treat transport failures as retryable. HTTP client errors are permanent except timeout/too-early/rate-limit responses (`408`, `425`, `429`), while server and connection failures are retryable.
+- **examples/ClimateDataUploader/**: Persists transient in-memory send failures before releasing the queue packet, retains buffered claims on retryable replay errors, acknowledges only confirmed 2xx delivery, and explicitly discards permanently rejected records. Remote acknowledgment ambiguity can still result in duplicates.
+- **Bounded operations and credential ownership**: HTTP gateways own and validate bounded Authorization header values; both HTTP socket waits and MQTT protocol/stream operations use configurable finite timeouts. DNS resolution and underlying TCP connection establishment are not claimed as hard real-time bounds.
+- **Deep-sleep coordination**: `Device::getPendingWorkSnapshot()` provides nonblocking counts of queued and retry-held volatile telemetry. Applications combine it with their durable-store state to persist before sleep, defer and recheck, or explicitly accept loss; the framework does not flush the network from the sampler hook.
+
 #### Sensor Read Validity and Recovery
 - **src/Sensor.h/.cpp**: Added additive successful-read validity, age-based `Fresh`/`Stale` classification, and active fault state. Fault and recovery events are delivered independently from mutable or suppressed data events; failed reads retain the last valid cached reading.
 - **src/OneWireTemperatureSensor.cpp** and **src/LoadCellAmplifier.cpp**: Missing-device and not-ready conditions no longer refresh sensor validity or replace cached values.
+- **src/OneWireTemperatureSensor.cpp**: Uses ESP32 open-drain GPIO edges, complete 1-Wire write slots, and presence-window polling to reliably communicate with DS18B20 devices.
 
 #### Checked Actuator Outcomes
 - **src/CommandHandler.h**, **src/Actuator.h/.cpp**, and **src/RulesEngine.h/.cpp**: Added a backward-compatible checked command result path and optional rule-action result observer. Legacy `void` handlers report `Unknown` unless a backend provides verifiable evidence.
 - **src/ServoMotor.h/.cpp**: Reports PWM setup and write outcomes, separates requested from driver-accepted angles, and leaves the applied angle unchanged when a write fails. Driver acceptance does not prove physical movement.
 
 #### Wokwi Example Validation
-- **examples/AirConditioningDevice/**, **examples/DriverAssistantDevice/**, **examples/ColdChainMonitor/**, **examples/SmartGreenhouseDevice/**, and **examples/WeatherStation/**: Added Wokwi circuits and automation scenarios to exercise representative sensor, event-routing, display, and actuator behavior. The scenarios validate simulated behavior only; physical wiring, calibration, electrical safety, and actual actuator movement still require hardware testing. ColdChainMonitor's PIR-triggered paths require manual interaction in Wokwi.
+- **examples/AirConditioningDevice/**, **examples/DriverAssistantDevice/**, **examples/ColdChainMonitor/**, **examples/SmartGreenhouseDevice/**, **examples/WeatherStation/**, and **examples/PipeTemperatureMonitor/**: Added Wokwi circuits and automation scenarios to exercise representative sensor, event-routing, display, and actuator behavior. The PipeTemperatureMonitor scenario covers DS18B20 normal/warning/critical/recovery transitions and scheduled warning pulses. Scenarios validate simulated behavior only; physical wiring, calibration, electrical safety, and actual actuator movement still require hardware testing. ColdChainMonitor's PIR-triggered paths require manual interaction in Wokwi.
 
 #### Network Security
 - **src/HttpGatewayClient.h/.cpp**: HTTPS gateways require a driver-issued TLS capability handle, preventing accidental plaintext fallback while keeping the concrete TLS socket type private to the connectivity driver.
