@@ -7,6 +7,7 @@
 #include "JsonTelemetryWriter.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -60,12 +61,30 @@ public:
     }
 };
 
+class OversizedTelemetryPackage : public TelemetryPackage {
+private:
+    char payload[600];
+
+public:
+    OversizedTelemetryPackage() {
+        std::memset(payload, 'x', sizeof(payload) - 1);
+        payload[sizeof(payload) - 1] = '\0';
+    }
+
+    void write(TelemetryWriter& writer) const override {
+        writer.field("payload", payload);
+    }
+};
+
 // Mock Device for testing incoming command delivery via enqueueCommand()
 class MockDevice : public Device {
 public:
     int lastCommandId = -1;
     int handleCallCount = 0;
     int enqueueCommandCallCount = 0;
+    int lastEnqueuedCommandId = -1;
+    int32_t lastEnqueuedPayload = 0;
+    bool acceptCommands = true;
 
     MockDevice() : Device(100) {}
 
@@ -81,11 +100,14 @@ public:
 
     // Override enqueueCommand to track calls without FreeRTOS queue
     bool enqueueCommand(CommandHandler* targetHandler, Command command) override {
+        (void)targetHandler;
         enqueueCommandCallCount++;
-        // Directly call handle on the target handler (which is this MockDevice)
-        if (targetHandler != nullptr) {
-            targetHandler->handle(command);
+        if (!acceptCommands) {
+            return false;
         }
+
+        lastEnqueuedCommandId = command.identifier;
+        lastEnqueuedPayload = command.payload;
         return true;
     }
 
@@ -93,6 +115,9 @@ public:
         lastCommandId = -1;
         handleCallCount = 0;
         enqueueCommandCallCount = 0;
+        lastEnqueuedCommandId = -1;
+        lastEnqueuedPayload = 0;
+        acceptCommands = true;
     }
 };
 
@@ -294,7 +319,7 @@ public:
         SampleTelemetryPackage package(1, 1.0f);
         bool sent = gateway.sendTelemetryRecord(package);
         assert(sent);
-        
+
         stats = gateway.getStatistics();
         assert(stats.sendsSucceeded == 1);
         assert(stats.sendsFailed == 0);
@@ -303,7 +328,7 @@ public:
         SampleTelemetryPackage package2(2, 2.0f);
         sent = gateway.sendTelemetryRecord(package2);
         assert(sent);
-        
+
         stats = gateway.getStatistics();
         assert(stats.sendsSucceeded == 2);
         assert(stats.sendsFailed == 0);
@@ -313,7 +338,7 @@ public:
         SampleTelemetryPackage package3(3, 3.0f);
         sent = gateway.sendTelemetryRecord(package3);
         assert(!sent);
-        
+
         stats = gateway.getStatistics();
         assert(stats.sendsSucceeded == 2);
         assert(stats.sendsFailed == 1);
@@ -322,7 +347,7 @@ public:
         SampleTelemetryPackage package4(4, 4.0f);
         sent = gateway.sendTelemetryRecord(package4);
         assert(!sent);
-        
+
         stats = gateway.getStatistics();
         assert(stats.sendsSucceeded == 2);
         assert(stats.sendsFailed == 2);
@@ -425,12 +450,12 @@ public:
         // Simulate incoming command: {"commandId": 5}
         MQTTClient::simulateIncomingMessage("commands/in", "{\"commandId\":5}");
 
-        // Process via service() -> mqttClient.loop() -> callback -> enqueueCommand -> handle
+        // Process via service() -> mqttClient.loop() -> callback -> enqueueCommand.
         gateway.service();
 
         assert(mockDevice.enqueueCommandCallCount == 1);
-        assert(mockDevice.handleCallCount == 1);
-        assert(mockDevice.lastCommandId == 5);
+        assert(mockDevice.handleCallCount == 0);
+        assert(mockDevice.lastEnqueuedCommandId == 5);
     }
 
     // =========================================================================
@@ -454,15 +479,15 @@ public:
         MQTTClient::simulateIncomingMessage("commands/in", "{\"commandId\":10}");
         gateway.service();
         assert(mockDevice.enqueueCommandCallCount == 1);
-        assert(mockDevice.handleCallCount == 1);
-        assert(mockDevice.lastCommandId == 10);
+        assert(mockDevice.handleCallCount == 0);
+        assert(mockDevice.lastEnqueuedCommandId == 10);
 
         // Second command
         MQTTClient::simulateIncomingMessage("commands/in", "{\"commandId\":20}");
         gateway.service();
         assert(mockDevice.enqueueCommandCallCount == 2);
-        assert(mockDevice.handleCallCount == 2);
-        assert(mockDevice.lastCommandId == 20);
+        assert(mockDevice.handleCallCount == 0);
+        assert(mockDevice.lastEnqueuedCommandId == 20);
     }
 
     // =========================================================================
@@ -644,6 +669,97 @@ public:
         assert(MQTTClient::subscribeCount == 1);
         assert(MQTTClient::lastSubscribeTopic == "commands/in");
         assert(MQTTClient::lastSubscribeQos == 1);
+    }
+
+    // Test 20: Concurrent gateway instances route commands to their own devices
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver firstDriver;
+        MockConnectivityDriver secondDriver;
+        Client firstSocket;
+        Client secondSocket;
+        MockDevice firstDevice;
+        MockDevice secondDevice;
+        MqttGatewayClient firstGateway(firstDriver, firstSocket, "192.168.1.100", 1883,
+                                       "telemetry/first", "commands/first", &firstDevice, "Node-20");
+        MqttGatewayClient secondGateway(secondDriver, secondSocket, "192.168.1.100", 1883,
+                                        "telemetry/second", "commands/second", &secondDevice, "Node-21");
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(firstGateway.sendTelemetryRecord(package));
+        assert(secondGateway.sendTelemetryRecord(package));
+
+        MQTTClient::simulateIncomingMessage("commands/first", "{\"commandId\":31}");
+        firstGateway.service();
+        assert(firstDevice.enqueueCommandCallCount == 1);
+        assert(firstDevice.lastEnqueuedCommandId == 31);
+        assert(secondDevice.enqueueCommandCallCount == 0);
+
+        MQTTClient::simulateIncomingMessage("commands/second", "{\"commandId\":32}");
+        secondGateway.service();
+        assert(firstDevice.enqueueCommandCallCount == 1);
+        assert(secondDevice.enqueueCommandCallCount == 1);
+        assert(secondDevice.lastEnqueuedCommandId == 32);
+        assert(firstDevice.handleCallCount == 0);
+        assert(secondDevice.handleCallCount == 0);
+    }
+
+    // Test 21: Rejected command admission is visible in gateway statistics
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        mockDevice.acceptCommands = false;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice, "Node-22");
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+        MQTTClient::simulateIncomingMessage("commands/in", "{\"commandId\":42}");
+        gateway.service();
+
+        assert(mockDevice.enqueueCommandCallCount == 1);
+        assert(mockDevice.handleCallCount == 0);
+        assert(gateway.getStatistics().commandsRejected == 1);
+    }
+
+    // Test 22: A telemetry payload too large for serialization is permanent
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", nullptr, nullptr, "Node-23");
+        OversizedTelemetryPackage package;
+        assert(gateway.sendTelemetryRecordWithDisposition(package) ==
+               DeliveryDisposition::PermanentFailure);
+        assert(gateway.getStatistics().sendsFailed == 1);
+        assert(MQTTClient::publishCount == 0);
+    }
+
+    // Test 23: MQTT protocol and network timeouts are finite and configurable
+    {
+        MQTTClient::resetMockState();
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", nullptr, nullptr, "Node-24");
+        assert(gateway.getOperationTimeoutMilliseconds() == 5000);
+        assert(MQTTClient::lastTimeoutMilliseconds == 5000);
+        assert(fakeSocket.getTimeoutMilliseconds() == 5000);
+        assert(gateway.setOperationTimeoutMilliseconds(1250));
+        assert(gateway.getOperationTimeoutMilliseconds() == 1250);
+        assert(MQTTClient::lastTimeoutMilliseconds == 1250);
+        assert(fakeSocket.getTimeoutMilliseconds() == 1250);
+        assert(!gateway.setOperationTimeoutMilliseconds(0));
+        assert(gateway.getOperationTimeoutMilliseconds() == 1250);
     }
 
     std::printf("All MqttGatewayClient and WiFi Reconnection tests passed successfully!\n");
