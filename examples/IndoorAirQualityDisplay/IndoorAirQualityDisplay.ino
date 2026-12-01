@@ -7,9 +7,9 @@
  * humidity, and atmospheric pressure. The readings are displayed in real-time on a
  * 128x64 OLED screen using the SSD1306 driver.
  *
- * The BME680 gas resistance reading serves as a VOC/IAQ indicator: lower resistance
- * indicates higher VOC concentration (poorer air quality). The display shows a simple
- * bar graph for the VOC level alongside numeric readings.
+ * The BME680 gas resistance reading is shown as an uncalibrated VOC proxy: lower
+ * resistance may indicate higher VOC concentration, but this example does not produce
+ * a certified IAQ index or gas concentration. The display shows a simple bar graph.
  *
  * @par Modest IoT Nano Framework aspects illustrated:
  * - `EnvironmentalGasSensor` for BME680 VOC/IAQ detection (extends BmeEnvironmentalSensor)
@@ -98,7 +98,7 @@ private:
     /**
      * @brief Renders all sensor readings on the OLED display.
      */
-    void renderDisplay() {
+    bool renderDisplay() {
         // Clear the display
         statusDisplay.clearFrameBuffer();
 
@@ -137,6 +137,13 @@ private:
 
         // Update the display
         statusDisplay.handle(OledDisplay::UPDATE_DISPLAY_COMMAND);
+        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            Serial.printf("%s SSD1306 update failed (status %u).\n",
+                          INDOOR_AIR_QUALITY_LOG_PREFIX,
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return false;
+        }
+        return true;
     }
 
 protected:
@@ -179,8 +186,7 @@ public:
      * @runs_on{sampler}
      */
     void on(Event event) override {
-        if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
-            renderDisplay();
+        if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER && renderDisplay()) {
             Serial.printf("%s VOC: %.0fkOhm, Temp: %.1fC, "
                           "Hum: %.1f%%, Pres: %.1fhPa\n",
                           INDOOR_AIR_QUALITY_LOG_PREFIX,
@@ -240,7 +246,10 @@ public:
         }
 
         // Register sensors only after all required I2C peripherals are ready.
-        appendSensorToScheduler(&airQualitySensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendSensorToScheduler(&airQualitySensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.printf("%s BME680 scheduler registration failed.\n", INDOOR_AIR_QUALITY_LOG_PREFIX);
+            return false;
+        }
 
         if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
             Serial.println((String(INDOOR_AIR_QUALITY_LOG_PREFIX) + " Engine startup failed.").c_str());
