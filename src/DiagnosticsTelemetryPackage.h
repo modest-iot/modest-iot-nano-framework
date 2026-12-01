@@ -24,6 +24,8 @@
 #define JSON_KEY_HIGH_PRIORITY_Q_HWM      "highPriorityQueueHighWaterMark"
 #define JSON_KEY_SENDS_SUCCEEDED          "sendsSucceeded"
 #define JSON_KEY_SENDS_FAILED             "sendsFailed"
+#define JSON_KEY_DELIVERY_RETRIES         "deliveryRetries"
+#define JSON_KEY_DELIVERY_PERMANENT_FAILURES "deliveryPermanentFailures"
 #define JSON_KEY_FREE_HEAP_BYTES          "freeHeapBytes"
 #define JSON_KEY_MIN_FREE_HEAP_BYTES      "minFreeHeapBytes"
 #define JSON_KEY_SAMPLER_STACK_FREE       "samplerStackFreeWords"
@@ -42,7 +44,7 @@
 class DiagnosticsTelemetryPackage : public TelemetryPackage {
 public:
     /** @brief Schema version for this diagnostics telemetry format. */
-    static constexpr const char* SCHEMA_VERSION = "1.0";
+    static constexpr const char* SCHEMA_VERSION = "1.1";
 
 private:
     uint32_t    missedTicks;
@@ -56,6 +58,8 @@ private:
     uint8_t     highPriorityQueueHighWaterMark;
     uint32_t    sendsSucceeded;
     uint32_t    sendsFailed;
+    uint32_t    deliveryRetries;
+    uint32_t    deliveryPermanentFailures;
     uint32_t    freeHeapBytes;
     uint32_t    minFreeHeapBytes;
     uint16_t    samplerStackFreeWords;

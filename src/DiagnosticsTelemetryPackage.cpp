@@ -15,6 +15,8 @@ DiagnosticsTelemetryPackage::DiagnosticsTelemetryPackage(const struct Diagnostic
       highPriorityQueueHighWaterMark(snapshot.highPriorityQueueHighWaterMark),
       sendsSucceeded(snapshot.sendsSucceeded),
       sendsFailed(snapshot.sendsFailed),
+      deliveryRetries(snapshot.deliveryRetries),
+      deliveryPermanentFailures(snapshot.deliveryPermanentFailures),
       freeHeapBytes(snapshot.freeHeapBytes),
       minFreeHeapBytes(snapshot.minFreeHeapBytes),
       samplerStackFreeWords(snapshot.samplerStackFreeWords),
@@ -38,6 +40,9 @@ void DiagnosticsTelemetryPackage::write(TelemetryWriter& writer) const {
     writer.field(JSON_KEY_HIGH_PRIORITY_Q_HWM, static_cast<int32_t>(highPriorityQueueHighWaterMark));
     writer.field(JSON_KEY_SENDS_SUCCEEDED, static_cast<int32_t>(sendsSucceeded));
     writer.field(JSON_KEY_SENDS_FAILED, static_cast<int32_t>(sendsFailed));
+    writer.field(JSON_KEY_DELIVERY_RETRIES, static_cast<int32_t>(deliveryRetries));
+    writer.field(JSON_KEY_DELIVERY_PERMANENT_FAILURES,
+                 static_cast<int32_t>(deliveryPermanentFailures));
     writer.field(JSON_KEY_FREE_HEAP_BYTES, static_cast<int32_t>(freeHeapBytes));
     writer.field(JSON_KEY_MIN_FREE_HEAP_BYTES, static_cast<int32_t>(minFreeHeapBytes));
     writer.field(JSON_KEY_SAMPLER_STACK_FREE, static_cast<int32_t>(samplerStackFreeWords));
