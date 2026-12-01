@@ -115,11 +115,7 @@ public:
                         uint8_t timerGroupIndex = 0)
         : Device(samplingIntervalInMilliseconds, timerGroupIndex),
           smartLamp(redPin, greenPin, bluePin, false, this)
-    {
-        if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
-            return;
-        }
-    }
+    {}
 
     ~RemoteLedController() override {
         stopAsynchronousEngine();
@@ -208,13 +204,11 @@ public:
     bool start(WiFiConnectivityDriver& transport,
                unsigned long connectionTimeoutMs)
     {
-        if (!isAsynchronousEngineStarted()) {
-            return false;
-        }
         Device::setFirmwareVersion("RLC-404 FW 1.0.0");
         // Connect to WiFi with timeout
         Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Connecting to WiFi...").c_str());
         if (!transport.waitForConnection(connectionTimeoutMs)) {
+            transport.disconnect();
             Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " WiFi connection timed out").c_str());
             return false;
         }
@@ -227,6 +221,14 @@ public:
         // Set initial color to orange
         smartLamp.setColor(RgbLed::ORANGE);
         smartLamp.handle(RgbLed::SET_COLOR_COMMAND);
+
+        if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
+            smartLamp.handle(RgbLed::TURN_OFF_COMMAND);
+            transport.disconnect();
+            Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Asynchronous engine initialization failed").c_str());
+            return false;
+        }
+
         Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Remote LED controller online. Awaiting cloud commands.").c_str());
         return true;
     }
@@ -258,6 +260,16 @@ static WiFiConnectivityDriver* transportDriver = nullptr;
 static RemoteLedController* remoteLedApplication = nullptr;
 static MqttGatewayClient* gatewayClient = nullptr;
 
+/** @brief Releases resources acquired by a failed top-level startup attempt. */
+static void releaseStartupResources() {
+    delete remoteLedApplication;
+    remoteLedApplication = nullptr;
+    delete gatewayClient;
+    gatewayClient = nullptr;
+    delete transportDriver;
+    transportDriver = nullptr;
+}
+
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
 
@@ -286,6 +298,7 @@ void setup() {
 
     if (!remoteLedApplication->start(*transportDriver, CONNECTION_TIMEOUT_IN_MILLISECONDS)) {
         Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Device startup failed.").c_str());
+        releaseStartupResources();
         return;
     }
 }
