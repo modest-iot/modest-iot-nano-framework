@@ -34,6 +34,9 @@ public:
     static inline bool simulateSuccess = true;
     static inline std::string customResponse = "";
     static inline int customStatusCode = 200;
+    static inline std::string lastAuthorizationHeader = "";
+    static inline int32_t lastConnectTimeoutMilliseconds = 0;
+    static inline uint16_t lastResponseTimeoutMilliseconds = 0;
 
     static void resetMockState() {
         beginCount = 0;
@@ -52,6 +55,9 @@ public:
         simulateSuccess = true;
         customResponse.clear();
         customStatusCode = 200;
+        lastAuthorizationHeader.clear();
+        lastConnectTimeoutMilliseconds = 0;
+        lastResponseTimeoutMilliseconds = 0;
     }
 
     static void simulateSuccessResponse(int statusCode = 200, const std::string& body = "") {
@@ -75,6 +81,7 @@ public:
         beginCount++;
         url = aUrl;
         lastUrl = url;
+        lastAuthorizationHeader.clear();
         isConnected = true;
     }
 
@@ -98,12 +105,21 @@ public:
     }
 
     void addHeader(const char* name, const char* value) {
-        (void)name;
-        (void)value;
+        if (name != nullptr && std::string(name) == "Authorization") {
+            lastAuthorizationHeader = value ? value : "";
+        }
     }
 
     void setAuthorization(const char* auth) {
         (void)auth;
+    }
+
+    void setConnectTimeout(int32_t timeoutMilliseconds) {
+        lastConnectTimeoutMilliseconds = timeoutMilliseconds;
+    }
+
+    void setTimeout(uint16_t timeoutMilliseconds) {
+        lastResponseTimeoutMilliseconds = timeoutMilliseconds;
     }
 
     int GET() {

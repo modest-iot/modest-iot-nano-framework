@@ -39,6 +39,7 @@ struct FakeFreeRtosState {
     int timerAttachCalls = 0;
     int timerAlarmCalls = 0;
     bool lastTimerAlarmAutoReload = false;
+    bool allowQueueSends = false;
     int isrNotificationCalls = 0;
     TaskHandle_t isrNotificationTargets[64] = {};
     int failQueueCreateAtCall = -1;
@@ -197,7 +198,9 @@ inline QueueHandle_t xQueueCreate(std::uint32_t queueLength, std::uint32_t itemS
     }
     return nullptr;
 }
-inline BaseType_t xQueueSend(QueueHandle_t, const void*, TickType_t) { return pdFAIL; }
+inline BaseType_t xQueueSend(QueueHandle_t, const void*, TickType_t) {
+    return fakeFreeRtosState.allowQueueSends ? pdPASS : pdFAIL;
+}
 inline BaseType_t xQueueReceive(QueueHandle_t, void*, TickType_t) { return pdFAIL; }
 inline void vQueueDelete(QueueHandle_t queue) {
     if (queue == nullptr) {
