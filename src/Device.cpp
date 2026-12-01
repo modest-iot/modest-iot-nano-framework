@@ -329,6 +329,10 @@ bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerA
         pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
         packetsDroppedOldestCount++;
         packetsDroppedCount++;
+        if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
+            MODEST_LOG_W(DEVICE_COMPONENT_NAME,
+                         "Telemetry queue full; oldest packet evicted to admit newest");
+        }
     }
     if (xQueueSend(telemetryQueueHandle, telemetryPackagePointerAddress, 0) == pdPASS) {
         packetsEnqueuedCount++;
@@ -339,7 +343,8 @@ bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerA
     packetsDroppedCount++;
     pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
     if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
-        MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First packet dropped: telemetry queue full");
+        MODEST_LOG_W(DEVICE_COMPONENT_NAME,
+                     "Telemetry queue full; incoming packet rejected after admission retry");
     }
     return false;
 }
@@ -409,6 +414,10 @@ bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetry
         pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
         packetsDroppedOldestCount++;
         packetsDroppedCount++;
+        if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
+            MODEST_LOG_W(DEVICE_COMPONENT_NAME,
+                         "Telemetry queue full; oldest packet evicted to admit newest");
+        }
     }
     if (xQueueSend(telemetryQueueHandle, &rawPackagePointer, 0) == pdPASS) {
         packetsEnqueuedCount++;
@@ -421,7 +430,8 @@ bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetry
     pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
     packetsDroppedCount++;
     if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
-        MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First packet dropped: telemetry queue full");
+        MODEST_LOG_W(DEVICE_COMPONENT_NAME,
+                     "Telemetry queue full; incoming packet rejected after admission retry");
     }
     return false;
 }
