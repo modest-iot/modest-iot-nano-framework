@@ -129,7 +129,7 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
 ### TS11: Observe System Health via Diagnostics
 - **As an** IoT Developer, **I want** to query runtime diagnostics at any time, **so that** I can tune task stacks, detect memory pressure, and observe queue behavior.
 - **Acceptance Criteria**:
-    - **Given** the engine is running, **when** `Device::collectDiagnostics()` is called, **then** a 16-field snapshot is returned with heap, stack, queue, and send statistics.
+    - **Given** the engine is running, **when** `Device::collectDiagnostics()` is called, **then** an 18-field snapshot is returned with heap, stack, queue, send, timing, and delivery statistics.
     - **Given** stack high-water marks are queried, **when** the snapshot is computed, **then** values are reported in words, as returned by the FreeRTOS API.
     - **Given** the diagnostics snapshot includes `worstCaseWakeMicros`, **when** the snapshot is collected, **then** its current value is reported as 0 and is not treated as a measured wake-time metric.
     - **Given** the diagnostics query runs, **when** it completes, **then** no background CPU overhead is incurred during normal operation.
@@ -170,7 +170,7 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
 ### TS15: Validate Framework with Automated Tests
 - **As an** IoT Developer, **I want** the framework to have comprehensive host unit tests and CI workflows, **so that** I can trust the codebase compiles and behaves correctly without deploying to hardware.
 - **Acceptance Criteria**:
-    - **Given** a new pull request, **when** CI runs, **then** all 53 current host test suites pass with Address and Undefined sanitizers enabled.
+    - **Given** a new pull request, **when** CI runs, **then** all 54 current host test suites pass with Address and Undefined sanitizers enabled.
     - **Given** a new pull request, **when** CI runs, **then** all 28 current examples compile cleanly on ESP32 and ESP32-S3 targets.
     - **Given** library metadata is changed, **when** CI runs, **then** `arduino-lint` validates Arduino Library Manager compliance.
     - **Given** a telemetry package is serialized in a host test, **when** the golden JSON is compared, **then** the exact output matches the expected string.
@@ -405,6 +405,7 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
     - **Given** `DiagnosticsTelemetryPackage::write()` is called, **when** a `TelemetryWriter` serializes it, **then** the JSON output contains all 16 fields with correct key names.
     - **Given** a golden test for `DiagnosticsTelemetryPackage`, **when** `toJsonString()` is called, **then** the output matches the expected JSON format with envelope metadata and all 16 data fields.
 - **Status**: ✓ Implemented (v1.2.0). See `DiagnosticsTelemetryPackage.h`, `DiagnosticsTelemetryPackage.cpp`, `tests/TelemetryPackage/test.cpp`.
+- **Current-checkout note**: This v1.2.0 story records the original 16-field acceptance criteria; the current unreleased `DiagnosticsSnapshot` and telemetry package contain 18 fields.
 
 ### TS39: Implement Diagnostics Command Handler in Device
 

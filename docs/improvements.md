@@ -132,7 +132,7 @@ Uncommitted candidate: consider only for a concrete multi-device use case requir
 
 ### Sensor/Actuator Expansion
 
-Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53L0X, CAP1188, DC motors, stepper motors, and multi-channel relays; this is not a committed expansion list. Select a component only for a stated use case, supported board/interface, ownership and calibration contract, tests, and—where applicable—electrical ratings and safe-state requirements. The current README inventory lists 22 sensors and 9 actuators.
+Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53L0X, CAP1188, DC motors, stepper motors, and multi-channel relays; this is not a committed expansion list. Select a component only for a stated use case, supported board/interface, ownership and calibration contract, tests, and—where applicable—electrical ratings and safe-state requirements. The current README inventory lists 18 concrete sensor implementations and 7 concrete actuator implementations; abstract base classes are excluded.
 
 **Target**: Future; no release target committed.
 

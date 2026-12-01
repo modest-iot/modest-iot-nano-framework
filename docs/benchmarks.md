@@ -250,7 +250,7 @@
 | **Source files** | 48 | Matching `.cpp` files |
 | **Test suites** | 54 | CTest cases and entries in both `tests/run_all.sh` and `tests/run_coverage.sh`, including `I2cBus` |
 | **Examples** | 28 | Grounded real-world devices |
-| **Components** | 31 | 22 sensors + 9 actuators |
+| **Components** | 25 | 18 concrete sensors + 7 concrete actuators; abstract base classes excluded |
 | **Core classes** | 12 | Device, Event, Command, Scheduler, etc. |
 
 ### Example Code Comparison
@@ -323,16 +323,26 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following v
 
 ### Competitive Positioning
 
-Repository facts and validation evidence for Modest IoT Nano Framework v1.3.0 include:
+#### v1.3.0 release baseline
+
+The following statements describe the released v1.3.0 baseline only; current-checkout additions and validation are listed separately below.
 
 - **Zero external dependencies** beyond MQTT (ArduinoJson removed).
 - **Zero heap allocation** in the critical path (all stack/static buffers).
-- **Comprehensive diagnostics** with 16 fields in `DiagnosticsSnapshot`.
+- **Diagnostics** with 16 fields in `DiagnosticsSnapshot` at the v1.3.0 release baseline.
 - **Arduino library packaging metadata** in `library.properties` and `library.json`; this is not a production-readiness certification.
-- **54 registered CTest cases** (54/54 passed); `tests/run_all.sh` and `tests/run_coverage.sh` now enumerate all 54 suites.
-- **90.9% line / 84.1% function coverage** in the latest filtered report, generated against all 54 runners, including `I2cBus`.
-- **28 examples** in the repository.
+- **28 examples** in the repository at the v1.3.0 baseline.
 - **ESP32 Arduino core 3.x and 4.x BLE support** through the core-agnostic `BleHal` adapter.
+
+#### Current checkout (unreleased snapshot, 2026-12-01)
+
+These implementation and validation facts describe the current checkout, not the v1.3.0 release:
+
+- **Diagnostics**: 18 fields in `DiagnosticsSnapshot`.
+- **Components**: 18 concrete sensor implementations and 7 concrete actuator implementations; abstract base classes are excluded.
+- **Host tests**: 54 registered CTest cases and 54 suites in each shell runner; the recorded run passed all 54.
+- **Coverage**: the 2026-11-30 filtered report covered all 54 runners and measured 90.9% line / 84.1% function coverage.
+- **Examples**: 28 in the current repository.
 
 ---
 

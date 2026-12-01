@@ -11,7 +11,7 @@ INPUT                  = src docs/doxygen-mainpage.md docs/doxygen-groups.dox RE
 FILE_PATTERNS          = *.h *.cpp *.md *.dox
 RECURSIVE              = YES
 EXCLUDE                = cmake cmake-build-debug cmake-build-test examples tests
-EXCLUDE_PATTERNS       = */docs/build/* */cmake-build-*/*
+EXCLUDE_PATTERNS       = */docs/build/* */cmake-build-*/* */examples/* */tests/*
 USE_MDFILE_AS_MAINPAGE = docs/doxygen-mainpage.md
 
 # Parsing and extraction

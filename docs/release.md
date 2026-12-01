@@ -167,6 +167,7 @@ Before finalizing the release, review all documentation for effects of the chang
 | **docs/evolution.md** | New W-items or resolutions that should be documented |
 | **docs/improvements.md** | Comparison tables, current-state accuracy |
 | **docs/user-stories.md** | Implementation status and method name updates; verify acceptance criteria against current API behavior and constraints |
+| **docs/migration.md** | Breaking or behavior-changing API migrations from the latest release, with before/after guidance and required setup changes |
 | **docs/troubleshooting.md** | New error patterns, platform-specific issues |
 | **docs/coverage.md** | Coverage number changes, new exclusions |
 | **docs/benchmarks.md** | Version, date, platform; new metrics or comparison data; distinguish newly measured values from carried-forward estimates |

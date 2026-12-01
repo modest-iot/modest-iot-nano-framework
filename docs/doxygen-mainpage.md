@@ -34,14 +34,15 @@ For sketch-level use, include:
 ```
 
 This umbrella header imports all 62 source headers: core engine contracts, connectivity
-adapters, gateway clients, and 19 built-in sensors plus 7 actuators.
+adapters, gateway clients, and 18 concrete sensor implementations plus 7 concrete actuator
+implementations. Abstract base classes are excluded from these counts.
 
 ## Module Navigation
 
 - @ref core_module — Device, Sensor, Actuator, Event, Command, scheduling, rules, filtering, inference, persistence, power, OTA, and time services
 - @ref hardware_io_module — Shared `I2cBus` contract and Arduino-ESP32 `ArduinoI2cBus` backend
-- @ref sensors_module — 19 sensor implementations (environmental, security, biometric, etc.)
-- @ref actuators_module — 7 actuator implementations (LED, display, servo, buzzer, etc.)
+- @ref sensors_module — 18 concrete sensor implementations (environmental, security, biometric, etc.)
+- @ref actuators_module — 7 concrete actuator implementations (LED, display, servo, buzzer, etc.)
 - @ref connectivity_module — Wi-Fi and BLE transport drivers
 - @ref gateway_module — MQTT, HTTP, and BLE NUS telemetry gateways
 
