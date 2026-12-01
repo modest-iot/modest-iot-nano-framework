@@ -25,8 +25,8 @@ static constexpr size_t JSON_TELEMETRY_BUFFER_SIZE = 512;
  * @brief snprintf-based JSON implementation of TelemetryWriter.
  *
  * Serializes telemetry fields to a fixed-size stack buffer using snprintf,
- * eliminating all heap allocation. The buffer is 512 bytes, sufficient for
- * the framework's typical telemetry payloads (3-5 scalar fields).
+ * eliminating all heap allocation. The configured buffer capacity is sufficient
+ * for the framework's typical telemetry payloads (3-5 scalar fields).
  *
  * Usage:
  * @code
@@ -110,6 +110,20 @@ private:
      * @brief Writes a comma separator before the next field if needed.
      */
     void writeCommaIfNeeded();
+
+    /**
+     * @brief Appends one character while preserving space for a null terminator.
+     * @param character The character to append.
+     * @return False if the fixed buffer has no remaining capacity.
+     */
+    bool appendCharacter(char character);
+
+    /**
+     * @brief Writes a quoted JSON string, escaping special and control characters.
+     * @param value The null-terminated UTF-8 string to write.
+     * @return False if the fixed buffer has no remaining capacity.
+     */
+    bool writeEscapedString(const char* value);
 
     /**
      * @brief Writes the field name with quotes and colon.
