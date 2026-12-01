@@ -62,7 +62,7 @@ The current release scope does not claim physical-device qualification. When sup
 
 ### ArduinoJson Removal (W46) ✓
 
-**✓ Implemented**: ArduinoJson eliminated via `TelemetryWriter` abstraction and native `snprintf`-based JSON serialization. Saves ~30-40 KB Flash, removes per-serialization heap allocation, and unblocks downstream telemetry features. The framework now has only one external dependency (MQTT >=2.5.3).
+**✓ Implemented**: ArduinoJson eliminated via `TelemetryWriter` abstraction and native `snprintf`-based JSON serialization. The flash reduction was historically estimated at ~30–40 KB; treat that as an estimate rather than a measured saving across targets. Serialization avoids ArduinoJson's per-serialization allocation, and MQTT (>=2.5.3) is the framework's only required external library dependency. W46 is complete and is not an active prerequisite for the uncommitted candidates below.
 
 ### On-Device ML Inference (W47) ✓ Implemented
 
@@ -83,9 +83,16 @@ The current release scope does not claim physical-device qualification. When sup
 
 **Base components released**: v1.3.0. The W49 refinements are listed under `Unreleased` in `CHANGELOG.md`.
 
-### Multi-Device Coordination (W30, W36)
+### Multi-Device Coordination (W30)
 
-ESP-NOW or MQTT-based device-to-device messaging for relay nodes and distributed sensing.
+Uncommitted candidate: consider only for a concrete multi-device use case requiring coordinated state or actions beyond message transport. Define device identity/discovery, state ownership, conflict resolution, authorization, stale-message handling, partition/outage behavior, and any clock-accuracy requirements. MQTT can already carry inter-device messages; W30 does not imply peer clock synchronization. ESP-NOW (W36) is an optional transport only if a use case selects it.
+
+**Target**: Future; no release target committed.
+
+### Additional Network Transports (W35–W36)
+
+- **CoAP (W35)**: Uncommitted candidate; consider only when a defined constrained-network workload justifies it against existing transports. Specify UDP usage, security, delivery/acknowledgment and retry semantics, payload/resource bounds, and validate the claimed benefit against a measured alternative.
+- **ESP-NOW (W36)**: Uncommitted candidate for a defined device-to-device use case. Specify peer identity/provisioning, channel coexistence, encryption/key management, payload limits, acknowledgment/retry and offline behavior, and resource bounds. It is independent of BLE and is optional—not a prerequisite—for W30.
 
 **Target**: Future; no release target committed.
 
@@ -94,22 +101,22 @@ ESP-NOW or MQTT-based device-to-device messaging for relay nodes and distributed
 - **High-Priority Lane** (W32) ✓ Implemented: Separate bounded queue (4 slots) for critical alerts. Network task checks high-priority queue first (non-blocking), ensuring alerts bypass routine telemetry. Envelope includes `"priority": "high"` for edge-side routing.
 - **Schema Registry** (W33) ✓ Implemented: Per-package schema versioning. Each TelemetryPackage subclass declares its own schema version; `setVersionMetadata()` falls back to global `Device::setTelemetrySchemaVersion()` only when the per-package version is not set.
 - **MQTT QoS** (W34) ✓ Implemented: Configurable QoS (0/1/2) for publish and subscribe, retained message support for last-known-good telemetry. Backward-compatible defaults (QoS 0, non-retained).
-- **Remote Diagnostics** (W41) ✓ Implemented: On-demand diagnostics via MQTT command (commandId = 300). Device responds with `DiagnosticsTelemetryPackage` containing all 14 health metrics. Framework-internal command handled by `handleInternalCommand()` before developer's `handle()`.
-- **Statistical Aggregation** (W42): Min/max/average over time windows.
+- **Remote Diagnostics** (W41) ✓ Implemented: On-demand diagnostics via MQTT command (commandId = 300). Device responds with `DiagnosticsTelemetryPackage` containing 18 current diagnostics metrics. Framework-internal command handled by `handleInternalCommand()` before developer's `handle()`.
+- **Statistical Aggregation** (W42): Uncommitted candidate only if an application needs compact summaries instead of raw samples. Define tumbling or rolling windows and time- or sample-based boundaries, per-sensor state, invalid/missing/empty-sample handling, emit/reset behavior, rollover and numeric limits, fixed memory/CPU bounds, and telemetry schema before implementation. No release target or dependency is committed; W42 is optional to W47, and `TelemetryWriter` is not a feature prerequisite.
 - **Change-Only Mode** (W43) ✓ Implemented: `ChangeFilter<T>` template class for per-slot deadband-based telemetry suppression. Configurable deadband threshold per sensor slot (0–7), with first-reading passthrough, NaN/Inf protection, and zero heap allocation. Integrated into `Device` via two new `appendSensorToScheduler()` overloads with deadband parameter. 45 host tests. Demonstrated in WeatherStation example with 0.5°C temperature deadband.
 
-**Status**: W32–W34, W41, and W43 are implemented; W42 statistical aggregation remains planned.
+**Status**: W32–W34, W41, and W43 are implemented; W42 remains an uncommitted candidate pending a defined use case and contract.
 
 ### Power & Battery (W37–W38)
 
-- **Adaptive Sampling** (W37): Automatically adjust sampling based on battery level.
-- **Sleep Schedule** (W38): Time-aware sleep scheduling with wake windows.
+- **Adaptive Sampling** (W37): Uncommitted candidate for an application-configurable policy, not framework-wide automatic adjustment. Define per-sensor criticality, safe minimum/maximum periods, thresholds and hysteresis, invalid-battery behavior, and restoration behavior; battery percentage alone is not a universal control signal.
+- **Sleep Schedule** (W38): Uncommitted candidate only if applications need scheduled wake windows beyond the existing sleep-policy hook. Define UTC/local-time and timezone/DST behavior, clock loss/reset, missed-window policy, timer limits, radio reconnect budget, pending-work disposition, and sampling rearm. Existing NTP/RTC timekeeping does not guarantee peer synchronization or accurate time while unsynchronized.
 
 **Target**: Future; no release target committed.
 
 ### Security & Fleet Management (W39)
 
-- **Secure Element** (W39): Hardware-backed credential storage via ESP32 eFuse or external secure elements.
+- **Protected-key operations / client identity (W39)**: Uncommitted candidate; define a threat model and supported hardware/API before selecting protected private-key operations or client-certificate authentication. Specify provisioning, rotation, and TLS integration. Do not treat ESP32 eFuse as general credential storage or imply that a secure element encrypts arbitrary configuration; NVS is not inherently encrypted.
 
 **Target**: Future; no release target committed.
 
@@ -125,14 +132,14 @@ ESP-NOW or MQTT-based device-to-device messaging for relay nodes and distributed
 
 ### Sensor/Actuator Expansion
 
-Expand the component library (22 sensors and 9 actuators in the current README inventory) with additional IoT components: BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53L0X, CAP1188, DC Motor Controller, Stepper Motor, and Multi-channel Relay Board.
+Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53L0X, CAP1188, DC motors, stepper motors, and multi-channel relays; this is not a committed expansion list. Select a component only for a stated use case, supported board/interface, ownership and calibration contract, tests, and—where applicable—electrical ratings and safe-state requirements. The current README inventory lists 22 sensors and 9 actuators.
 
 **Target**: Future; no release target committed.
 
 ### Component Enhancements
 
-- **ConfigurationStore**: Schema migration, configuration profiles, backup/restore.
-- **PowerManager**: Fuel gauge integration, charging status, power budget tracking.
+- **ConfigurationStore**: Candidate schema migration/profiles/backup-restore; define a user need, schema versioning, atomic migration, and recovery behavior before implementation.
+- **PowerManager**: Candidate integration with named fuel-gauge/charging hardware. The existing voltage-based estimate is not state-of-charge, current, or charging measurement; define supported ICs, required quantities, and a calibration/validation plan.
 
 **Target**: Future; no release target committed.
 
@@ -181,13 +188,13 @@ Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (pr
 | Timing mistakes | Easy: a blocking call stalls everything      | Handler budgets documented; blocking HX711/ultrasonic removed; interrupt-driven sensors; `PowerManager` for configurable sleep modes | Same, with event aggregation and rules engine for automated actions (W29 + W31)          |
 | Debugging       | `Serial.println` scattered                   | `MODEST_LOG_*`, stack high-water marks, sensor fault events, diagnostics, `firmwareVersion` in telemetry for fleet tracking | Same, with event aggregation and rules engine for automated actions (W29 + W31)         |
 | Configuration   | Hardcoded credentials and intervals          | `ConfigurationStore` with ESP32 NVS, namespace isolation, type-safe access, read-only mode    | Same                                                               |
-| Time handling   | `millis()` from boot                         | `TimeSynchronizationDriver` with NTP over Wi-Fi and RTC fallback for absolute time             | Same, with synchronized timestamps across devices (W30)                   |
+| Time handling   | `millis()` from boot                         | `TimeSynchronizationDriver` with NTP over Wi-Fi and RTC fallback for absolute time             | Same; W30 does not provide peer clock synchronization                      |
 | Networking      | Blocking connect/publish in `loop()`         | Separate network task, reconnect policy, keep-alive, TLS examples, `createSecureSocket()`, TLS/SSL as documented best practice     | Same, with event aggregation and rules engine for automated actions (W29 + W31)                      |
 | Cloud-to-device | Hand-rolled callback                         | `Device::enqueueCommand` with `int32_t` payload for parameterized commands                   | Same, with event aggregation and rules engine for automated actions (W29 + W31)   |
 | Offline data    | Lost when network unavailable                | `TelemetryBuffer` with LittleFS persistence for offline replay                                      | Same, with event aggregation and rules engine for automated actions (W29 + W31)       |
 | Updates         | Manual reflashing required                   | OTA updates via `OtaUpdateHandler` component                                                    | Same                                                     |
 | Testing         | Rarely possible off-device                   | 53 host test runners                                                           | Current-checkout snapshot (not v1.3.0 evidence): 54 registered CTest cases passed 54/54; `tests/run_all.sh` and coverage passed all 54 suites; latest filtered coverage is 90.9% line / 84.1% function |
-| Documentation   | README or inline comments                    | 30 ADRs, 19 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs | Current-checkout snapshot (not v1.3.0 evidence): 35 ADRs, 54 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs (includes unreleased W49) |
+| Documentation   | README or inline comments                    | 30 ADRs, 19 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs | Current-checkout snapshot (not v1.3.0 evidence): 35 ADRs, 55 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs (includes unreleased W49) |
 | v1.3.0 additions | N/A                                           | N/A                                                                           | BLE core 3.x/4.x HAL, `RulesEngine`, `ChangeFilter<T>`, `ImuSensor`, and optional on-device ML |
 
 ### Performance
@@ -202,7 +209,7 @@ Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (pr
 | Heap behaviour             | Usually static                    | `unique_ptr` ownership, drop-oldest policy; LittleFS reduces heap pressure via `TelemetryBuffer` | Same; pool if measurement justifies it (W18)   |
 | CPU when idle              | Spins in `loop()`                 | Sleeps between ticks; tickless and deep sleep supported; `PowerManager` handles sleep/wake transitions | Same, with event aggregation and rules engine for automated actions (W29 + W31) |
 | Energy                     | High unless hand-tuned            | Deep sleep: ~10µA; light sleep via tickless mode; battery monitoring enables adaptive sleep strategies and optimized sleep modes via `PowerManager` | Same, with event aggregation and rules engine for automated actions (W29 + W31)               |
-| Time synchronization      | None; boot-relative only          | NTP-synchronized absolute time via `TimeSynchronizationDriver`; RTC fallback for deep-sleep devices | Same, with synchronized timestamps across devices (W30) |
+| Time synchronization      | None; boot-relative only          | NTP-synchronized absolute time via `TimeSynchronizationDriver`; RTC fallback for deep-sleep devices | Same; peer clock synchronization is not implemented or implied by W30 |
 | Secure communication      | Manual TLS setup if needed        | TLS examples provided; `createSecureSocket()` builder; `WiFiClientSecure` documented; TLS/SSL as standard practice   | Same, with event aggregation and rules engine for automated actions (W29 + W31)       |
 
 ### Resource consumption
