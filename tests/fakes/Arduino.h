@@ -7,10 +7,13 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 typedef std::uint8_t byte;
 typedef bool boolean;
@@ -27,7 +30,13 @@ using portMUX_TYPE = std::mutex;
 #define portEXIT_CRITICAL(mux) (mux)->unlock()
 #define portENTER_CRITICAL_ISR(mux) (mux)->lock()
 #define portEXIT_CRITICAL_ISR(mux) (mux)->unlock()
-struct FakeQueueHandle { bool active = false; };
+struct FakeQueueHandle {
+    bool active = false;
+    std::uint32_t capacity = 0;
+    std::uint32_t itemSize = 0;
+    std::mutex mutex;
+    std::deque<std::vector<std::uint8_t>> items;
+};
 struct FakeTaskHandle {
     std::atomic<bool> active{false};
     std::thread worker;
@@ -191,34 +200,71 @@ inline BaseType_t xTaskNotifyWait(BaseType_t clearOnEntry, BaseType_t clearOnExi
     return pdTRUE;
 }
 inline QueueHandle_t xQueueCreate(std::uint32_t queueLength, std::uint32_t itemSize) {
-    (void)itemSize;
     const int call = ++fakeFreeRtosState.queueCreateCalls;
-    if (queueLength == 0 || call == fakeFreeRtosState.failQueueCreateAtCall) {
+    if (queueLength == 0 || itemSize == 0 || call == fakeFreeRtosState.failQueueCreateAtCall) {
         return nullptr;
     }
     for (auto& handle : fakeQueueHandles) {
+        std::lock_guard<std::mutex> lock(handle.mutex);
         if (!handle.active) {
+            handle.capacity = queueLength;
+            handle.itemSize = itemSize;
+            handle.items.clear();
             handle.active = true;
             return &handle;
         }
     }
     return nullptr;
 }
-inline BaseType_t xQueueSend(QueueHandle_t, const void*, TickType_t) {
-    return fakeFreeRtosState.allowQueueSends ? pdPASS : pdFAIL;
+inline BaseType_t xQueueSend(QueueHandle_t queue, const void* item, TickType_t) {
+    if (!fakeFreeRtosState.allowQueueSends || queue == nullptr || item == nullptr) {
+        return pdFAIL;
+    }
+    auto* handle = static_cast<FakeQueueHandle*>(queue);
+    std::lock_guard<std::mutex> lock(handle->mutex);
+    if (!handle->active || handle->items.size() >= handle->capacity || handle->itemSize == 0) {
+        return pdFAIL;
+    }
+    std::vector<std::uint8_t> queuedItem(handle->itemSize);
+    std::memcpy(queuedItem.data(), item, handle->itemSize);
+    handle->items.push_back(std::move(queuedItem));
+    return pdPASS;
 }
-inline BaseType_t xQueueReceive(QueueHandle_t, void*, TickType_t) { return pdFAIL; }
+inline BaseType_t xQueueReceive(QueueHandle_t queue, void* item, TickType_t) {
+    if (queue == nullptr || item == nullptr) {
+        return pdFAIL;
+    }
+    auto* handle = static_cast<FakeQueueHandle*>(queue);
+    std::lock_guard<std::mutex> lock(handle->mutex);
+    if (!handle->active || handle->items.empty() || handle->itemSize == 0) {
+        return pdFAIL;
+    }
+    std::memcpy(item, handle->items.front().data(), handle->itemSize);
+    handle->items.pop_front();
+    return pdPASS;
+}
 inline void vQueueDelete(QueueHandle_t queue) {
     if (queue == nullptr) {
         return;
     }
     auto* handle = static_cast<FakeQueueHandle*>(queue);
+    std::lock_guard<std::mutex> lock(handle->mutex);
     if (handle->active) {
         handle->active = false;
+        handle->capacity = 0;
+        handle->itemSize = 0;
+        handle->items.clear();
         ++fakeFreeRtosState.queueDeleteCalls;
     }
 }
-inline UBaseType_t uxQueueMessagesWaiting(QueueHandle_t) { return 0; }
+inline UBaseType_t uxQueueMessagesWaiting(QueueHandle_t queue) {
+    if (queue == nullptr) {
+        return 0;
+    }
+    auto* handle = static_cast<FakeQueueHandle*>(queue);
+    std::lock_guard<std::mutex> lock(handle->mutex);
+    return static_cast<UBaseType_t>(handle->items.size());
+}
 inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t) { return 0; }
 inline TickType_t pdMS_TO_TICKS(std::uint32_t ms) { return ms; }
 

@@ -29,7 +29,11 @@ void resetFakeFreeRtosState() {
     fakeFreeRtosState.failQueueCreateAtCall = -1;
     fakeFreeRtosState.failTaskCreateAtCall = -1;
     for (auto& handle : fakeQueueHandles) {
+        std::lock_guard<std::mutex> lock(handle.mutex);
         handle.active = false;
+        handle.capacity = 0;
+        handle.itemSize = 0;
+        handle.items.clear();
     }
     for (auto& handle : fakeTaskHandles) {
         handle.active.store(false);
