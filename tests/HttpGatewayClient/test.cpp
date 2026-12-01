@@ -53,7 +53,8 @@ protected:
         HttpGatewayClient gatewayClient(driver, "http://example.com/api");
 
         TestTelemetryPayload payload;
-        assert(!gatewayClient.sendTelemetryRecord(payload));
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::RetryableFailure);
 
         auto stats = gatewayClient.getStatistics();
         assert(stats.sendsSucceeded == 0);
@@ -132,11 +133,11 @@ protected:
     {
         WiFiConnectivityDriver driver("test_ssid", "test_password");
         HttpGatewayClient gatewayClient(driver, "http://example.com/api");
-        gatewayClient.setAuthorizationHeader("Bearer test_token_123");
+        assert(gatewayClient.setAuthorizationHeader("Bearer test_token_123"));
         // Auth header is stored internally; verify it doesn't crash
     }
 
-    // 7. Failed HTTP response increments failure count
+    // 7. Unauthorized HTTP response is a permanent delivery failure
     {
         HTTPClient::resetMockState();
         WiFiConnectivityDriver driver("test_ssid", "test_password");
@@ -147,7 +148,8 @@ protected:
         HttpGatewayClient gatewayClient(driver, "http://example.com/api");
 
         TestTelemetryPayload payload;
-        assert(!gatewayClient.sendTelemetryRecord(payload));
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::PermanentFailure);
 
         auto stats = gatewayClient.getStatistics();
         assert(stats.sendsSucceeded == 0);
@@ -225,10 +227,84 @@ protected:
         HTTPClient::simulateSuccessResponse(200);
 
         HttpGatewayClient gatewayClient(driver, "http://example.com/api");
-        gatewayClient.setAuthorizationHeader("Bearer test_token_123");
+        assert(gatewayClient.setAuthorizationHeader("Bearer test_token_123"));
         assert(!gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
         assert(HTTPClient::beginCount == 0);
         assert(HTTPClient::beginWithNetworkClientCount == 0);
+    }
+
+    // 13. Authorization values are copied, bounded, and reject header injection
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        const char caCertificate[] = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----";
+        assert(driver.configureSecureSocket(caCertificate));
+        const auto* secureNetworkSocket = driver.getSecureNetworkSocket();
+        assert(secureNetworkSocket != nullptr);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, *secureNetworkSocket, "https://example.com/api");
+        char callerAuthorization[] = "Bearer caller-owned-token";
+        assert(gatewayClient.setAuthorizationHeader(callerAuthorization));
+        std::memset(callerAuthorization, 'x', sizeof(callerAuthorization) - 1);
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastAuthorizationHeader == "Bearer caller-owned-token");
+
+        const char injectedAuthorization[] = "Bearer valid\r\nX-Injected: yes";
+        assert(!gatewayClient.setAuthorizationHeader(injectedAuthorization));
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastAuthorizationHeader.empty());
+
+        char oversizedAuthorization[513];
+        std::memset(oversizedAuthorization, 'a', sizeof(oversizedAuthorization) - 1);
+        oversizedAuthorization[sizeof(oversizedAuthorization) - 1] = '\0';
+        assert(!gatewayClient.setAuthorizationHeader(oversizedAuthorization));
+    }
+
+    // 14. HTTP timeout settings are applied and zero is rejected
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        driver.connect();
+        WiFi.setStatus(WL_CONNECTED);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        assert(gatewayClient.setOperationTimeouts(1250, 2500));
+        assert(!gatewayClient.setOperationTimeouts(0, 2500));
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastConnectTimeoutMilliseconds == 1250);
+        assert(HTTPClient::lastResponseTimeoutMilliseconds == 2500);
+    }
+
+    // 15. Server errors remain retryable
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        driver.connect();
+        WiFi.setStatus(WL_CONNECTED);
+        HTTPClient::setResponse(503, "temporarily unavailable");
+
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        TestTelemetryPayload payload;
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::RetryableFailure);
+        assert(gatewayClient.getLastResponseStatusCode() == 503);
+    }
+
+    // 16. Rate limiting is retryable even though it is an HTTP client error
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        driver.connect();
+        WiFi.setStatus(WL_CONNECTED);
+        HTTPClient::setResponse(429, "too many requests");
+
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        TestTelemetryPayload payload;
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::RetryableFailure);
     }
 
     return 0;
