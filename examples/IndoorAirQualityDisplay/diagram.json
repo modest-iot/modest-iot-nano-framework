@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "chip-bme680-simulator", "id": "bme680", "top": -55, "left": 275, "attrs": {} },
+    { "type": "board-ssd1306", "id": "oled", "top": 190, "left": 275, "attrs": { "i2cAddress": "0x3c" } }
+  ],
+  "connections": [
+    [ "bme680:SDA", "esp:D21", "green", [ "h-40", "v60", "h-180" ] ],
+    [ "bme680:SCL", "esp:D22", "blue", [ "h-55", "v80", "h-180" ] ],
+    [ "oled:SDA", "esp:D21", "green", [ "h-70", "v100", "h-180" ] ],
+    [ "oled:SCL", "esp:D22", "blue", [ "h-85", "v120", "h-180" ] ],
+    [ "oled:VCC", "esp:3V3", "red", [ "h-100", "v140", "h-180" ] ],
+    [ "oled:GND", "esp:GND.2", "black", [ "h-115", "v160", "h-180" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

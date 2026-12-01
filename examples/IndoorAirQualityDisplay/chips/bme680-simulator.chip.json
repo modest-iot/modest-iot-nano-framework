@@ -1,0 +1,12 @@
+{
+  "name": "BME680 Register Simulator",
+  "author": "Modest IoT Nano Framework",
+  "pins": [ "SDA", "SCL" ],
+  "controls": [
+    { "id": "rawTemperature", "label": "Raw temperature ADC", "type": "range", "min": 0, "max": 1048575, "step": 1000 },
+    { "id": "rawPressure", "label": "Raw pressure ADC", "type": "range", "min": 0, "max": 1048575, "step": 1000 },
+    { "id": "rawHumidity", "label": "Raw humidity ADC", "type": "range", "min": 0, "max": 65535, "step": 500 },
+    { "id": "rawGasAdc", "label": "Raw gas ADC", "type": "range", "min": 0, "max": 1023, "step": 10 },
+    { "id": "gasRange", "label": "Gas range", "type": "range", "min": 0, "max": 15, "step": 1 }
+  ]
+}
