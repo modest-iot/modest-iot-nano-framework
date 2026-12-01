@@ -3,14 +3,14 @@
  * @brief Water consumption monitor with real-time flow rate measurement.
  *
  * Uses a YF-S201 Hall effect flow sensor to measure water flow rate in liters per
- * minute. The hybrid scheduling pattern (interrupt-driven pulse counting + periodic
- * rate computation) ensures accurate measurement without missing pulses.
+ * minute. A sensor-owned rising-edge ISR counts pulses, and the periodic sampler
+ * computes the flow rate from that count.
  *
  * @par Modest IoT Nano Framework aspects illustrated:
  * - `Device` base class with async engine for loop-less execution
  * - `WaterFlowSensor` with Hall effect pulse counting
- * - `appendToBothSchedulers()` for hybrid interrupt + periodic scheduling
- * - Interrupt-driven pulse capture via `CHANGE` edge for accuracy
+ * - Per-instance rising-edge pulse capture inside `WaterFlowSensor`
+ * - `appendSensorToScheduler()` for periodic flow-rate computation
  * - Periodic flow rate computation via `getFlowRateInLitersPerMinute()`
  * - Cross-task event routing via `on(Event)` handler
  * @date 2026-11-09
@@ -20,25 +20,27 @@
 #include <Arduino.h>
 #include <ModestIoT.h>
 
-// Pin definitions
-static const int            WATER_FLOW_SIGNAL_PIN           = 4;
-
-// Timing constants
-static const unsigned long  SERIAL_BAUD_RATE                = 115200;
-
-// Asynchronous engine configuration
-static const int            ASYNC_ENGINE_QUEUE_DEPTH        = 16;
-static const unsigned long  SAMPLING_INTERVAL_IN_MILLISECONDS            = 1000;
-static const unsigned long  MAIN_LOOP_DELAY_IN_MILLISECONDS              = 60000;
-static const int            TIMER_GROUP_INDEX               = 0;
-
-static const char*          SYSTEM_BOOT_MESSAGE             = "[System Boot] Water Flow Monitor active.";
-static const char*          FLOW_RATE_FORMAT                = "Flow rate: %.2f L/min";
+/** @brief GPIO input connected to the flow sensor's pulse output. */
+static const int WATER_FLOW_SIGNAL_PIN = 4;
+/** @brief Serial communication baud rate. */
+static const unsigned long SERIAL_BAUD_RATE = 115200;
+/** @brief Periodic flow-rate sampling interval. */
+static const unsigned long SAMPLING_INTERVAL_IN_MILLISECONDS = 1000;
+/** @brief Main-loop delay; application work is performed asynchronously. */
+static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
+/** @brief Default hardware timer channel index. */
+static const int TIMER_GROUP_INDEX = 0;
+/** @brief Asynchronous engine queue depth. */
+static const int ASYNC_ENGINE_QUEUE_DEPTH = 16;
+/** @brief Startup confirmation printed after the engine starts. */
+static const char* SYSTEM_BOOT_MESSAGE = "[System Boot] Water Flow Monitor active.";
+/** @brief Flow-rate diagnostic format. */
+static const char* FLOW_RATE_FORMAT = "Flow rate: %.2f L/min";
 
 /**
  * @brief Water Flow Monitor Device.
- * Monitors water flow rate using a YF-S201 Hall effect sensor with hybrid scheduling:
- * interrupt-driven pulse counting and periodic flow rate computation.
+ * Monitors water flow rate using a YF-S201 Hall effect sensor with a sensor-owned
+ * rising-edge pulse counter and periodic flow-rate computation.
  */
 class WaterFlowMonitor : public Device {
 public:
@@ -61,11 +63,11 @@ public:
         : Device(SAMPLING_INTERVAL_IN_MILLISECONDS, TIMER_GROUP_INDEX),
           flowSensor(signalPin, this)
     {
-        // Hybrid scheduling: interrupt-driven pulse counting via CHANGE edge captures
-        // every Hall effect pulse, while periodic sampling computes the flow rate.
-        // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
-        // the engine start guard rejects any registration after the engine is running.
-        appendToBothSchedulers(&flowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
+        // Register periodic flow-rate calculation. WaterFlowSensor captures each
+        // rising edge independently so trigger coalescing cannot lose pulses.
+        if (!appendSensorToScheduler(&flowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            return;
+        }
 
         if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
             return;
