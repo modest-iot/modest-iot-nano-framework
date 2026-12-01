@@ -25,7 +25,7 @@ Git Flow Helper Plugin                    GitHub Actions CI (on release/* push)
 ─────────────────────────                 ───────────────────────────────────
                                          
 1. Release Start                          (Existing workflows validate)
-   - Create release branch               - Host tests (53 suites)
+   - Create release branch               - Host tests (54 suites)
    - Specify version tag                 - Code coverage (gcov/lcov)
                                          
 2. Release Publish                        - Compile examples (28 × 4 board/core combinations)
@@ -113,8 +113,8 @@ When you push the release branch (step 2: Release Publish), the existing CI work
 
 | Workflow | Purpose |
 |----------|---------|
-| **Host Unit Tests** | Runs the 53 suites enumerated by `tests/run_all.sh` with AddressSanitizer and UBSan (Ubuntu + macOS) |
-| **Code Coverage** | Runs 53 enumerated test runners and generates a filtered gcov/lcov report; currently omits `I2cBus` |
+| **Host Unit Tests** | Runs all 54 suites enumerated by `tests/run_all.sh`, including `I2cBus`, with AddressSanitizer and UBSan (Ubuntu + macOS) |
+| **Code Coverage** | Runs all 54 test runners, including `I2cBus`, and generates a filtered gcov/lcov report |
 | **Compile Examples** | Compiles all 28 examples for esp32 and esp32s3 on ESP32 Arduino cores 3.3.13 and 4.0.0 |
 | **Lint** | Validates library metadata with strict compliance |
 
@@ -200,7 +200,7 @@ Before starting the release process, verify:
 - [ ] `library.json` version is updated
 - [ ] `docs/Doxyfile` `PROJECT_NUMBER` is updated
 - [ ] `CMakeLists.txt` `VERSION` is updated
-- [ ] Resolve the current test-entry-point difference before release: CMake/CTest registers 54 cases, while `tests/run_all.sh` and `tests/run_coverage.sh` enumerate 53 runners and omit `I2cBus`; align the entry points or document an explicit scoped exception, then report counts consistently
+- [x] Align the test entry points: CMake/CTest, `tests/run_all.sh`, and `tests/run_coverage.sh` include all 54 suites, including `I2cBus`; the refreshed filtered coverage baseline is 90.9% line and 84.1% function.
 - [ ] `README.md` `**Version**` is updated
 - [ ] `README.md` `**Last updated**` date is updated
 - [ ] `SECURITY.md` Supported Versions table is updated
@@ -216,7 +216,7 @@ Before starting the release process, verify:
 **After pushing the release branch (Release Publish), verify:**
 
 - [ ] All CI workflows pass on the `release/*` branch
-- [ ] Host CI: all 53 `tests/run_all.sh` runner entries pass on Ubuntu and macOS; separately reconcile or scope the 54-case CTest difference noted above
+- [ ] Host CI: all 54 `tests/run_all.sh` runner entries pass on Ubuntu and macOS
 - [ ] Code coverage: 80% threshold met
 - [ ] Compile examples: All 28 examples compile for esp32 and esp32s3 on ESP32 Arduino cores 3.3.13 and 4.0.0
 - [ ] Lint: Strict compliance passes

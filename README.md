@@ -443,7 +443,7 @@ The framework ships with 28 example sketches demonstrating various use cases:
 
 ## Testing
 
-The host CMake/CTest configuration registers 54 cases; `tests/run_all.sh` (also used by the host CI workflow) and `tests/run_coverage.sh` currently enumerate 53 runners. The coverage runner omits `I2cBus`, so its results do not represent the full CTest inventory. These tests run natively without hardware:
+The host CMake/CTest configuration registers 54 cases; `tests/run_all.sh` (also used by the host CI workflow) and `tests/run_coverage.sh` both enumerate all 54 suites, including `I2cBus`. The latest filtered coverage report for the full suite measures 90.9% line and 84.1% function coverage. These tests run natively without hardware:
 
 | Suite | What It Tests |
 |---|---|

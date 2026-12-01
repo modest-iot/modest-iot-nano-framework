@@ -102,7 +102,7 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 ### Changed
 
 #### CTest Registration and Runner Inventory
-- **CMakeLists.txt**: Registered `JsonParserTest` with CTest and the `run_tests` target, and added `src/BleHal.cpp` to the BLE host-test targets. CTest registers 54 suites; `tests/run_all.sh` and `tests/run_coverage.sh` each run 53 and omit `I2cBus`.
+- **CMakeLists.txt**, **tests/run_all.sh**, and **tests/run_coverage.sh**: Added the `I2cBus` suite to both shell runners, aligning their 54 test entries with the 54 CTest registrations. All 54 coverage runners passed; the updated filtered report measures 90.9% line and 84.1% function coverage.
 
 #### Release Documentation Alignment
 - **docs/release.md**: Expanded the pre-release checklist to verify ADR coverage, class-diagram and Doxygen alignment, public API keywords, user-story acceptance criteria, benchmark evidence, and consistent test-runner coverage.

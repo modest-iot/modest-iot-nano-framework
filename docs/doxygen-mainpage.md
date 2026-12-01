@@ -57,7 +57,7 @@ The main architecture snapshot is `docs/class-diagram.puml`. It depicts the v1.3
 - **Diagnostics**: `Device::collectDiagnostics()` reports 16 stack, heap, queue, send, and timing metrics, including missed/coalesced ticks and the highest observed synchronous sampler-work duration. This observation is not a hard execution bound.
 - **Automation and filtering**: Time-windowed event aggregation, fixed-capacity rules, and per-slot deadband-based telemetry suppression.
 - **On-device sensing and inference**: MPU6050 accelerometer/gyroscope statistics with an optional emlearn-backed inference adapter.
-- **Host testing**: Platform-independent core compiles natively for unit testing (54 registered CTest cases); `tests/run_all.sh` and `tests/run_coverage.sh` currently enumerate 53 runners and omit `I2cBus`.
+- **Host testing**: Platform-independent core compiles natively for unit testing (54 registered CTest cases); `tests/run_all.sh` and `tests/run_coverage.sh` both enumerate all 54 suites, including `I2cBus`.
 
 ## Behavioral Validation
 

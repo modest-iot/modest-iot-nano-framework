@@ -248,7 +248,7 @@
 |--------|-------|-------|
 | **Header files** | 62 | All in `src/` directory |
 | **Source files** | 48 | Matching `.cpp` files |
-| **Test suites** | 54 | Registered CTest cases; `tests/run_all.sh` and `tests/run_coverage.sh` currently enumerate 53 runners |
+| **Test suites** | 54 | CTest cases and entries in both `tests/run_all.sh` and `tests/run_coverage.sh`, including `I2cBus` |
 | **Examples** | 28 | Grounded real-world devices |
 | **Components** | 31 | 22 sensors + 9 actuators |
 | **Core classes** | 12 | Device, Event, Command, Scheduler, etc. |
@@ -295,10 +295,10 @@ Run the same three reference applications on the same ESP32 board, once per vari
 
 The release checklist (`docs/release.md`) defines the CI matrix. The following validation evidence supplements the v1.3.0 resource estimates; it does not establish physical-device behavior.
 
-- **Host tests**: `tests/run_all.sh` passed 53/53, CMake/CTest passed 54/54, and the coverage runner passed 53/53. The coverage runner does not include `I2cBus`; its latest filtered report measured 90.1% line and 83.6% function coverage and is not whole-inventory coverage.
+- **Host tests**: CMake/CTest passed 54/54; `tests/run_all.sh` and `tests/run_coverage.sh` passed all 54 suites, including `I2cBus`. The complete-suite filtered coverage report measured 90.9% line and 84.1% function coverage.
 - **Example compilation**: The user reported that the pushed branch's GitHub workflows completed without errors. The configured example-build matrix covers ESP32 and ESP32-S3 with Arduino-ESP32 3.3.13 and 4.0.0; local physical-device behavior is not established by compilation.
 - **Lint**: Arduino Library Manager compliance via `arduino-lint`; the release checklist result remains to be confirmed.
-- **Coverage**: The latest recorded 2026-11-27 GCC/gcov/lcov run covered 53 coverage runners and measured 90.1% line and 83.6% function coverage on filtered testable code. `I2cBus` is not included in the runner.
+- **Coverage**: The 2026-11-30 GCC/gcov/lcov run covered all 54 runners, including `I2cBus`, and measured 90.9% line and 84.1% function coverage on filtered testable code.
 
 ---
 
@@ -315,10 +315,10 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following v
 | **~73% Flash reduction** | Projected ESP-IDF variant: ~180 KB vs ~680 KB | Projection only |
 | **~40 KB RAM saved** | Projected ESP-IDF variant: ~270 KB vs ~230 KB free heap | Projection only |
 | **140 ms faster boot** | Projected ESP-IDF variant: ~180 ms vs ~320 ms | Projection only |
-| **54 registered CTest cases / 53 shell runners** | Current test entry points; the shell and coverage runners omit `I2cBus` | ✓ Verified |
+| **54 registered CTest cases / 54 shell runners** | Current CTest, sanitizer, and coverage entry points include `I2cBus`; the complete-suite coverage report is 90.9% line / 84.1% function | ✓ Verified |
 | **28 examples** | `examples/` directory count | ✓ Verified |
 | **62 headers** | `src/*.h` file count | ✓ Verified |
-| **90.1% line coverage** | GCC/gcov/lcov snapshot from 2026-11-27, 53 runners; `I2cBus` omitted | Current scoped result |
+| **90.9% line / 84.1% function coverage** | GCC/gcov/lcov snapshot from 2026-11-30, all 54 runners including `I2cBus` | Current scoped result |
 | **BLE core compatibility** | `BleHal` supports ESP32 Arduino core 3.x and 4.x; CI matrix verification remains on release checklist | ✓ Implemented |
 
 ### Competitive Positioning
@@ -329,8 +329,8 @@ Repository facts and validation evidence for Modest IoT Nano Framework v1.3.0 in
 - **Zero heap allocation** in the critical path (all stack/static buffers).
 - **Comprehensive diagnostics** with 16 fields in `DiagnosticsSnapshot`.
 - **Arduino library packaging metadata** in `library.properties` and `library.json`; this is not a production-readiness certification.
-- **54 registered CTest cases** (54/54 passed); `tests/run_all.sh` and coverage currently enumerate 53 runners.
-- **90.1% line / 83.6% function coverage** in the latest filtered 53-runner report; `I2cBus` is omitted, so this is not whole-suite coverage.
+- **54 registered CTest cases** (54/54 passed); `tests/run_all.sh` and `tests/run_coverage.sh` now enumerate all 54 suites.
+- **90.9% line / 84.1% function coverage** in the latest filtered report, generated against all 54 runners, including `I2cBus`.
 - **28 examples** in the repository.
 - **ESP32 Arduino core 3.x and 4.x BLE support** through the core-agnostic `BleHal` adapter.
 

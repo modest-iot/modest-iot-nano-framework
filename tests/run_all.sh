@@ -460,6 +460,12 @@ run_test "test_ImuSensor" \
     src/ImuSensor.cpp \
     tests/ImuSensor/test.cpp
 
+# 53. I2cBus Suite
+run_test "test_I2cBus" \
+    -pthread \
+    src/ArduinoI2cBus.cpp \
+    tests/I2cBus/test.cpp
+
 echo "=========================================================="
 echo " Test Summary: ${PASSED} passed, ${FAILED} failed"
 echo "=========================================================="
