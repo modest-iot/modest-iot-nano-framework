@@ -374,6 +374,8 @@ public:
         snapshot.highPriorityQueueHighWaterMark = 3;
         snapshot.sendsSucceeded = 95;
         snapshot.sendsFailed = 5;
+        snapshot.deliveryRetries = 7;
+        snapshot.deliveryPermanentFailures = 1;
         snapshot.freeHeapBytes = 131072;
         snapshot.minFreeHeapBytes = 98304;
         snapshot.samplerStackFreeWords = 512;
@@ -384,11 +386,12 @@ public:
         packet.setEnvelopeMetadata(1000, 42);
         String json = packet.toJsonString();
 
-        std::string expected = "{\"timestamp\":1000,\"sequence\":42,\"schemaVersion\":\"1.0\","
+        std::string expected = "{\"timestamp\":1000,\"sequence\":42,\"schemaVersion\":\"1.1\","
             "\"missedTicks\":5,\"worstCaseWakeMicros\":1500,"
             "\"packetsEnqueued\":100,\"packetsDropped\":2,\"packetsDroppedOldest\":1,"
             "\"queueHighWaterMark\":8,\"highPriorityEnqueued\":10,\"highPriorityDropped\":0,"
             "\"highPriorityQueueHighWaterMark\":3,\"sendsSucceeded\":95,\"sendsFailed\":5,"
+            "\"deliveryRetries\":7,\"deliveryPermanentFailures\":1,"
             "\"freeHeapBytes\":131072,\"minFreeHeapBytes\":98304,"
             "\"samplerStackFreeWords\":512,\"networkStackFreeWords\":1024,\"uptimeSeconds\":3600}";
         assert(json == expected);
@@ -399,7 +402,7 @@ public:
     // Test 20: Per-package schema version priority over global (W33)
     // =========================================================================
     {
-        // DiagnosticsTelemetryPackage has per-package schema "1.0"
+        // DiagnosticsTelemetryPackage has per-package schema "1.1"
         DiagnosticsSnapshot snapshot;
         snapshot.missedTicks = 0; snapshot.worstCaseWakeMicros = 0;
         snapshot.packetsEnqueued = 0; snapshot.packetsDropped = 0;
@@ -417,7 +420,7 @@ public:
         String json = packet.toJsonString();
 
         // Per-package schema "1.0" should appear, not global "9.9"
-        assert(std::string(json).find("\"schemaVersion\":\"1.0\"") != std::string::npos);
+        assert(std::string(json).find("\"schemaVersion\":\"1.1\"") != std::string::npos);
         assert(std::string(json).find("\"schemaVersion\":\"9.9\"") == std::string::npos);
         assert(std::string(json).find("\"firmwareVersion\":\"1.0.0\"") != std::string::npos);
         std::printf("  Per-package schema priority: PASS\n");
