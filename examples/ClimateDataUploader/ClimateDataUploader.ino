@@ -252,11 +252,26 @@ private:
                           static_cast<unsigned long>(claim.packetId));
             const bool requestSent = gatewayClient.sendRequest(
                 HttpGatewayClient::HttpMethod::Post, claim.payload.c_str());
-            const int statusCode = requestSent ? gatewayClient.getLastResponseStatusCode() : 0;
-            if (!requestSent || statusCode < 200 || statusCode >= 300) {
+            const int statusCode = gatewayClient.getLastResponseStatusCode();
+            const bool delivered = requestSent && statusCode >= 200 && statusCode < 300;
+            const bool retryable = !requestSent &&
+                                   (statusCode < 400 || statusCode >= 500 ||
+                                    statusCode == 408 || statusCode == 425 || statusCode == 429);
+            if (retryable) {
                 Serial.printf("%s Replay failed (HTTP %d); packet retained for a later attempt.\n",
                               CLIMATE_DATA_UPLOADER_LOG_PREFIX, statusCode);
                 break;
+            }
+            if (!delivered) {
+                if (!TelemetryBuffer::discard(claim)) {
+                    Serial.printf("%s Permanent replay failure (HTTP %d), but local discard failed; packet retained.\n",
+                                  CLIMATE_DATA_UPLOADER_LOG_PREFIX, statusCode);
+                    break;
+                }
+                Serial.printf("%s Packet %lu permanently rejected (HTTP %d) and explicitly discarded.\n",
+                              CLIMATE_DATA_UPLOADER_LOG_PREFIX,
+                              static_cast<unsigned long>(claim.packetId), statusCode);
+                continue;
             }
             if (!TelemetryBuffer::acknowledge(claim)) {
                 Serial.printf("%s Delivery succeeded but local acknowledgment failed; packet retained.\n",
@@ -308,27 +323,44 @@ private:
         }
 
         gatewayClient.clearResponseBody();
-        gatewayClient.setAuthorizationHeader(authorizationHeaderBuffer);
+        if (!gatewayClient.setAuthorizationHeader(authorizationHeaderBuffer)) {
+            memset(authorizationHeaderBuffer, 0, sizeof(authorizationHeaderBuffer));
+            Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) +
+                            " Authorization header was rejected.").c_str());
+            return false;
+        }
         Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) + " Bearer token configured.").c_str());
         return true;
     }
 
 protected:
-    void processQueuedTelemetryData(const TelemetryPackage* rawQueueItemPayload) const override {
-        if (rawQueueItemPayload != nullptr) {
-            const bool endpointReady = replayEndpointConfigured.load(std::memory_order_acquire);
-            const bool sent = endpointReady && gatewayClient.sendTelemetryRecord(*rawQueueItemPayload);
-            if (!sent) {
-                // Persist until the authenticated endpoint is ready and delivery succeeds.
-                String failedPayload = rawQueueItemPayload->toJsonString();
-                if (TelemetryBuffer::store(failedPayload)) {
-                    Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) + " Send failed — payload buffered for offline replay.").c_str());
-                } else {
-                    Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) +
-                                    " Send failed and payload could not be persisted; data loss reported.").c_str());
-                }
-            }
+    DeliveryDisposition dispatchQueuedTelemetryData(
+        const TelemetryPackage* rawQueueItemPayload) const override {
+        if (rawQueueItemPayload == nullptr) {
+            return DeliveryDisposition::Delivered;
         }
+
+        const bool endpointReady = replayEndpointConfigured.load(std::memory_order_acquire);
+        const DeliveryDisposition disposition = endpointReady
+            ? gatewayClient.sendTelemetryRecordWithDisposition(*rawQueueItemPayload)
+            : DeliveryDisposition::RetryableFailure;
+        if (disposition == DeliveryDisposition::Delivered ||
+            disposition == DeliveryDisposition::Retained ||
+            disposition == DeliveryDisposition::PermanentFailure) {
+            return disposition;
+        }
+
+        // Persist transient failures before releasing the in-memory queue item.
+        const String failedPayload = rawQueueItemPayload->toJsonString();
+        if (TelemetryBuffer::store(failedPayload)) {
+            Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) +
+                            " Send failed — payload retained for offline replay.").c_str());
+            return DeliveryDisposition::Retained;
+        }
+
+        Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) +
+                        " Send failed and payload could not be persisted; retrying in memory.").c_str());
+        return DeliveryDisposition::RetryableFailure;
     }
 
     void maintainNetworkServices() const override {
