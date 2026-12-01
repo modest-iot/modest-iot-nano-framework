@@ -6,6 +6,12 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ### Added
 
+#### Concurrent Diagnostics and Version-Metadata Isolation
+- **src/Device.h/.cpp**: Made diagnostic counters, telemetry sequence allocation, and gateway registration safe for concurrent producer, network, and diagnostics access. Direct access to the gateway field is replaced by `setTelemetryGateway()` / `getTelemetryGateway()`; the atomic pointer snapshot does not take ownership or protect object lifetime. Diagnostics use worker-published stack-watermark snapshots rather than querying task handles during shutdown, and report race-free counters without claiming a transactionally consistent multi-counter snapshot.
+- **src/TelemetryPackage.h**: Copies schema and firmware version metadata into package-owned storage so caller buffers may be changed or released after assignment.
+- **src/Device.h/.cpp**: Added a thread-safe per-device telemetry-version override while retaining static firmware-wide defaults. Version getters now return owned `String` snapshots; callers requiring a C string should keep the returned `String` alive while using its `c_str()`.
+- **src/HttpGatewayClient.cpp**, **src/MqttGatewayClient.cpp**, and **src/BleGatewayClient.cpp**: Made gateway send counters safe to read while transmissions update them.
+
 #### Shared I²C Bus Backend
 - **src/I2cBus.h** and **src/ArduinoI2cBus.h/.cpp**: Added a shared I²C transaction contract and Arduino `Wire` backend with a configurable per-transfer timeout (50 ms default), whole-transaction serialization, combined register reads, and observable transfer results. The timeout does not bound time waiting for the transaction lock; incomplete reads report `ShortRead`, and the backend does not automatically retry or recover a physically stuck bus.
 

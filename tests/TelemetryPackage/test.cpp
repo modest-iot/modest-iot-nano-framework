@@ -4,6 +4,7 @@
 #include "JsonTelemetryWriter.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -439,6 +440,21 @@ public:
         std::string expected = "{\"timestamp\":100,\"sequence\":1,\"schemaVersion\":\"1.0\",\"firmwareVersion\":\"1.0.0\",\"heartBeatsPerMinute\":72,\"skinTemperatureInCelsius\":36.50,\"relativeHumidityPercentage\":45.20}";
         assert(json == expected);
         std::printf("  Fallback to global schema: PASS\n");
+    }
+
+    // Test 22: Version metadata is owned by each package after assignment
+    {
+        SmartBandTelemetryPackage packet(72, 36.5f, 45.2f);
+        char schemaVersion[] = "2.4";
+        char firmwareVersion[] = "2.4.1";
+        packet.setVersionMetadata(schemaVersion, firmwareVersion);
+
+        strcpy(schemaVersion, "9.9");
+        strcpy(firmwareVersion, "9.9.9");
+        const String json = packet.toJsonString();
+        assert(json.find("\"schemaVersion\":\"2.4\"") != String::npos);
+        assert(json.find("\"firmwareVersion\":\"2.4.1\"") != String::npos);
+        std::printf("  Package-owned version metadata: PASS\n");
     }
 
     std::printf("All telemetry serialization tests passed.\n");

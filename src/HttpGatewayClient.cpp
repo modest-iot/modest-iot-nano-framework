@@ -116,8 +116,8 @@ bool HttpGatewayClient::isConnected() {
 
 GatewayStatistics HttpGatewayClient::getStatistics() const {
     GatewayStatistics stats;
-    stats.sendsSucceeded = sendsSucceededCount;
-    stats.sendsFailed = sendsFailedCount;
+    stats.sendsSucceeded = sendsSucceededCount.load(std::memory_order_relaxed);
+    stats.sendsFailed = sendsFailedCount.load(std::memory_order_relaxed);
     return stats;
 }
 

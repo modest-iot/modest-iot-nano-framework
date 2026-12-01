@@ -19,6 +19,7 @@
 #include "ChangeFilter.h"
 #include <memory>
 #include <atomic>
+#include <mutex>
 
 /**
  * @brief Configuration parameters for the asynchronous FreeRTOS engine.
@@ -135,24 +136,31 @@ private:
     TaskHandle_t networkDispatcherTaskHandle; ///< Handle for the network dispatcher task.
     QueueHandle_t telemetryQueueHandle; ///< Handle for the telemetry queue.
     QueueHandle_t highPriorityQueueHandle; ///< Handle for the high-priority telemetry queue.
+    std::atomic<GatewayClient*> telemetryGateway{nullptr}; ///< Non-owned gateway published to workers and diagnostics.
 
-    // Shared diagnostic counters (single-writer rule: each counter written by one task)
-    mutable uint32_t packetsEnqueuedCount; ///< Total packets successfully enqueued.
-    mutable uint32_t packetsDroppedCount; ///< Total packets dropped due to full queue.
-    mutable uint32_t packetsDroppedOldestCount; ///< Total oldest packets dropped to make room for new ones.
-    mutable uint8_t queueHighWaterMarkCount; ///< Maximum queue depth observed.
-    mutable uint32_t highPriorityEnqueuedCount; ///< Total high-priority packets successfully enqueued.
-    mutable uint32_t highPriorityDroppedCount; ///< Total high-priority packets dropped due to full high-priority queue.
-    mutable uint8_t highPriorityQueueHighWaterMarkCount; ///< Maximum high-priority queue depth observed.
-    mutable bool firstHighPriorityDropLogged; ///< Tracks whether the first high-priority drop warning was emitted.
+    // Diagnostics are read by application and framework tasks while producers update them.
+    mutable std::atomic<uint32_t> packetsEnqueuedCount; ///< Total packets successfully enqueued.
+    mutable std::atomic<uint32_t> packetsDroppedCount; ///< Total packets dropped due to full queue.
+    mutable std::atomic<uint32_t> packetsDroppedOldestCount; ///< Total oldest packets dropped to make room for new ones.
+    mutable std::atomic<uint8_t> queueHighWaterMarkCount; ///< Maximum queue depth observed.
+    mutable std::atomic<uint32_t> highPriorityEnqueuedCount; ///< Total high-priority packets successfully enqueued.
+    mutable std::atomic<uint32_t> highPriorityDroppedCount; ///< Total high-priority packets dropped due to full high-priority queue.
+    mutable std::atomic<uint8_t> highPriorityQueueHighWaterMarkCount; ///< Maximum high-priority queue depth observed.
+    mutable std::atomic<bool> firstHighPriorityDropLogged; ///< Tracks whether the first high-priority drop warning was emitted.
     mutable std::atomic<uint32_t> missedTickCount; ///< Ticks coalesced by the sampler.
     mutable std::atomic<uint32_t> worstCaseWakeMicros; ///< Highest measured synchronous sampler work duration.
     mutable std::atomic<uint32_t> deliveryRetryCount; ///< Retryable network delivery attempts.
     mutable std::atomic<uint32_t> deliveryPermanentFailureCount; ///< Terminal packet failures.
     mutable std::atomic<uint32_t> pendingStandardTelemetryCount; ///< Queued and retry-held standard packets.
     mutable std::atomic<uint32_t> pendingHighPriorityTelemetryCount; ///< Queued and retry-held high-priority packets.
-    mutable bool firstDropLogged; ///< Tracks whether the first drop warning was emitted.
-    mutable uint32_t nextSequenceNumber; ///< Monotonically increasing sequence for telemetry envelope.
+    mutable std::atomic<bool> firstDropLogged; ///< Tracks whether the first drop warning was emitted.
+    mutable std::atomic<uint32_t> nextSequenceNumber; ///< Monotonically increasing sequence for telemetry envelope.
+    mutable std::atomic<uint16_t> samplerStackFreeWordsSnapshot{0}; ///< Last sampler-context stack watermark, in words.
+    mutable std::atomic<uint16_t> networkStackFreeWordsSnapshot{0}; ///< Last network-context stack watermark, in words.
+    mutable std::mutex telemetryVersionMetadataMutex; ///< Protects this device's metadata override.
+    String telemetrySchemaVersionOverride; ///< Device-specific schema version override.
+    String firmwareVersionOverride; ///< Device-specific firmware version override.
+    bool telemetryVersionMetadataOverrideConfigured = false; ///< Whether per-device metadata takes precedence.
 
     // Notification infrastructure
     std::atomic<uint32_t> pendingTicks; ///< ISR-incremented tick counter for bit-flag notifications.
@@ -655,16 +663,24 @@ protected:
     void stopAsynchronousEngine();
 
 public:
-    GatewayClient* telemetryGateway = nullptr;
-
     /**
      * @brief Sets the telemetry gateway client for diagnostics aggregation.
      * @param gateway The gateway client to register.
      *
      * Registers a gateway so that collectDiagnostics() can query send statistics
-     * (sends succeeded/failed). Call this before initializeAsynchronousEngine().
+     * (sends succeeded/failed). Call this before initializeAsynchronousEngine();
+     * keep the non-owned gateway alive until the engine is stopped and no diagnostics
+     * or network-service calls can still be active. Atomic publication does not manage
+     * the gateway object's lifetime.
      */
     void setTelemetryGateway(GatewayClient* gateway);
+
+    /**
+     * @brief Returns an atomic snapshot of the registered gateway pointer.
+     * @return Non-owned gateway pointer, or `nullptr` when none is registered.
+     * @note The caller must not retain this pointer beyond the gateway's lifetime.
+     */
+    [[nodiscard]] GatewayClient* getTelemetryGateway() const;
 
     /**
      * @brief Returns a point-in-time snapshot of local and network readiness.
@@ -709,9 +725,10 @@ public:
     /**
      * @brief Collects a snapshot of runtime health and diagnostic counters.
      *
-     * Queries FreeRTOS stack high-water marks, heap statistics, and aggregates
-     * the shared counters (packets enqueued/dropped, missed ticks, queue high-water).
-     * Safe to call from any task; does not block.
+     * Reads worker-published FreeRTOS stack high-water marks and heap statistics,
+     * then aggregates atomic counters (packets enqueued/dropped, missed ticks,
+     * queue high-water). Safe to call from any task; does not block. Each counter
+     * is race-free, but the complete set is not a transactionally consistent snapshot.
      */
     [[nodiscard]] DiagnosticsSnapshot collectDiagnostics() const;
     /**
@@ -740,31 +757,31 @@ public:
     void handle(Command command) override;
 
     /**
-     * @brief Default telemetry schema version.
+     * @brief Returns a copy of the default telemetry schema version.
      *
-     * Returns the default schema version string used in telemetry envelope metadata.
-     * Applications can override this via `setTelemetrySchemaVersion()` to track
-     * telemetry format changes across firmware versions.
+     * Returns an owned copy of the default schema version string, or an empty
+     * `String` when unset. Applications may use the static setter for a firmware-wide
+     * default or `setTelemetryVersionMetadata()` for a device-specific override.
      */
-    static const char* getTelemetrySchemaVersion();
+    static String getTelemetrySchemaVersion();
 
     /**
      * @brief Sets the telemetry schema version string.
      * @param version Schema version identifier (e.g., "1.0").
      *
-     * When set, the schema version is included in every telemetry packet's
-     * envelope metadata as the `schemaVersion` field. Pass nullptr to omit.
+     * When set, the schema version is used as the default `schemaVersion` envelope
+     * field for packages that do not declare their own schema. Pass nullptr to clear
+     * the firmware-wide default.
      */
     static void setTelemetrySchemaVersion(const char* version);
 
     /**
-     * @brief Default firmware version string.
+     * @brief Returns a copy of the default firmware version string.
      *
-     * Returns the firmware version string used in telemetry envelope metadata.
-     * Applications should override this via `setFirmwareVersion()` to report
-     * their own version for fleet management and diagnostics.
+     * Returns an owned copy of the default firmware version string, or an empty
+     * `String` when unset.
      */
-    static const char* getFirmwareVersion();
+    static String getFirmwareVersion();
 
     /**
      * @brief Sets the firmware version string.
@@ -774,6 +791,17 @@ public:
      * envelope metadata as the `firmwareVersion` field. Pass nullptr to omit.
      */
     static void setFirmwareVersion(const char* version);
+
+    /**
+     * @brief Sets device-specific telemetry version metadata.
+     * @param schemaVersion Optional schema version; nullptr omits the schema field.
+     * @param firmwareVersion Optional firmware version; nullptr omits the firmware field.
+     *
+     * This owned per-device override takes precedence over static firmware-wide
+     * defaults and is safe to update while telemetry is being enqueued. Already
+     * queued packages retain the version metadata captured at enqueue time.
+     */
+    void setTelemetryVersionMetadata(const char* schemaVersion, const char* firmwareVersion);
 
 private:
 

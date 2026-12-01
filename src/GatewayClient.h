@@ -123,6 +123,7 @@ public:
     /**
      * @brief Returns send success/failure counters for diagnostics aggregation.
      * @return Statistics struct with cumulative send counts.
+     * @note Implementations queried concurrently with sends must return a thread-safe snapshot.
      */
     [[nodiscard]] virtual GatewayStatistics getStatistics() const {
         return {}; // Default: no tracking

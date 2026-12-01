@@ -70,7 +70,8 @@ void BleGatewayClient::loop() {
 }
 
 GatewayStatistics BleGatewayClient::getStatistics() const {
-    return {sendsSucceededCount, sendsFailedCount};
+    return {sendsSucceededCount.load(std::memory_order_relaxed),
+            sendsFailedCount.load(std::memory_order_relaxed)};
 }
 
 void BleGatewayClient::appendNewlineTerminator(char* buffer, const size_t currentLength) {

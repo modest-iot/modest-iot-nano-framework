@@ -23,7 +23,7 @@ DiagnosticsTelemetryPackage::DiagnosticsTelemetryPackage(const struct Diagnostic
       networkStackFreeWords(snapshot.networkStackFreeWords),
       uptimeSeconds(snapshot.uptimeSeconds)
 {
-    schemaVersionValue = SCHEMA_VERSION;
+    schemaVersionValue = String(SCHEMA_VERSION);
 }
 
 // --- TelemetryPackage Implementation ---

@@ -26,9 +26,19 @@
 #define traceISR_EXIT_TO_SCHEDULER()
 #endif
 
-// Firmware version tracking for telemetry envelope metadata
-static const char* telemetrySchemaVersion = nullptr; ///< Optional schema version for telemetry format tracking.
-static const char* firmwareVersion = nullptr; ///< Optional firmware version for fleet management.
+namespace {
+String defaultTelemetrySchemaVersion;
+String defaultFirmwareVersion;
+std::mutex defaultTelemetryVersionMetadataMutex;
+
+void updateHighWaterMark(std::atomic<uint8_t>& highWaterMark, const uint8_t observedValue) {
+    uint8_t currentValue = highWaterMark.load(std::memory_order_relaxed);
+    while (observedValue > currentValue &&
+           !highWaterMark.compare_exchange_weak(currentValue, observedValue,
+                                                std::memory_order_relaxed)) {
+    }
+}
+}
 
 Device::Device(const unsigned long samplingIntervalInMilliseconds, const uint8_t timerGroupIndex)
     : scheduler(samplingIntervalInMilliseconds),
@@ -301,23 +311,15 @@ bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerA
     if (telemetryQueueHandle == nullptr || telemetryPackagePointerAddress == nullptr ||
         *telemetryPackagePointerAddress == nullptr) return false;
 
-    // Assign envelope metadata before enqueue attempt so drops are visible as gaps
     TelemetryPackage *packet = *telemetryPackagePointerAddress;
-#if defined(ARDUINO_ARCH_ESP32)
-    packet->setEnvelopeMetadata(TimeSynchronizationDriver::getCurrentTimestamp(), nextSequenceNumber++);
-#else
-    packet->setEnvelopeMetadata(static_cast<uint32_t>(millis()), nextSequenceNumber++);
-#endif
-    packet->setVersionMetadata(telemetrySchemaVersion, firmwareVersion);
+    assignEnvelopeMetadata(packet);
 
     pendingStandardTelemetryCount.fetch_add(1, std::memory_order_relaxed);
     if (xQueueSend(telemetryQueueHandle, telemetryPackagePointerAddress, 0) == pdPASS) {
         packetsEnqueuedCount++;
         // Update the high water mark if the current queue size is greater
-        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-            currentQueueSize > queueHighWaterMarkCount) {
-            queueHighWaterMarkCount = currentQueueSize;
-        }
+        updateHighWaterMark(queueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle)));
         return true;
     }
     // Queue is full: drop the oldest packet and insert the new one
@@ -330,28 +332,45 @@ bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerA
     }
     if (xQueueSend(telemetryQueueHandle, telemetryPackagePointerAddress, 0) == pdPASS) {
         packetsEnqueuedCount++;
-        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-            currentQueueSize > queueHighWaterMarkCount) {
-            queueHighWaterMarkCount = currentQueueSize;
-        }
+        updateHighWaterMark(queueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle)));
         return true;
     }
     packetsDroppedCount++;
     pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
-    if (!firstDropLogged) {
+    if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
         MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First packet dropped: telemetry queue full");
-        firstDropLogged = true;
     }
     return false;
 }
 
 void Device::assignEnvelopeMetadata(TelemetryPackage* package) const {
 #if defined(ARDUINO_ARCH_ESP32)
-    package->setEnvelopeMetadata(TimeSynchronizationDriver::getCurrentTimestamp(), nextSequenceNumber++);
+    package->setEnvelopeMetadata(TimeSynchronizationDriver::getCurrentTimestamp(),
+                                 nextSequenceNumber.fetch_add(1, std::memory_order_relaxed));
 #else
-    package->setEnvelopeMetadata(static_cast<uint32_t>(millis()), nextSequenceNumber++);
+    package->setEnvelopeMetadata(static_cast<uint32_t>(millis()),
+                                 nextSequenceNumber.fetch_add(1, std::memory_order_relaxed));
 #endif
-    package->setVersionMetadata(telemetrySchemaVersion, firmwareVersion);
+
+    String schemaVersion;
+    String firmwareVersion;
+    bool hasDeviceSpecificMetadata = false;
+    {
+        std::lock_guard<std::mutex> lock(telemetryVersionMetadataMutex);
+        hasDeviceSpecificMetadata = telemetryVersionMetadataOverrideConfigured;
+        if (hasDeviceSpecificMetadata) {
+            schemaVersion = telemetrySchemaVersionOverride;
+            firmwareVersion = firmwareVersionOverride;
+        }
+    }
+    if (!hasDeviceSpecificMetadata) {
+        std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+        schemaVersion = defaultTelemetrySchemaVersion;
+        firmwareVersion = defaultFirmwareVersion;
+    }
+    package->setVersionMetadata(schemaVersion.isEmpty() ? nullptr : schemaVersion.c_str(),
+                                firmwareVersion.isEmpty() ? nullptr : firmwareVersion.c_str());
 }
 // LCOV_EXCL_END
 
@@ -379,10 +398,8 @@ bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetry
     if (xQueueSend(telemetryQueueHandle, &rawPackagePointer, 0) == pdPASS) {
         // Ownership transferred to the queue.
         packetsEnqueuedCount++;
-        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-            currentQueueSize > queueHighWaterMarkCount) {
-            queueHighWaterMarkCount = currentQueueSize;
-        }
+        updateHighWaterMark(queueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle)));
         return true;
     }
     // Queue is full: drop the oldest packet and insert the new one
@@ -395,19 +412,16 @@ bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetry
     }
     if (xQueueSend(telemetryQueueHandle, &rawPackagePointer, 0) == pdPASS) {
         packetsEnqueuedCount++;
-        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-            currentQueueSize > queueHighWaterMarkCount) {
-            queueHighWaterMarkCount = currentQueueSize;
-        }
+        updateHighWaterMark(queueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle)));
         return true;
     }
     // Restore ownership so the package is deleted automatically on failure.
     telemetryPackageStandardUniquePointer.reset(rawPackagePointer);
     pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
     packetsDroppedCount++;
-    if (!firstDropLogged) {
+    if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
         MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First packet dropped: telemetry queue full");
-        firstDropLogged = true;
     }
     return false;
 }
@@ -424,10 +438,8 @@ bool Device::enqueueHighPriorityPayload(std::unique_ptr<TelemetryPackage> highPr
     if (xQueueSend(highPriorityQueueHandle, &rawHighPriorityPointer, 0) == pdPASS) {
         // Ownership transferred to the high-priority queue.
         highPriorityEnqueuedCount++;
-        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(highPriorityQueueHandle));
-            currentQueueSize > highPriorityQueueHighWaterMarkCount) {
-            highPriorityQueueHighWaterMarkCount = currentQueueSize;
-        }
+        updateHighWaterMark(highPriorityQueueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(highPriorityQueueHandle)));
         return true;
     }
     // High-priority queue is full: drop the new packet (high-priority data is too critical to evict)
@@ -435,9 +447,8 @@ bool Device::enqueueHighPriorityPayload(std::unique_ptr<TelemetryPackage> highPr
     pendingHighPriorityTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
     packetsDroppedCount++;
     highPriorityDroppedCount++;
-    if (!firstHighPriorityDropLogged) {
+    if (!firstHighPriorityDropLogged.exchange(true, std::memory_order_relaxed)) {
         MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First high-priority packet dropped: high-priority queue full");
-        firstHighPriorityDropLogged = true;
     }
     return false;
 }
@@ -465,6 +476,8 @@ void Device::executeHardwareSamplingContext(void *taskParameters) {
             elapsedTimerTicks = self->pendingTicks.exchange(0, std::memory_order_acq_rel);
         }
         self->processSamplerNotification(notificationValue, elapsedTimerTicks);
+        self->samplerStackFreeWordsSnapshot.store(
+            static_cast<uint16_t>(uxTaskGetStackHighWaterMark(nullptr)), std::memory_order_relaxed);
     }
     self->hardwareSamplingWorkerExited.store(true, std::memory_order_release);
     vTaskDelete(nullptr);
@@ -617,6 +630,8 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
             }
         }
         self->maintainNetworkServices();
+        self->networkStackFreeWordsSnapshot.store(
+            static_cast<uint16_t>(uxTaskGetStackHighWaterMark(nullptr)), std::memory_order_relaxed);
 
         if (!processedPacket) {
             uint32_t waitMilliseconds = NETWORK_QUEUE_RECEIVE_TIMEOUT_IN_MILLISECONDS;
@@ -656,7 +671,7 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
  */
 bool Device::handleInternalCommand(const Command command) const {
     if (command.identifier == DIAGNOSTICS_COMMAND_IDENTIFIER) {
-        if (telemetryGateway == nullptr) {
+        if (getTelemetryGateway() == nullptr) {
             MODEST_LOG_W(DEVICE_COMPONENT_NAME, "Diagnostics requested but no gateway client registered");
             return true;
         }
@@ -930,20 +945,22 @@ DiagnosticsSnapshot Device::collectDiagnostics() const {
     DiagnosticsSnapshot snapshot;
     snapshot.missedTicks = missedTickCount.load(std::memory_order_relaxed);
     snapshot.worstCaseWakeMicros = worstCaseWakeMicros.load(std::memory_order_relaxed);
-    snapshot.packetsEnqueued = packetsEnqueuedCount;
-    snapshot.packetsDropped = packetsDroppedCount;
-    snapshot.packetsDroppedOldest = packetsDroppedOldestCount;
-    snapshot.queueHighWaterMark = queueHighWaterMarkCount;
-    snapshot.highPriorityEnqueued = highPriorityEnqueuedCount;
-    snapshot.highPriorityDropped = highPriorityDroppedCount;
-    snapshot.highPriorityQueueHighWaterMark = highPriorityQueueHighWaterMarkCount;
+    snapshot.packetsEnqueued = packetsEnqueuedCount.load(std::memory_order_relaxed);
+    snapshot.packetsDropped = packetsDroppedCount.load(std::memory_order_relaxed);
+    snapshot.packetsDroppedOldest = packetsDroppedOldestCount.load(std::memory_order_relaxed);
+    snapshot.queueHighWaterMark = queueHighWaterMarkCount.load(std::memory_order_relaxed);
+    snapshot.highPriorityEnqueued = highPriorityEnqueuedCount.load(std::memory_order_relaxed);
+    snapshot.highPriorityDropped = highPriorityDroppedCount.load(std::memory_order_relaxed);
+    snapshot.highPriorityQueueHighWaterMark =
+        highPriorityQueueHighWaterMarkCount.load(std::memory_order_relaxed);
     snapshot.deliveryRetries = deliveryRetryCount.load(std::memory_order_relaxed);
     snapshot.deliveryPermanentFailures =
         deliveryPermanentFailureCount.load(std::memory_order_relaxed);
 
     // Aggregate gateway send statistics if a gateway is registered
-    if (telemetryGateway != nullptr) {
-        const GatewayStatistics gatewayStatistics = telemetryGateway->getStatistics();
+    GatewayClient* gateway = getTelemetryGateway();
+    if (gateway != nullptr) {
+        const GatewayStatistics gatewayStatistics = gateway->getStatistics();
         snapshot.sendsSucceeded = gatewayStatistics.sendsSucceeded;
         snapshot.sendsFailed = gatewayStatistics.sendsFailed;
     } else {
@@ -961,15 +978,8 @@ DiagnosticsSnapshot Device::collectDiagnostics() const {
 #endif
     snapshot.uptimeSeconds = millis() / MILLISECONDS_PER_MICROSECOND;
 
-    // Query FreeRTOS stack high-water marks (returned in StackType_t words, not bytes)
-    if (hardwareSamplingTaskHandle != nullptr) {
-        snapshot.samplerStackFreeWords = static_cast<uint16_t>(
-            uxTaskGetStackHighWaterMark(hardwareSamplingTaskHandle));
-    }
-    if (networkDispatcherTaskHandle != nullptr) {
-        snapshot.networkStackFreeWords = static_cast<uint16_t>(
-            uxTaskGetStackHighWaterMark(networkDispatcherTaskHandle));
-    }
+    snapshot.samplerStackFreeWords = samplerStackFreeWordsSnapshot.load(std::memory_order_relaxed);
+    snapshot.networkStackFreeWords = networkStackFreeWordsSnapshot.load(std::memory_order_relaxed);
 
     return snapshot;
 }
@@ -1088,14 +1098,19 @@ void Device::reportWakeReason() {
 // LCOV_EXCL_END
 
 void Device::setTelemetryGateway(GatewayClient* gateway) {
-    telemetryGateway = gateway;
+    telemetryGateway.store(gateway, std::memory_order_release);
+}
+
+GatewayClient* Device::getTelemetryGateway() const {
+    return telemetryGateway.load(std::memory_order_acquire);
 }
 
 DeviceReadinessSnapshot Device::getReadinessSnapshot() const {
     DeviceReadinessSnapshot snapshot;
     snapshot.asynchronousEngineInitialized = engineStarted.load(std::memory_order_acquire);
-    snapshot.telemetryGatewayRegistered = telemetryGateway != nullptr;
-    snapshot.networkConnected = snapshot.telemetryGatewayRegistered && telemetryGateway->isConnected();
+    GatewayClient* gateway = getTelemetryGateway();
+    snapshot.telemetryGatewayRegistered = gateway != nullptr;
+    snapshot.networkConnected = snapshot.telemetryGatewayRegistered && gateway->isConnected();
     return snapshot;
 }
 
@@ -1128,20 +1143,31 @@ Device::PowerMode Device::getPowerMode() const {
  * Applications call setFirmwareVersion() to identify devices in fleet telemetry.
  */
 
-const char* Device::getTelemetrySchemaVersion() {
-    return telemetrySchemaVersion;
+String Device::getTelemetrySchemaVersion() {
+    std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+    return defaultTelemetrySchemaVersion;
 }
 
 void Device::setTelemetrySchemaVersion(const char* version) {
-    telemetrySchemaVersion = version;
+    std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+    defaultTelemetrySchemaVersion = version == nullptr ? String() : String(version);
 }
 
-const char* Device::getFirmwareVersion() {
-    return firmwareVersion;
+String Device::getFirmwareVersion() {
+    std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+    return defaultFirmwareVersion;
 }
 
 void Device::setFirmwareVersion(const char* version) {
-    firmwareVersion = version;
+    std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+    defaultFirmwareVersion = version == nullptr ? String() : String(version);
+}
+
+void Device::setTelemetryVersionMetadata(const char* schemaVersion, const char* firmwareVersion) {
+    std::lock_guard<std::mutex> lock(telemetryVersionMetadataMutex);
+    telemetrySchemaVersionOverride = schemaVersion == nullptr ? String() : String(schemaVersion);
+    firmwareVersionOverride = firmwareVersion == nullptr ? String() : String(firmwareVersion);
+    telemetryVersionMetadataOverrideConfigured = true;
 }
 /** @} */
 

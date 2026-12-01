@@ -13,6 +13,11 @@
 #include "FakeI2cBus.h"
 #include <cassert>
 #include <cstdio>
+#include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -122,8 +127,19 @@ public:
         stopAsynchronousEngine();
     }
 
+    bool enqueueForTest(TelemetryPackage** packet) {
+        return enqueueTelemetryPayload(packet);
+    }
+
     void advanceSamplerTicks(const uint32_t elapsedTicks) {
         processSamplerNotification(static_cast<uint32_t>(NotificationBitFlag::TimerTickArrived), elapsedTicks);
+    }
+};
+
+class ConcurrentTelemetryPackage final : public TelemetryPackage {
+public:
+    void write(TelemetryWriter& writer) const override {
+        writer.field("value", static_cast<int32_t>(1));
     }
 };
 
@@ -448,6 +464,79 @@ void testComposedDeviceStartupOrderAndPeripheralFailure() {
     assertNoAllocatedEngineResources();
 }
 
+void testConcurrentDiagnosticsAndSequenceMetadata() {
+    resetFakeFreeRtosState();
+    fakeFreeRtosState.allowQueueSends = true;
+    Device::setTelemetrySchemaVersion(nullptr);
+    Device::setFirmwareVersion(nullptr);
+
+    EngineLifecycleDevice device;
+    device.setTelemetryVersionMetadata("2.7", "2.7.3");
+    assert(device.startEngine());
+
+    constexpr uint32_t THREAD_COUNT = 8;
+    constexpr uint32_t PACKETS_PER_THREAD = 2000;
+    std::atomic<uint32_t> acceptedPacketCount{0};
+    std::mutex sequenceMutex;
+    std::vector<uint32_t> sequenceNumbers;
+    sequenceNumbers.reserve(THREAD_COUNT * PACKETS_PER_THREAD);
+    std::vector<std::thread> producers;
+    producers.reserve(THREAD_COUNT);
+
+    for (uint32_t threadIndex = 0; threadIndex < THREAD_COUNT; ++threadIndex) {
+        producers.emplace_back([&]() {
+            for (uint32_t packetIndex = 0; packetIndex < PACKETS_PER_THREAD; ++packetIndex) {
+                auto* packet = new ConcurrentTelemetryPackage();
+                TelemetryPackage* queuedPacket = packet;
+                assert(device.enqueueForTest(&queuedPacket));
+
+                const std::string json(packet->toJsonString());
+                assert(json.find("\"schemaVersion\":\"2.7\"") != std::string::npos);
+                assert(json.find("\"firmwareVersion\":\"2.7.3\"") != std::string::npos);
+                const size_t sequenceStart = json.find("\"sequence\":");
+                assert(sequenceStart != std::string::npos);
+                const size_t valueStart = sequenceStart + sizeof("\"sequence\":") - 1;
+                const auto sequence = static_cast<uint32_t>(std::stoul(json.substr(valueStart)));
+                {
+                    std::lock_guard<std::mutex> lock(sequenceMutex);
+                    sequenceNumbers.push_back(sequence);
+                }
+
+                delete packet;
+                acceptedPacketCount.fetch_add(1, std::memory_order_relaxed);
+                (void)device.collectDiagnostics();
+            }
+        });
+    }
+    for (std::thread& producer : producers) {
+        producer.join();
+    }
+
+    const DiagnosticsSnapshot snapshot = device.collectDiagnostics();
+    const uint32_t expectedPackets = THREAD_COUNT * PACKETS_PER_THREAD;
+    assert(acceptedPacketCount.load(std::memory_order_relaxed) == expectedPackets);
+    assert(snapshot.packetsEnqueued == expectedPackets);
+    assert(sequenceNumbers.size() == expectedPackets);
+    std::sort(sequenceNumbers.begin(), sequenceNumbers.end());
+    assert(std::adjacent_find(sequenceNumbers.begin(), sequenceNumbers.end()) == sequenceNumbers.end());
+
+    EngineLifecycleDevice isolatedDevice;
+    isolatedDevice.setTelemetryVersionMetadata("3.1", "3.1.4");
+    assert(isolatedDevice.startEngine());
+    auto* isolatedPacket = new ConcurrentTelemetryPackage();
+    TelemetryPackage* queuedIsolatedPacket = isolatedPacket;
+    assert(isolatedDevice.enqueueForTest(&queuedIsolatedPacket));
+    const std::string isolatedJson(isolatedPacket->toJsonString());
+    assert(isolatedJson.find("\"schemaVersion\":\"3.1\"") != std::string::npos);
+    assert(isolatedJson.find("\"firmwareVersion\":\"3.1.4\"") != std::string::npos);
+    delete isolatedPacket;
+
+    device.stopEngine();
+    isolatedDevice.stopEngine();
+    joinFakeTasks();
+    resetFakeFreeRtosState();
+}
+
 } // namespace
 
 int main() {
@@ -458,47 +547,48 @@ int main() {
     testDeliveryOutcomesRetryBackoffAndDiagnostics();
     testShutdownWaitsForNetworkCallback();
     testComposedDeviceStartupOrderAndPeripheralFailure();
+    testConcurrentDiagnosticsAndSequenceMetadata();
     joinFakeTasks();
 
-    // Test 1: Default telemetry schema version is nullptr
+    // Test 1: Default telemetry schema version is empty
     {
-        const char* version = Device::getTelemetrySchemaVersion();
-        assert(version == nullptr);
-        std::printf("  [PASS] Default telemetry schema version is nullptr\n");
+        const String version = Device::getTelemetrySchemaVersion();
+        assert(version.isEmpty());
+        std::printf("  [PASS] Default telemetry schema version is empty\n");
     }
 
     // Test 2: Set and get telemetry schema version
     {
         Device::setTelemetrySchemaVersion("2.0");
-        assert(Device::getTelemetrySchemaVersion() != nullptr);
+        assert(Device::getTelemetrySchemaVersion() == "2.0");
         std::printf("  [PASS] Set and get telemetry schema version\n");
     }
 
     // Test 3: Reset telemetry schema version to nullptr
     {
         Device::setTelemetrySchemaVersion(nullptr);
-        assert(Device::getTelemetrySchemaVersion() == nullptr);
+        assert(Device::getTelemetrySchemaVersion().isEmpty());
         std::printf("  [PASS] Reset telemetry schema version to nullptr\n");
     }
 
-    // Test 4: Default firmware version is nullptr
+    // Test 4: Default firmware version is empty
     {
-        const char* version = Device::getFirmwareVersion();
-        assert(version == nullptr);
-        std::printf("  [PASS] Default firmware version is nullptr\n");
+        const String version = Device::getFirmwareVersion();
+        assert(version.isEmpty());
+        std::printf("  [PASS] Default firmware version is empty\n");
     }
 
     // Test 5: Set and get firmware version
     {
         Device::setFirmwareVersion("1.2.3");
-        assert(Device::getFirmwareVersion() != nullptr);
+        assert(Device::getFirmwareVersion() == "1.2.3");
         std::printf("  [PASS] Set and get firmware version\n");
     }
 
     // Test 6: Reset firmware version to nullptr
     {
         Device::setFirmwareVersion(nullptr);
-        assert(Device::getFirmwareVersion() == nullptr);
+        assert(Device::getFirmwareVersion().isEmpty());
         std::printf("  [PASS] Reset firmware version to nullptr\n");
     }
 

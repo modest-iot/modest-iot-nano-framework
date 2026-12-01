@@ -34,8 +34,8 @@ private:
     unsigned long lastReconnectAttemptTimestamp; ///< Timestamp of the last broker connection attempt.
     unsigned long reconnectIntervalInMilliseconds; ///< Minimum cooldown between reconnect attempts in milliseconds.
 
-    uint32_t sendsSucceededCount; ///< Successful telemetry transmissions.
-    uint32_t sendsFailedCount; ///< Failed telemetry transmissions.
+    std::atomic<uint32_t> sendsSucceededCount; ///< Successful telemetry transmissions.
+    std::atomic<uint32_t> sendsFailedCount; ///< Failed telemetry transmissions.
     bool lastTelemetryFailurePermanent; ///< True when the last telemetry packet cannot succeed on retry.
     std::atomic<uint32_t> commandsRejectedCount; ///< Incoming commands rejected by the target device.
     bool firstFailureLogged; ///< Tracks whether the first failure warning was emitted.

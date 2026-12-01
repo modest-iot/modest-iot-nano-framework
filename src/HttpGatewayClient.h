@@ -13,6 +13,7 @@
 #include "GatewayClient.h"
 #include "TelemetryPackage.h"
 #include <HTTPClient.h>
+#include <atomic>
 #if defined(ARDUINO_ARCH_ESP32)
 class SecureNetworkSocket;
 #endif
@@ -47,8 +48,8 @@ private:
     bool authorizationHeaderConfigured = false; ///< Indicates a validated Authorization header is stored.
     HttpMethod httpMethod; ///< HTTP method for requests (GET, POST, PUT, PATCH, DELETE).
     int lastResponseStatusCode; ///< Last HTTP response status code from the server.
-    uint32_t sendsSucceededCount; ///< Successful telemetry transmissions.
-    uint32_t sendsFailedCount; ///< Failed telemetry transmissions.
+    std::atomic<uint32_t> sendsSucceededCount; ///< Successful telemetry transmissions.
+    std::atomic<uint32_t> sendsFailedCount; ///< Failed telemetry transmissions.
     bool lastTelemetryFailurePermanent = false; ///< True when the last telemetry packet cannot succeed on retry.
     uint16_t connectionTimeoutMilliseconds = DEFAULT_CONNECTION_TIMEOUT_MILLISECONDS;
     uint16_t responseTimeoutMilliseconds = DEFAULT_RESPONSE_TIMEOUT_MILLISECONDS;

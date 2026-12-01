@@ -29,8 +29,8 @@ class TelemetryPackage {
 protected:
     uint32_t captureTimestamp = 0; ///< Capture time in milliseconds from device boot.
     uint32_t sequenceNumber = 0; ///< Monotonically increasing sequence assigned before enqueue.
-    const char* schemaVersionValue = nullptr; ///< Per-package schema version (set by subclass); falls back to global if nullptr.
-    const char* firmwareVersionValue = nullptr; ///< Optional firmware version string for fleet management.
+    String schemaVersionValue; ///< Owned schema version (set by subclass); falls back to the configured default when empty.
+    String firmwareVersionValue; ///< Owned optional firmware version string for fleet management.
     bool highPriority = false; ///< True when this package is high-priority (set by Device::enqueueHighPriorityPayload).
 
 public:
@@ -51,15 +51,16 @@ public:
      * @param firmwareVersion Optional firmware version identifier (e.g., "1.0.0").
      * @note Pass nullptr to omit a field from the output. Called by Device
      *   before enqueueing when firmware version tracking is enabled.
-     *   If the subclass already set a per-package schema version, this global
-     *   value is ignored for schema but still sets the firmware version.
+     *   The values are copied so the caller may release or change its buffers
+     *   after this method returns. If the subclass already set a per-package
+     *   schema version, this value is ignored for schema but still sets firmware.
      */
     void setVersionMetadata(const char* schemaVersion, const char* firmwareVersion) {
         // Per-package schema version takes priority; set global only if not already set
-        if (schemaVersionValue == nullptr) {
-            schemaVersionValue = schemaVersion;
+        if (schemaVersionValue.isEmpty() && schemaVersion != nullptr) {
+            schemaVersionValue = String(schemaVersion);
         }
-        firmwareVersionValue = firmwareVersion;
+        firmwareVersionValue = firmwareVersion == nullptr ? String() : String(firmwareVersion);
     }
 
     /**
@@ -89,11 +90,11 @@ public:
         if (highPriority) {
             writer.field("priority", "high");
         }
-        if (schemaVersionValue != nullptr) {
-            writer.field("schemaVersion", schemaVersionValue);
+        if (!schemaVersionValue.isEmpty()) {
+            writer.field("schemaVersion", schemaVersionValue.c_str());
         }
-        if (firmwareVersionValue != nullptr) {
-            writer.field("firmwareVersion", firmwareVersionValue);
+        if (!firmwareVersionValue.isEmpty()) {
+            writer.field("firmwareVersion", firmwareVersionValue.c_str());
         }
     }
 

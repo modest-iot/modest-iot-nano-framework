@@ -95,8 +95,9 @@ protected:
     }
 
     void maintainNetworkServices() const override {
-        if (telemetryGateway != nullptr) {
-            telemetryGateway->service();
+        GatewayClient* gateway = getTelemetryGateway();
+        if (gateway != nullptr) {
+            gateway->service();
         }
     }
 
