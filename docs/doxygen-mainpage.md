@@ -54,14 +54,14 @@ The main architecture snapshot is `docs/class-diagram.puml`. It depicts the v1.3
 - **Interrupt-driven sensors**: GPIO triggers are marshaled to the sampler task for safe execution.
 - **Cross-task commands**: `Device::enqueueCommand()` enables cloud-to-device control via MQTT subscribe.
 - **Fault detection**: Configurable consecutive-failure threshold per sensor instance.
-- **Diagnostics**: `Device::collectDiagnostics()` reports 16 stack, heap, queue, send, and timing metrics, including missed/coalesced ticks and the highest observed synchronous sampler-work duration. This observation is not a hard execution bound.
+- **Diagnostics**: `Device::collectDiagnostics()` reports 18 stack, heap, queue, send, and timing metrics, including missed/coalesced ticks and the highest observed synchronous sampler-work duration. This observation is not a hard execution bound.
 - **Automation and filtering**: Time-windowed event aggregation, fixed-capacity rules, and per-slot deadband-based telemetry suppression.
 - **On-device sensing and inference**: MPU6050 accelerometer/gyroscope statistics with an optional emlearn-backed inference adapter.
 - **Host testing**: Platform-independent core compiles natively for unit testing (54 registered CTest cases); `tests/run_all.sh` and `tests/run_coverage.sh` both enumerate all 54 suites, including `I2cBus`.
 
 ## Behavioral Validation
 
-Compilation and host tests are complemented by selective Wokwi automation scenarios for `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, and `WeatherStation`. These scenarios exercise selected, controllable integration paths and keep the sketches' runtime logic the same for simulation and physical hardware. Some paths require manual interaction or are not modeled; scenario results are simulator evidence only and do not certify wiring, electrical safety, calibration, physical display readability, actuator movement, or network-service behavior. See each example's `README.md` and `scenario.yaml` for coverage and run instructions.
+Compilation and host tests are complemented by selective Wokwi automation scenarios for `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, and `PipeTemperatureMonitor`. These scenarios exercise selected, controllable integration paths and keep the sketches' runtime logic the same for simulation and physical hardware. Some paths require manual interaction or are not modeled; scenario results are simulator evidence only and do not certify wiring, electrical safety, calibration, physical display readability, actuator movement, or network-service behavior. See each example's `README.md` and `scenario.yaml` for coverage and run instructions.
 
 ## Documentation Conventions
 
