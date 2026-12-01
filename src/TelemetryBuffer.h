@@ -172,6 +172,16 @@ public:
     static bool acknowledge(const TelemetryPacketClaim& claim);
 
     /**
+     * @brief Explicitly removes a claimed packet after a permanent delivery failure.
+     * @param claim The packet claim returned by claimNext().
+     * @return `true` if the claimed packet was removed; otherwise `false`.
+     *
+     * Unlike `acknowledge()`, this names a deliberate loss decision. Call only when
+     * application policy has decided the packet must not be retried.
+     */
+    static bool discard(const TelemetryPacketClaim& claim);
+
+    /**
      * @brief Retrieves the next buffered packet in FIFO order.
      * @param outJsonBufferedPacket Reference to receive the JSON string content.
      * @return `true` if a packet was retrieved and removed, `false` if empty or removal failed.

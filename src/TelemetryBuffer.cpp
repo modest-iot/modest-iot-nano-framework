@@ -377,6 +377,16 @@ bool TelemetryBuffer::acknowledge(const TelemetryPacketClaim& claim) {
 #endif
 }
 
+bool TelemetryBuffer::discard(const TelemetryPacketClaim& claim) {
+    if (!acknowledge(claim)) {
+        return false;
+    }
+    MODEST_LOG_W(TELEMETRY_BUFFER_COMPONENT,
+                 "Permanently discarded claimed telemetry packet %u",
+                 static_cast<unsigned int>(claim.packetId));
+    return true;
+}
+
 int TelemetryBuffer::getBufferedPacketCount() {
     if (!initialized) {
         return 0;
