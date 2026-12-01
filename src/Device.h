@@ -552,8 +552,10 @@ protected:
      * @param interruptMode GPIO interrupt mode (Arduino core constants: RISING, FALLING, CHANGE).
      * @return `true` when both registrations succeed, `false` otherwise.
      *
-     * This is a convenience method for hybrid sensors (e.g., YF-S201 water flow)
-     * that need both interrupt-driven pulse counting and periodic sampling.
+     * This is a convenience method for sensors whose interrupt notifications can
+     * be coalesced without losing information. It does not preserve edge counts;
+     * pulse-counting sensors must capture edges in their own ISR and use the
+     * ordinary periodic scheduler to calculate rates.
      */
     virtual bool appendToBothSchedulers(Sensor* targetSensorInstance,
                                  int requestedEventIdentifier,
