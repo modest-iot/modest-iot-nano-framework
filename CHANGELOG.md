@@ -14,6 +14,18 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 - **examples/VibrationMonitor/**: Added a controllable MPU6050 circuit and automation scenario for normal, anomaly, and recovery inference paths. Converted all six g-force statistics to the model's documented `g × 1000` feature scale before controller quantization; the scenario reproduced the missing anomaly before this correction and passed afterward.
 - Documented that steady Wokwi controls verify the software path only, and the example's one-second sampling is not suitable for typical machinery-vibration measurement.
 
+#### WaterFlowMonitor Pulse Capture and Wokwi Validation
+- **src/WaterFlowSensor.h/.cpp**: Count YF-S201 rising edges with an instance-owned ISR and cross-context critical section; calculate flow using the nominal 450 pulses/L calibration instead of 7 pulses/mL. Host regression coverage verifies edge capture, calibration, and isolation between two sensor instances.
+- **examples/WaterFlowMonitor/**: Added the controllable pulse-generator custom chip, Wokwi circuit, and automation scenario for zero flow, 20 Hz flow, and return to zero. Documented that physical sensors require installation-specific calibration and voltage-safe wiring.
+
+#### SmartScaleDevice Wokwi Behavioral Coverage
+- **examples/SmartScaleDevice/**: Added a four-HX711 Wokwi circuit and automation scenario for four-cell aggregation, a changed corner load, and return to zero. The initial scenario exposed the incorrect 1,000,000-count scale (4 kg of simulated load reported as 0.08 kg); aligned the example's default with the Wokwi model's 21,000-count full scale.
+- Added total-weight Serial diagnostics only after successful LCD I²C updates, checked all four scheduler registrations, and documented that physical load cells need channel-specific calibration and voltage-safe wiring.
+
+#### IndoorAirQualityDisplay BME680 Validation
+- **src/BmeEnvironmentalSensor.h/.cpp** and **src/EnvironmentalGasSensor.h/.cpp**: Added the BME680-specific calibration and 17-byte field-read path, forced-measurement/heater setup, variant and gas/heater-validity checks, P7/P10 pressure terms, and BME680 humidity/gas compensation. BME280/PTH calibration extraction, zero P10/H7 defaults, and raw-data path remain unchanged; shared pressure compensation now applies the required P7 scale.
+- **examples/IndoorAirQualityDisplay/**: Added a documented BME680 register-level Wokwi model with raw ADC controls, an OLED circuit, and a scenario asserting changed compensated readings after controls change. Display telemetry logs only after successful OLED I²C writes; the simulator does not model gas chemistry or validate a production IAQ index.
+
 #### Concurrent Diagnostics and Version-Metadata Isolation
 - **src/Device.h/.cpp**: Made diagnostic counters, telemetry sequence allocation, and gateway registration safe for concurrent producer, network, and diagnostics access. Direct access to the gateway field is replaced by `setTelemetryGateway()` / `getTelemetryGateway()`; the atomic pointer snapshot does not take ownership or protect object lifetime. Diagnostics use worker-published stack-watermark snapshots rather than querying task handles during shutdown, and report race-free counters without claiming a transactionally consistent multi-counter snapshot.
 - **src/TelemetryPackage.h**: Copies schema and firmware version metadata into package-owned storage so caller buffers may be changed or released after assignment.
