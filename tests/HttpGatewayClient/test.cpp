@@ -13,11 +13,23 @@
 #include <Arduino.h>
 #include <HTTPClient.h>
 #include "JsonTelemetryWriter.h"
+#include "ModestLog.h"
 #include <cassert>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
+
+std::vector<std::string> capturedLogMessages;
+
+void captureLogMessage(const int, const char*, const char* format, va_list arguments) {
+    char message[256];
+    std::vsnprintf(message, sizeof(message), format, arguments);
+    capturedLogMessages.emplace_back(message);
+}
 
 /**
  * @brief Minimal telemetry payload for testing serialization.
@@ -27,6 +39,21 @@ protected:
     void write(TelemetryWriter& writer) const override {
         writer.field("temperature", 24.5f);
         writer.field("humidity", 65.0f);
+    }
+};
+
+class OversizedTelemetryPayload : public TelemetryPackage {
+private:
+    char payload[600];
+
+public:
+    OversizedTelemetryPayload() {
+        std::memset(payload, 'x', sizeof(payload) - 1);
+        payload[sizeof(payload) - 1] = '\0';
+    }
+
+    void write(TelemetryWriter& writer) const override {
+        writer.field("payload", payload);
     }
 };
 
@@ -305,6 +332,47 @@ protected:
         TestTelemetryPayload payload;
         assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
                DeliveryDisposition::RetryableFailure);
+    }
+
+    // 17. Request logs never expose query-string credentials
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        const char caCertificate[] = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----";
+        assert(driver.configureSecureSocket(caCertificate));
+        const auto* secureNetworkSocket = driver.getSecureNetworkSocket();
+        assert(secureNetworkSocket != nullptr);
+        HTTPClient::setResponse(500, "server error");
+        const char endpoint[] = "https://example.com/api?access_token=private-query-token";
+        HttpGatewayClient gatewayClient(driver, *secureNetworkSocket, endpoint);
+
+        capturedLogMessages.clear();
+        modest_iot::setLogSink(captureLogMessage);
+        assert(!gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Post, "{}"));
+        assert(capturedLogMessages.size() == 1);
+        assert(capturedLogMessages[0].find("private-query-token") == std::string::npos);
+        assert(capturedLogMessages[0].find("Failed request via POST (status: 500)") != std::string::npos);
+        modest_iot::setLogSink(nullptr);
+    }
+
+    // 18. Serialization overflow emits only the detailed writer diagnostic
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        OversizedTelemetryPayload payload;
+
+        capturedLogMessages.clear();
+        modest_iot::setLogSink(captureLogMessage);
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::PermanentFailure);
+        assert(gatewayClient.getStatistics().sendsFailed == 1);
+        assert(capturedLogMessages.size() == 1);
+        assert(capturedLogMessages[0].find("Buffer overflow writing string field: payload") !=
+               std::string::npos);
+        modest_iot::setLogSink(nullptr);
     }
 
     return 0;
