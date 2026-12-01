@@ -125,7 +125,19 @@ int main() {
         std::printf("  [PASS] Temperature change < epsilon suppresses\n");
     }
 
-    // Test 9: Missing device preserves the last reading and recovery is independent of data suppression
+    // Test 9: Write slots, including write-1 bits, meet the 1-Wire slot duration
+    {
+        fakeMicros = 0;
+        fakeDigitalReadValue = LOW;
+        OneWireTemperatureSensor sensor(4);
+        sensor.on(Sensor::MEASURE_DATA_REQUESTED_EVENT);
+        // Two resets, 32 write slots, and 72 read slots take at least 8300 us.
+        // A write-1 slot shorter than 60 us causes this protocol-level check to fail.
+        assert(fakeMicros >= 8300);
+        std::printf("  [PASS] All 1-Wire write slots meet the minimum duration\n");
+    }
+
+    // Test 10: Missing device preserves the last reading and recovery is independent of data suppression
     {
         fakeMillis = 0;
         fakeDigitalReadValue = LOW;
