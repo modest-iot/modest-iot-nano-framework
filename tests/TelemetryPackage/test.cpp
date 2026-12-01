@@ -457,6 +457,31 @@ public:
         std::printf("  Package-owned version metadata: PASS\n");
     }
 
+    // Test 23: JSON escapes field names and string values
+    {
+        JsonTelemetryWriter writer;
+        const char fieldName[] = {'k', '"', '\\', '\n', '\x01', '\0'};
+        const char fieldValue[] = {'v', '"', '\\', '\b', '\f', '\n', '\r', '\t', '\x1f', '\0'};
+        writer.field(fieldName, fieldValue);
+        writer.finalize();
+
+        const std::string expected = R"json({"k\"\\\n\u0001":"v\"\\\b\f\n\r\t\u001F"})json";
+        assert(std::string(writer.getString()) == expected);
+        std::printf("  JSON string escaping: PASS\n");
+    }
+
+    // Test 24: Escaping expansion is included in fixed-buffer overflow checks
+    {
+        JsonTelemetryWriter writer;
+        const std::string value(256, '"');
+        writer.field("value", value.c_str());
+        writer.finalize();
+
+        assert(writer.hasOverflow());
+        assert(std::string(writer.getString()).empty());
+        std::printf("  Escaped string overflow: PASS\n");
+    }
+
     std::printf("All telemetry serialization tests passed.\n");
     return 0;
 }
