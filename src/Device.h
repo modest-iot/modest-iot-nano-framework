@@ -57,11 +57,44 @@ struct DiagnosticsSnapshot {
     uint8_t     highPriorityQueueHighWaterMark = 0; ///< Maximum high-priority queue depth observed.
     uint32_t    sendsSucceeded          = 0; ///< Successful gateway transmissions.
     uint32_t    sendsFailed             = 0; ///< Failed gateway transmissions.
+    uint32_t    deliveryRetries         = 0; ///< Retryable telemetry delivery attempts.
+    uint32_t    deliveryPermanentFailures = 0; ///< Packets explicitly discarded after permanent failure.
     uint32_t    freeHeapBytes           = 0; ///< Current free heap in bytes.
     uint32_t    minFreeHeapBytes        = 0; ///< Lowest free heap observed since boot.
     uint16_t    samplerStackFreeWords   = 0; ///< Sampler task stack high-water mark (words).
     uint16_t    networkStackFreeWords   = 0; ///< Network task stack high-water mark (words).
     uint32_t    uptimeSeconds           = 0; ///< Device uptime in seconds.
+};
+
+/**
+ * @brief Snapshot separating local engine initialization from gateway connectivity.
+ * @ingroup core_module
+ */
+struct DeviceReadinessSnapshot {
+    bool asynchronousEngineInitialized = false; ///< Local queues, timer, and workers are initialized.
+    bool telemetryGatewayRegistered = false; ///< A gateway client has been registered with the device.
+    bool networkConnected = false; ///< The registered gateway currently reports a live connection.
+};
+
+/**
+ * @brief Snapshot of telemetry that is not yet durably retained or terminally handled.
+ * @ingroup core_module
+ *
+ * The counts include queued and retry-held packets. Application-owned persistent stores
+ * are not included; applications must combine this snapshot with their own durable-buffer
+ * state before making a deep-sleep decision.
+ */
+struct PendingWorkSnapshot {
+    uint32_t standardPriorityPackets = 0; ///< Standard-priority volatile packets.
+    uint32_t highPriorityPackets = 0; ///< High-priority volatile packets.
+
+    [[nodiscard]] uint32_t totalPackets() const {
+        return standardPriorityPackets + highPriorityPackets;
+    }
+
+    [[nodiscard]] bool hasVolatileWork() const {
+        return totalPackets() != 0;
+    }
 };
 
 
@@ -114,6 +147,10 @@ private:
     mutable bool firstHighPriorityDropLogged; ///< Tracks whether the first high-priority drop warning was emitted.
     mutable std::atomic<uint32_t> missedTickCount; ///< Ticks coalesced by the sampler.
     mutable std::atomic<uint32_t> worstCaseWakeMicros; ///< Highest measured synchronous sampler work duration.
+    mutable std::atomic<uint32_t> deliveryRetryCount; ///< Retryable network delivery attempts.
+    mutable std::atomic<uint32_t> deliveryPermanentFailureCount; ///< Terminal packet failures.
+    mutable std::atomic<uint32_t> pendingStandardTelemetryCount; ///< Queued and retry-held standard packets.
+    mutable std::atomic<uint32_t> pendingHighPriorityTelemetryCount; ///< Queued and retry-held high-priority packets.
     mutable bool firstDropLogged; ///< Tracks whether the first drop warning was emitted.
     mutable uint32_t nextSequenceNumber; ///< Monotonically increasing sequence for telemetry envelope.
 
@@ -187,8 +224,11 @@ protected:
      * Called on the sampler task immediately before deep sleep. Implementations
      * must be nonblocking and bounded by application contract; the framework does
      * not impose a hard callback-time limit. This hook does not flush, persist,
-     * or deliver pending work. The application owns that policy and any accepted
-     * loss. A deferred cycle leaves the power mode unchanged and rearms sampling.
+     * or deliver pending work. Use `getPendingWorkSnapshot()` together with any
+     * application-owned durable-store count to choose a policy: persist before
+     * proceeding, return `Defer` and recheck on a later sampler cycle, or proceed
+     * only when loss is explicitly acceptable. Never block this hook on network I/O.
+     * A deferred cycle leaves the power mode unchanged and rearms sampling.
      * @runs_on{sampler}
      */
     virtual DeepSleepDecision prepareForDeepSleep();
@@ -560,6 +600,20 @@ protected:
     virtual void processQueuedTelemetryData(const TelemetryPackage* rawQueueItemPayload) const;
 
     /**
+     * @brief Dispatches a queued telemetry packet and returns its delivery outcome.
+     * @param rawQueueItemPayload Packet to send or retain.
+     * @return Delivered or Retained completes the in-memory queue item; RetryableFailure
+     *         retains it for capped-backoff retry; PermanentFailure explicitly discards it.
+     *
+     * The default implementation calls the legacy `processQueuedTelemetryData()` hook and
+     * assumes it completed successfully. New subclasses should override this method and
+     * return the gateway's `sendTelemetryRecordWithDisposition()` result.
+     * @runs_on{network}
+     */
+    virtual DeliveryDisposition dispatchQueuedTelemetryData(
+        const TelemetryPackage* rawQueueItemPayload) const;
+
+    /**
      * @brief Subclass hook for background network and gateway upkeep (e.g., MQTT keep-alive).
      * Invoked periodically by the network dispatcher task during idle queue periods.
      * @runs_on{network}
@@ -611,6 +665,26 @@ public:
      * (sends succeeded/failed). Call this before initializeAsynchronousEngine().
      */
     void setTelemetryGateway(GatewayClient* gateway);
+
+    /**
+     * @brief Returns a point-in-time snapshot of local and network readiness.
+     * @return Engine initialization, gateway registration, and current connection state.
+     *
+     * A disconnected or absent gateway does not make successful local engine
+     * initialization fail. Gateway construction and transport configuration remain
+     * application-owned; this method reports registration and the gateway's current
+     * connection status rather than initializing either one.
+     */
+    [[nodiscard]] DeviceReadinessSnapshot getReadinessSnapshot() const;
+
+    /**
+     * @brief Returns a thread-safe snapshot of volatile telemetry work.
+     * @return Counts of standard and high-priority packets queued or awaiting retry.
+     *
+     * Applications may call this from `prepareForDeepSleep()` without blocking on the
+     * network worker. Durable buffers maintained outside `Device` are not included.
+     */
+    [[nodiscard]] PendingWorkSnapshot getPendingWorkSnapshot() const;
 
     /**
      * @brief Notification bit flags for the sampler task.

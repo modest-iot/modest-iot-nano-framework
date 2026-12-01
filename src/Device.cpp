@@ -47,6 +47,10 @@ Device::Device(const unsigned long samplingIntervalInMilliseconds, const uint8_t
       firstHighPriorityDropLogged(false),
       missedTickCount(0),
       worstCaseWakeMicros(0),
+      deliveryRetryCount(0),
+      deliveryPermanentFailureCount(0),
+      pendingStandardTelemetryCount(0),
+      pendingHighPriorityTelemetryCount(0),
       firstDropLogged(false),
       nextSequenceNumber(0),
       pendingTicks(0),
@@ -294,7 +298,8 @@ bool Device::appendSensorToScheduler(Sensor *targetSensorInstance, const int req
 
 // LCOV_EXCL_START — FreeRTOS queue operations, cannot run in host tests
 bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerAddress) const {
-    if (telemetryQueueHandle == nullptr || telemetryPackagePointerAddress == nullptr) return false;
+    if (telemetryQueueHandle == nullptr || telemetryPackagePointerAddress == nullptr ||
+        *telemetryPackagePointerAddress == nullptr) return false;
 
     // Assign envelope metadata before enqueue attempt so drops are visible as gaps
     TelemetryPackage *packet = *telemetryPackagePointerAddress;
@@ -305,6 +310,7 @@ bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerA
 #endif
     packet->setVersionMetadata(telemetrySchemaVersion, firmwareVersion);
 
+    pendingStandardTelemetryCount.fetch_add(1, std::memory_order_relaxed);
     if (xQueueSend(telemetryQueueHandle, telemetryPackagePointerAddress, 0) == pdPASS) {
         packetsEnqueuedCount++;
         // Update the high water mark if the current queue size is greater
@@ -316,19 +322,22 @@ bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerA
     }
     // Queue is full: drop the oldest packet and insert the new one
     TelemetryPackage *oldest = nullptr;
-    if (xQueueReceive(telemetryQueueHandle, &oldest, 0) == pdPASS && oldest != nullptr) {
+    if (xQueueReceive(telemetryQueueHandle, &oldest, 0) == pdPASS) {
         delete oldest;
+        pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
         packetsDroppedOldestCount++;
-        if (xQueueSend(telemetryQueueHandle, telemetryPackagePointerAddress, 0) == pdPASS) {
-            packetsEnqueuedCount++;
-            if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-                currentQueueSize > queueHighWaterMarkCount) {
-                queueHighWaterMarkCount = currentQueueSize;
-            }
-            return true;
+        packetsDroppedCount++;
+    }
+    if (xQueueSend(telemetryQueueHandle, telemetryPackagePointerAddress, 0) == pdPASS) {
+        packetsEnqueuedCount++;
+        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
+            currentQueueSize > queueHighWaterMarkCount) {
+            queueHighWaterMarkCount = currentQueueSize;
         }
+        return true;
     }
     packetsDroppedCount++;
+    pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
     if (!firstDropLogged) {
         MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First packet dropped: telemetry queue full");
         firstDropLogged = true;
@@ -366,6 +375,7 @@ bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetry
     assignEnvelopeMetadata(telemetryPackageStandardUniquePointer.get());
 
     TelemetryPackage *rawPackagePointer = telemetryPackageStandardUniquePointer.release();
+    pendingStandardTelemetryCount.fetch_add(1, std::memory_order_relaxed);
     if (xQueueSend(telemetryQueueHandle, &rawPackagePointer, 0) == pdPASS) {
         // Ownership transferred to the queue.
         packetsEnqueuedCount++;
@@ -377,20 +387,23 @@ bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetry
     }
     // Queue is full: drop the oldest packet and insert the new one
     TelemetryPackage *oldestPackage = nullptr;
-    if (xQueueReceive(telemetryQueueHandle, &oldestPackage, 0) == pdPASS && oldestPackage != nullptr) {
+    if (xQueueReceive(telemetryQueueHandle, &oldestPackage, 0) == pdPASS) {
         delete oldestPackage;
+        pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
         packetsDroppedOldestCount++;
-        if (xQueueSend(telemetryQueueHandle, &rawPackagePointer, 0) == pdPASS) {
-            packetsEnqueuedCount++;
-            if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-                currentQueueSize > queueHighWaterMarkCount) {
-                queueHighWaterMarkCount = currentQueueSize;
-            }
-            return true;
+        packetsDroppedCount++;
+    }
+    if (xQueueSend(telemetryQueueHandle, &rawPackagePointer, 0) == pdPASS) {
+        packetsEnqueuedCount++;
+        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
+            currentQueueSize > queueHighWaterMarkCount) {
+            queueHighWaterMarkCount = currentQueueSize;
         }
+        return true;
     }
     // Restore ownership so the package is deleted automatically on failure.
     telemetryPackageStandardUniquePointer.reset(rawPackagePointer);
+    pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
     packetsDroppedCount++;
     if (!firstDropLogged) {
         MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First packet dropped: telemetry queue full");
@@ -407,6 +420,7 @@ bool Device::enqueueHighPriorityPayload(std::unique_ptr<TelemetryPackage> highPr
     highPriorityPayload->markAsHighPriority();
 
     TelemetryPackage *rawHighPriorityPointer = highPriorityPayload.release();
+    pendingHighPriorityTelemetryCount.fetch_add(1, std::memory_order_relaxed);
     if (xQueueSend(highPriorityQueueHandle, &rawHighPriorityPointer, 0) == pdPASS) {
         // Ownership transferred to the high-priority queue.
         highPriorityEnqueuedCount++;
@@ -418,6 +432,8 @@ bool Device::enqueueHighPriorityPayload(std::unique_ptr<TelemetryPackage> highPr
     }
     // High-priority queue is full: drop the new packet (high-priority data is too critical to evict)
     delete rawHighPriorityPointer;
+    pendingHighPriorityTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
+    packetsDroppedCount++;
     highPriorityDroppedCount++;
     if (!firstHighPriorityDropLogged) {
         MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First high-priority packet dropped: high-priority queue full");
@@ -512,7 +528,47 @@ void Device::processSamplerNotification(const uint32_t notificationValue, uint32
 
 void Device::executeNetworkDispatchContext(void *taskParameters) {
     auto *self = static_cast<Device *>(taskParameters);
-    TelemetryPackage *incomingPolymorphicPacketPointer = nullptr;
+    struct PendingDelivery {
+        TelemetryPackage* packet = nullptr;
+        uint32_t retryAttempts = 0;
+        uint32_t nextAttemptAtMilliseconds = 0;
+        std::atomic<uint32_t>* pendingCount = nullptr;
+    } highPriorityDelivery{nullptr, 0, 0, &self->pendingHighPriorityTelemetryCount},
+      standardDelivery{nullptr, 0, 0, &self->pendingStandardTelemetryCount};
+
+    const auto isDue = [](const PendingDelivery& delivery, const uint32_t now) {
+        return delivery.packet != nullptr &&
+               static_cast<int32_t>(now - delivery.nextAttemptAtMilliseconds) >= 0;
+    };
+    const auto dispatch = [self](PendingDelivery& delivery, const uint32_t now) {
+        const DeliveryDisposition disposition =
+            self->dispatchQueuedTelemetryData(delivery.packet);
+        switch (disposition) {
+            case DeliveryDisposition::Delivered:
+            case DeliveryDisposition::Retained:
+                delete delivery.packet;
+                delivery.packet = nullptr;
+                delivery.retryAttempts = 0;
+                delivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
+                return;
+            case DeliveryDisposition::PermanentFailure:
+                self->deliveryPermanentFailureCount.fetch_add(1, std::memory_order_relaxed);
+                MODEST_LOG_E(DEVICE_COMPONENT_NAME, "Telemetry permanently rejected; packet discarded");
+                delete delivery.packet;
+                delivery.packet = nullptr;
+                delivery.retryAttempts = 0;
+                delivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
+                return;
+            case DeliveryDisposition::RetryableFailure: {
+                const uint32_t retryAttempt = delivery.retryAttempts++;
+                const uint32_t retryDelay = getGatewayRetryDelayInMilliseconds(retryAttempt);
+                delivery.nextAttemptAtMilliseconds = now + retryDelay;
+                self->deliveryRetryCount.fetch_add(1, std::memory_order_relaxed);
+                MODEST_LOG_W(DEVICE_COMPONENT_NAME, "Telemetry delivery failed; packet retained for retry");
+                return;
+            }
+        }
+    };
 
     while (!self->engineStarted.load(std::memory_order_acquire) &&
            !self->engineStopping.load(std::memory_order_acquire)) {
@@ -528,26 +584,62 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
             }
         }
 
-        // Check high-priority queue first (non-blocking) — high-priority packets are processed before standard telemetry
-        if (xQueueReceive(self->highPriorityQueueHandle, &incomingPolymorphicPacketPointer, 0) == pdPASS) {
-            if (incomingPolymorphicPacketPointer != nullptr) {
-                self->processQueuedTelemetryData(incomingPolymorphicPacketPointer);
-                delete incomingPolymorphicPacketPointer;
-                incomingPolymorphicPacketPointer = nullptr;
+        const uint32_t now = static_cast<uint32_t>(millis());
+        bool processedPacket = false;
+
+        if (isDue(highPriorityDelivery, now)) {
+            dispatch(highPriorityDelivery, now);
+            processedPacket = true;
+        }
+        if (highPriorityDelivery.packet == nullptr) {
+            TelemetryPackage* queuedPacket = nullptr;
+            if (xQueueReceive(self->highPriorityQueueHandle, &queuedPacket, 0) == pdPASS &&
+                queuedPacket != nullptr) {
+                highPriorityDelivery.packet = queuedPacket;
+                highPriorityDelivery.nextAttemptAtMilliseconds = now;
+                dispatch(highPriorityDelivery, now);
+                processedPacket = true;
             }
         }
 
-        // Poll standard telemetry queue with a timeout so network maintenance executes regularly
-        if (xQueueReceive(self->telemetryQueueHandle, &incomingPolymorphicPacketPointer,
-                          pdMS_TO_TICKS(NETWORK_QUEUE_RECEIVE_TIMEOUT_IN_MILLISECONDS)) ==
-            pdPASS) {
-            if (incomingPolymorphicPacketPointer != nullptr) {
-                self->processQueuedTelemetryData(incomingPolymorphicPacketPointer);
-                delete incomingPolymorphicPacketPointer;
-                incomingPolymorphicPacketPointer = nullptr;
+        if (isDue(standardDelivery, now)) {
+            dispatch(standardDelivery, now);
+            processedPacket = true;
+        }
+        if (standardDelivery.packet == nullptr) {
+            TelemetryPackage* queuedPacket = nullptr;
+            if (xQueueReceive(self->telemetryQueueHandle, &queuedPacket, 0) == pdPASS &&
+                queuedPacket != nullptr) {
+                standardDelivery.packet = queuedPacket;
+                standardDelivery.nextAttemptAtMilliseconds = now;
+                dispatch(standardDelivery, now);
+                processedPacket = true;
             }
         }
         self->maintainNetworkServices();
+
+        if (!processedPacket) {
+            uint32_t waitMilliseconds = NETWORK_QUEUE_RECEIVE_TIMEOUT_IN_MILLISECONDS;
+            const auto shortenWaitUntilRetry = [&waitMilliseconds, now](const PendingDelivery& delivery) {
+                if (delivery.packet != nullptr) {
+                    const uint32_t remaining = delivery.nextAttemptAtMilliseconds - now;
+                    if (static_cast<int32_t>(remaining) > 0 && remaining < waitMilliseconds) {
+                        waitMilliseconds = remaining;
+                    }
+                }
+            };
+            shortenWaitUntilRetry(highPriorityDelivery);
+            shortenWaitUntilRetry(standardDelivery);
+            vTaskDelay(pdMS_TO_TICKS(waitMilliseconds > 0 ? waitMilliseconds : 1));
+        }
+    }
+    if (highPriorityDelivery.packet != nullptr) {
+        delete highPriorityDelivery.packet;
+        highPriorityDelivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
+    }
+    if (standardDelivery.packet != nullptr) {
+        delete standardDelivery.packet;
+        standardDelivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
     }
     self->networkDispatcherWorkerExited.store(true, std::memory_order_release);
     vTaskDelete(nullptr);
@@ -597,6 +689,12 @@ void Device::handle(const Command command) {
 void Device::processQueuedTelemetryData(const TelemetryPackage *rawQueueItemPayload) const {
     (void) rawQueueItemPayload;
     // Intentional default no-op
+}
+
+DeliveryDisposition Device::dispatchQueuedTelemetryData(
+    const TelemetryPackage* rawQueueItemPayload) const {
+    processQueuedTelemetryData(rawQueueItemPayload);
+    return DeliveryDisposition::Delivered;
 }
 
 /**
@@ -839,12 +937,15 @@ DiagnosticsSnapshot Device::collectDiagnostics() const {
     snapshot.highPriorityEnqueued = highPriorityEnqueuedCount;
     snapshot.highPriorityDropped = highPriorityDroppedCount;
     snapshot.highPriorityQueueHighWaterMark = highPriorityQueueHighWaterMarkCount;
+    snapshot.deliveryRetries = deliveryRetryCount.load(std::memory_order_relaxed);
+    snapshot.deliveryPermanentFailures =
+        deliveryPermanentFailureCount.load(std::memory_order_relaxed);
 
     // Aggregate gateway send statistics if a gateway is registered
     if (telemetryGateway != nullptr) {
-        auto [sendsSucceeded, sendsFailed] = telemetryGateway->getStatistics();
-        snapshot.sendsSucceeded = sendsSucceeded;
-        snapshot.sendsFailed = sendsFailed;
+        const GatewayStatistics gatewayStatistics = telemetryGateway->getStatistics();
+        snapshot.sendsSucceeded = gatewayStatistics.sendsSucceeded;
+        snapshot.sendsFailed = gatewayStatistics.sendsFailed;
     } else {
         snapshot.sendsSucceeded = 0;
         snapshot.sendsFailed = 0;
@@ -990,6 +1091,21 @@ void Device::setTelemetryGateway(GatewayClient* gateway) {
     telemetryGateway = gateway;
 }
 
+DeviceReadinessSnapshot Device::getReadinessSnapshot() const {
+    DeviceReadinessSnapshot snapshot;
+    snapshot.asynchronousEngineInitialized = engineStarted.load(std::memory_order_acquire);
+    snapshot.telemetryGatewayRegistered = telemetryGateway != nullptr;
+    snapshot.networkConnected = snapshot.telemetryGatewayRegistered && telemetryGateway->isConnected();
+    return snapshot;
+}
+
+PendingWorkSnapshot Device::getPendingWorkSnapshot() const {
+    PendingWorkSnapshot snapshot;
+    snapshot.standardPriorityPackets = pendingStandardTelemetryCount.load(std::memory_order_acquire);
+    snapshot.highPriorityPackets = pendingHighPriorityTelemetryCount.load(std::memory_order_acquire);
+    return snapshot;
+}
+
 void Device::setPowerMode(const PowerMode mode) {
     const PowerMode previousMode = powerMode;
     powerMode = mode;
@@ -1094,6 +1210,8 @@ void Device::stopAsynchronousEngine() {
     // Drain and delete any pending packets in all queues
     Device::drainTelemetryQueue(highPriorityQueueHandle);
     Device::drainTelemetryQueue(telemetryQueueHandle);
+    pendingHighPriorityTelemetryCount.store(0, std::memory_order_release);
+    pendingStandardTelemetryCount.store(0, std::memory_order_release);
     if (highPriorityQueueHandle != nullptr) {
         vQueueDelete(highPriorityQueueHandle);
         highPriorityQueueHandle = nullptr;
