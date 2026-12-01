@@ -45,10 +45,11 @@ private:
     //@{
     /// @note All timing values from the DS18B20 datasheet, 1-Wire Specification.
     static constexpr uint32_t ONE_WIRE_RESET_PULSE_LOW_TIME_IN_MICROSECONDS = 480; ///< Master reset pulse LOW duration.
-    static constexpr uint32_t ONE_WIRE_RESET_PULSE_HIGH_TIME_IN_MICROSECONDS = 70; ///< Master release HIGH duration after reset pulse.
-    static constexpr uint32_t ONE_WIRE_PRESENCE_DETECT_TIME_IN_MICROSECONDS = 240; ///< Slave presence pulse LOW duration.
-    static constexpr uint32_t ONE_WIRE_WRITE_0_SLOT_TIME_IN_MICROSECONDS = 60; ///< Write-0 slot total duration.
-    static constexpr uint32_t ONE_WIRE_WRITE_1_SLOT_TIME_IN_MICROSECONDS = 6; ///< Write-1 slot LOW duration.
+    static constexpr uint32_t ONE_WIRE_PRESENCE_DETECT_WINDOW_IN_MICROSECONDS = 120; ///< Presence pulse detection window after reset release.
+    static constexpr uint32_t ONE_WIRE_PRESENCE_POLL_INTERVAL_IN_MICROSECONDS = 10; ///< Interval between presence checks.
+    static constexpr uint32_t ONE_WIRE_PRESENCE_DETECT_TIME_IN_MICROSECONDS = 240; ///< Maximum slave presence pulse duration.
+    static constexpr uint32_t ONE_WIRE_WRITE_SLOT_TIME_IN_MICROSECONDS = 60; ///< Minimum duration for a write slot.
+    static constexpr uint32_t ONE_WIRE_WRITE_1_SLOT_TIME_IN_MICROSECONDS = 0; ///< Additional write-1 low delay; GPIO transition overhead supplies the pulse.
     static constexpr uint32_t ONE_WIRE_WRITE_RECOVERY_TIME_IN_MICROSECONDS = 2; ///< Recovery gap between write slots.
     static constexpr uint32_t ONE_WIRE_READ_SAMPLE_TIME_IN_MICROSECONDS = 9; ///< Read slot sample time after master pull-down.
     static constexpr uint32_t ONE_WIRE_READ_SLOT_TIME_IN_MICROSECONDS = 60; ///< Read slot total duration.
@@ -73,6 +74,16 @@ private:
     static constexpr float DS18B20_TEMPERATURE_RESOLUTION = 0.0625f; ///< Temperature resolution (°C per LSB at 12-bit).
     static constexpr uint32_t DS18B20_CONVERSION_TIME_IN_MILLISECONDS = 750; ///< Max conversion time at 12-bit resolution.
     //@} // Temperature Conversion
+
+    /**
+     * @brief Pulls the 1-Wire bus low using the selected GPIO mode.
+     */
+    void pullBusLow() const;
+
+    /**
+     * @brief Releases the 1-Wire bus while preserving input capability.
+     */
+    void releaseBus() const;
 
     /**
      * @brief Sends a 1-Wire reset pulse and checks for presence.
