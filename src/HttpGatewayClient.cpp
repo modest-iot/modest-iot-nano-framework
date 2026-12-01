@@ -12,12 +12,12 @@
 #include "SecureNetworkSocket.h"
 #endif // ARDUINO_ARCH_ESP32
 #include <Arduino.h>
+#include <cstring>
 
 HttpGatewayClient::HttpGatewayClient(ConnectivityDriver& transportDriver, const char* targetEndpoint,
                                      const HttpMethod method)
     : GatewayClient(transportDriver, targetEndpoint),
       contentTypeHeader(DEFAULT_CONTENT_TYPE),
-      authorizationHeader(nullptr),
       httpMethod(method),
       lastResponseStatusCode(0),
       sendsSucceededCount(0),
@@ -41,8 +41,52 @@ HttpGatewayClient::HttpGatewayClient(ConnectivityDriver& transportDriver,
 }
 #endif
 
-void HttpGatewayClient::setAuthorizationHeader(const char* authorizationHeaderValue) {
-    authorizationHeader = authorizationHeaderValue;
+HttpGatewayClient::~HttpGatewayClient() {
+    clearAuthorizationHeader();
+    clearResponseBody();
+}
+
+void HttpGatewayClient::clearAuthorizationHeader() {
+    volatile char* storedHeader = authorizationHeader;
+    for (size_t index = 0; index < sizeof(authorizationHeader); ++index) {
+        storedHeader[index] = '\0';
+    }
+    authorizationHeaderConfigured = false;
+}
+
+bool HttpGatewayClient::setAuthorizationHeader(const char* authorizationHeaderValue) {
+    clearAuthorizationHeader();
+    if (authorizationHeaderValue == nullptr) {
+        return true;
+    }
+
+    size_t length = 0;
+    while (authorizationHeaderValue[length] != '\0') {
+        const unsigned char character = static_cast<unsigned char>(authorizationHeaderValue[length]);
+        if (length >= sizeof(authorizationHeader) - 1 || character < 0x20 || character == 0x7f) {
+            clearAuthorizationHeader();
+            return false;
+        }
+        ++length;
+    }
+    if (length == 0) {
+        return false;
+    }
+
+    std::memcpy(authorizationHeader, authorizationHeaderValue, length);
+    authorizationHeader[length] = '\0';
+    authorizationHeaderConfigured = true;
+    return true;
+}
+
+bool HttpGatewayClient::setOperationTimeouts(const uint16_t connectionTimeoutMillisecondsValue,
+                                              const uint16_t responseTimeoutMillisecondsValue) {
+    if (connectionTimeoutMillisecondsValue == 0 || responseTimeoutMillisecondsValue == 0) {
+        return false;
+    }
+    connectionTimeoutMilliseconds = connectionTimeoutMillisecondsValue;
+    responseTimeoutMilliseconds = responseTimeoutMillisecondsValue;
+    return true;
 }
 
 void HttpGatewayClient::setHttpMethod(const HttpMethod method) {
@@ -82,6 +126,7 @@ bool HttpGatewayClient::sendRequest(const HttpMethod method, const char* payload
 }
 
 bool HttpGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPackage) {
+    lastTelemetryFailurePermanent = false;
     // Check transport capability before processing
     if (!communicationTransportDriver.canTransmit()) {
         communicationTransportDriver.connect();
@@ -93,10 +138,25 @@ bool HttpGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPac
     if (const size_t serializedLength = telemetryPackage.serializeToBuffer(serializationBuffer, SERIALIZATION_BUFFER_SIZE); serializedLength == 0) {
         MODEST_LOG_W("HTTP", "Payload too large for serialization buffer (%u bytes)", SERIALIZATION_BUFFER_SIZE);
         sendsFailedCount++;
+        lastTelemetryFailurePermanent = true;
         return false;
     }
 
-    return executeHttpRequest(httpMethod, serializationBuffer);
+    const bool success = executeHttpRequest(httpMethod, serializationBuffer);
+    const int statusCode = lastResponseStatusCode;
+    lastTelemetryFailurePermanent = !success && statusCode >= 400 && statusCode < 500 &&
+                                    statusCode != 408 && statusCode != 425 && statusCode != 429;
+    return success;
+}
+
+DeliveryDisposition HttpGatewayClient::sendTelemetryRecordWithDisposition(
+    const TelemetryPackage& telemetryPackage) {
+    if (sendTelemetryRecord(telemetryPackage)) {
+        return DeliveryDisposition::Delivered;
+    }
+    return lastTelemetryFailurePermanent
+               ? DeliveryDisposition::PermanentFailure
+               : DeliveryDisposition::RetryableFailure;
 }
 
 bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* payload) {
@@ -131,7 +191,7 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
     // Authorization headers carry credentials and must never cross an
     // unauthenticated plaintext transport, even when the caller uses a generic
     // HTTP URL rather than the ClimateDataUploader example.
-    if (authorizationHeader != nullptr && !usesHttpsEndpoint) {
+    if (authorizationHeaderConfigured && !usesHttpsEndpoint) {
         MODEST_LOG_E("HTTP", "Authorization headers require HTTPS");
         sendsFailedCount++;
         lastResponseStatusCode = 0;
@@ -139,6 +199,8 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
     }
 
     // Execute HTTP request within the NetworkWorker thread context
+    httpClientEndpoint.setConnectTimeout(connectionTimeoutMilliseconds);
+    httpClientEndpoint.setTimeout(responseTimeoutMilliseconds);
 #if defined(ARDUINO_ARCH_ESP32)
     bool endpointReady = true;
     if (secureNetworkSocket != nullptr) {
@@ -158,7 +220,7 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
     httpClientEndpoint.addHeader(HTTP_HEADER_CONTENT_TYPE, contentTypeHeader);
 
     // Add authorization header if configured
-    if (authorizationHeader != nullptr) {
+    if (authorizationHeaderConfigured) {
         httpClientEndpoint.addHeader(HTTP_HEADER_AUTHORIZATION, authorizationHeader);
     }
 
