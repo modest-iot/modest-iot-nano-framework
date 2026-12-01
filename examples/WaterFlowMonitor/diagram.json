@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "chip-yf-s201-flow-sensor", "id": "pulse", "top": 90, "left": 275, "attrs": {} }
+  ],
+  "connections": [
+    [ "pulse:VCC", "esp:3V3", "red", [ "h-40", "v-40", "h-170" ] ],
+    [ "pulse:GND", "esp:GND.2", "black", [ "h-55", "v-20", "h-170" ] ],
+    [ "pulse:OUT", "esp:D4", "green", [ "h-70", "v20", "h-170" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}
