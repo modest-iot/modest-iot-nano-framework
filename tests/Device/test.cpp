@@ -9,6 +9,7 @@
 
 #include "Arduino.h"
 #include "Device.h"
+#include "DiagnosticsTelemetryPackage.h"
 #include "FakeI2cBus.h"
 #include <cassert>
 #include <cstdio>
@@ -123,6 +124,49 @@ public:
 
     void advanceSamplerTicks(const uint32_t elapsedTicks) {
         processSamplerNotification(static_cast<uint32_t>(NotificationBitFlag::TimerTickArrived), elapsedTicks);
+    }
+};
+
+class ReadinessConnectivityDriver final : public ConnectivityDriver {
+public:
+    void connect() override {}
+    bool isConnected() override { return connected; }
+    bool transmit(const char*, const char*) override { return connected; }
+    bool canTransmit() override { return connected; }
+
+    bool connected = false;
+};
+
+class ReadinessGateway final : public GatewayClient {
+public:
+    explicit ReadinessGateway(ConnectivityDriver& driver) : GatewayClient(driver, "") {}
+
+    bool sendTelemetryRecord(const TelemetryPackage&) override { return false; }
+};
+
+class TestTelemetryPackage final : public TelemetryPackage {
+public:
+    void write(TelemetryWriter& writer) const override {
+        writer.field("value", static_cast<int32_t>(1));
+    }
+};
+
+class LegacyDispatchDevice final : public Device {
+public:
+    LegacyDispatchDevice() : Device(100) {}
+
+    void on(Event) override {}
+    void handle(Command) override {}
+
+    DeliveryDisposition dispatch(const TelemetryPackage* package) const {
+        return dispatchQueuedTelemetryData(package);
+    }
+
+    mutable uint32_t legacyDispatchCalls = 0;
+
+protected:
+    void processQueuedTelemetryData(const TelemetryPackage*) const override {
+        ++legacyDispatchCalls;
     }
 };
 
@@ -310,6 +354,72 @@ void testShutdownWaitsForNetworkCallback() {
     assertNoAllocatedEngineResources();
 }
 
+void testReadinessSeparatesLocalStartupFromNetworkConnectivity() {
+    resetFakeFreeRtosState();
+    {
+        ReadinessConnectivityDriver connectivityDriver;
+        ReadinessGateway gateway(connectivityDriver);
+        EngineLifecycleDevice device;
+
+        DeviceReadinessSnapshot readiness = device.getReadinessSnapshot();
+        assert(!readiness.asynchronousEngineInitialized);
+        assert(!readiness.telemetryGatewayRegistered);
+        assert(!readiness.networkConnected);
+
+        device.setTelemetryGateway(&gateway);
+        readiness = device.getReadinessSnapshot();
+        assert(!readiness.asynchronousEngineInitialized);
+        assert(readiness.telemetryGatewayRegistered);
+        assert(!readiness.networkConnected);
+
+        assert(device.startEngine());
+        readiness = device.getReadinessSnapshot();
+        assert(readiness.asynchronousEngineInitialized);
+        assert(readiness.telemetryGatewayRegistered);
+        assert(!readiness.networkConnected);
+
+        connectivityDriver.connected = true;
+        readiness = device.getReadinessSnapshot();
+        assert(readiness.asynchronousEngineInitialized);
+        assert(readiness.networkConnected);
+
+        connectivityDriver.connected = false;
+        readiness = device.getReadinessSnapshot();
+        assert(readiness.asynchronousEngineInitialized);
+        assert(!readiness.networkConnected);
+    }
+    assertNoAllocatedEngineResources();
+}
+
+void testDeliveryOutcomesRetryBackoffAndDiagnostics() {
+    assert(getGatewayRetryDelayInMilliseconds(0) == 1000);
+    assert(getGatewayRetryDelayInMilliseconds(1) == 2000);
+    assert(getGatewayRetryDelayInMilliseconds(2) == 4000);
+    assert(getGatewayRetryDelayInMilliseconds(4) == 16000);
+    assert(getGatewayRetryDelayInMilliseconds(5) == 30000);
+    assert(getGatewayRetryDelayInMilliseconds(20) == GATEWAY_MAX_RETRY_DELAY_IN_MILLISECONDS);
+
+    LegacyDispatchDevice device;
+    TestTelemetryPackage package;
+    assert(device.dispatch(&package) == DeliveryDisposition::Delivered);
+    assert(device.legacyDispatchCalls == 1);
+
+    ReadinessConnectivityDriver connectivityDriver;
+    ReadinessGateway gateway(connectivityDriver);
+    assert(gateway.sendTelemetryRecordWithDisposition(package) == DeliveryDisposition::RetryableFailure);
+
+    DiagnosticsSnapshot snapshot;
+    assert(snapshot.deliveryRetries == 0);
+    assert(snapshot.deliveryPermanentFailures == 0);
+    snapshot.deliveryRetries = 3;
+    snapshot.deliveryPermanentFailures = 1;
+    DiagnosticsTelemetryPackage diagnostics(snapshot);
+    const String json = diagnostics.toJsonString();
+    assert(DiagnosticsTelemetryPackage::SCHEMA_VERSION == String("1.1"));
+    assert(json.find("\"deliveryRetries\":3") != String::npos);
+    assert(json.find("\"deliveryPermanentFailures\":1") != String::npos);
+}
+
 void testComposedDeviceStartupOrderAndPeripheralFailure() {
     std::vector<int> startupOrder;
     {
@@ -344,6 +454,8 @@ int main() {
     std::printf("Running Device tests...\n");
     testSamplerWorkDurationAndCoalescedTicks();
     testEngineStartupRollbackAndRetry();
+    testReadinessSeparatesLocalStartupFromNetworkConnectivity();
+    testDeliveryOutcomesRetryBackoffAndDiagnostics();
     testShutdownWaitsForNetworkCallback();
     testComposedDeviceStartupOrderAndPeripheralFailure();
     joinFakeTasks();
@@ -479,6 +591,39 @@ int main() {
         String json = normal.toJsonString();
         assert(json.find("\"priority\"") == String::npos);
         std::printf("  [PASS] TelemetryPackage without high-priority has no priority field\n");
+    }
+
+    // Test 16: Gateway retry delay is exponential and capped
+    {
+        assert(getGatewayRetryDelayInMilliseconds(0) == 1000);
+        assert(getGatewayRetryDelayInMilliseconds(1) == 2000);
+        assert(getGatewayRetryDelayInMilliseconds(2) == 4000);
+        assert(getGatewayRetryDelayInMilliseconds(3) == 8000);
+        assert(getGatewayRetryDelayInMilliseconds(4) == 16000);
+        assert(getGatewayRetryDelayInMilliseconds(5) == 30000);
+        assert(getGatewayRetryDelayInMilliseconds(6) == 30000);
+        assert(getGatewayRetryDelayInMilliseconds(UINT32_MAX) == 30000);
+        std::printf("  [PASS] Gateway retry delay is exponential and capped\n");
+    }
+
+    // Test 17: Pending-work snapshots expose volatile and application-owned work separately
+    {
+        std::vector<int> startupOrder;
+        CompositionDevice device(startupOrder);
+        const PendingWorkSnapshot emptySnapshot = device.getPendingWorkSnapshot();
+        assert(!emptySnapshot.hasVolatileWork());
+        assert(emptySnapshot.totalPackets() == 0);
+
+        PendingWorkSnapshot volatileWork;
+        volatileWork.standardPriorityPackets = 2;
+        volatileWork.highPriorityPackets = 1;
+        assert(volatileWork.hasVolatileWork());
+        assert(volatileWork.totalPackets() == 3);
+
+        // Durable telemetry is intentionally application-owned and is not included here.
+        const uint32_t durablePacketCount = 4;
+        assert(volatileWork.totalPackets() + durablePacketCount == 7);
+        std::printf("  [PASS] Pending-work snapshots separate volatile and durable counts\n");
     }
 
     std::printf("All Device tests passed successfully!\n");
