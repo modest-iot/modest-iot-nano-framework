@@ -14,6 +14,11 @@
 namespace {
 
 class TestTelemetryPackage : public TelemetryPackage {
+public:
+    inline static uint32_t destructionCount = 0;
+
+    ~TestTelemetryPackage() override { ++destructionCount; }
+
 protected:
     void write(TelemetryWriter& writer) const override {
         writer.field("value", static_cast<int32_t>(1));
@@ -181,6 +186,7 @@ int main() {
     // =========================================================================
     {
         resetFakeFreeRtosState();
+        TestTelemetryPackage::destructionCount = 0;
         TestDevice device;
         assert(device.startEngine());
         device.setPowerMode(Device::PowerMode::DeepSleep);
@@ -225,6 +231,7 @@ int main() {
         assert(fakeFreeRtosState.lastTimerAlarmAutoReload);
         device.stopEngine();
         assert(!device.getPendingWorkSnapshot().hasVolatileWork());
+        assert(TestTelemetryPackage::destructionCount == 1);
         resetFakeFreeRtosState();
         std::printf("  [PASS] Deep-sleep defer rearms sampling; default proceeds and periodic mode resumes\n");
     }
