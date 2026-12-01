@@ -4,6 +4,10 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ## [Unreleased]
 
+### Fixed
+- **Gateway and network diagnostics**: BLE send failures no longer claim retryable telemetry was dropped; standard telemetry queue eviction is reported at the eviction point; duplicate MQTT/HTTP serialization-failure summaries were removed in favor of the writer's specific overflow diagnostic; `size_t`/`int32_t` format specifiers are type-correct, and HTTP request logs omit endpoint URLs to avoid leaking query credentials.
+- **Named protocol and timing constants**: Replaced unnamed Wi-Fi reconnect/polling values, HTTP scheme/status bounds, JSON boolean token lengths, telemetry spool suffix length, and BLE newline buffer reservations with descriptive constants.
+
 ### Added
 
 #### Concurrent Diagnostics and Version-Metadata Isolation
@@ -71,6 +75,10 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 - **I²C sensor and display drivers**: Added bus-injected, configuration-only construction for the BME-family, BH1750, MPU6050, HD44780, and SSD1306 paths. Hardware initialization now occurs through explicit startup, while legacy Arduino constructor overloads remain available.
 - **Example compositions**: Migrated all twelve I²C examples to a device-owned shared bus and ordered startup, initializing the bus and required peripherals before sampling registration and asynchronous-engine startup.
 - **I²C failure handling**: Sensor reads reject failed or incomplete transfers without replacing the last completed readings; display operations retain their transfer result for the owning composition to query.
+
+#### JSON Telemetry Serialization
+- **src/JsonTelemetryWriter.cpp**: Escape quotes, backslashes, and control characters in JSON field names and string values; escaped output remains bounded by the fixed serialization buffer.
+- **tests/TelemetryPackage/test.cpp**: Added regressions for exact escaping and overflow caused by escape expansion.
 
 ## [1.3.0] - 2026-11-24
 
