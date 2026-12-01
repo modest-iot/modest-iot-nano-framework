@@ -28,6 +28,9 @@ TelemetryBuffer::EvictionCallback TelemetryBuffer::onEvictionCallback = nullptr;
 
 namespace {
 
+constexpr char TELEMETRY_PACKET_FILE_EXTENSION[] = ".json";
+constexpr size_t TELEMETRY_PACKET_FILE_EXTENSION_LENGTH = sizeof(TELEMETRY_PACKET_FILE_EXTENSION) - 1;
+
 bool parsePacketId(const char* fileName, uint32_t& packetId) {
     if (fileName == nullptr) {
         return false;
@@ -36,11 +39,13 @@ bool parsePacketId(const char* fileName, uint32_t& packetId) {
     const char* baseName = std::strrchr(fileName, '/');
     baseName = baseName == nullptr ? fileName : baseName + 1;
     const size_t nameLength = std::strlen(baseName);
-    if (nameLength <= 5 || std::strcmp(baseName + nameLength - 5, ".json") != 0) {
+    if (nameLength <= TELEMETRY_PACKET_FILE_EXTENSION_LENGTH ||
+        std::strcmp(baseName + nameLength - TELEMETRY_PACKET_FILE_EXTENSION_LENGTH,
+                    TELEMETRY_PACKET_FILE_EXTENSION) != 0) {
         return false;
     }
 
-    const size_t digitsLength = nameLength - 5;
+    const size_t digitsLength = nameLength - TELEMETRY_PACKET_FILE_EXTENSION_LENGTH;
     uint64_t parsedId = 0;
     for (size_t index = 0; index < digitsLength; ++index) {
         const char digit = baseName[index];
