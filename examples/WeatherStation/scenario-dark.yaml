@@ -1,0 +1,27 @@
+name: WeatherStation dark-light startup smoke test
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 27
+  - set-control:
+      part-id: dht
+      name: humidity
+      value: 60
+  - set-control:
+      part-id: light
+      name: lux
+      value: 0
+  - set-control:
+      part-id: battery
+      name: position
+      value: 0.6
+  - wait-serial: "[WeatherStation] Boot #1"
+  - wait-serial: "Light threshold crossed: dark."
+  - wait-serial: "Temp: 27.0°C, Humidity: 60.0%"
+  - wait-serial: "Pressure: 967.2 hPa"
+  - wait-serial: "Light: 0.0 lux"
+  - wait-serial: "[WeatherStation] Battery: 3720 mV (60.0%)"
+  - wait-serial: "Waiting for next sample (Periodic mode)..."

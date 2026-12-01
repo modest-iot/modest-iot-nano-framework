@@ -8,18 +8,17 @@
  *
  * Demonstrates the RulesEngine component (W29) for on-device automation.
  * Sensors dispatch events to EventAggregator, which matches composite patterns
- * and forwards events to this Device via setOutputHandler(this). Non-matching
- * individual sensor events are also forwarded by EventAggregator. When a water
- * leak AND door intrusion are detected within 10 seconds, EventAggregator emits
- * a composite event to this Device, which forwards it to RulesEngine to
- * automatically sound the buzzer and activate the emergency ventilation fan.
+ * and forwards each original sensor event once to this Device before any derived
+ * composite event. When water-leak AND door-intrusion events occur within 10 seconds,
+ * EventAggregator emits a composite event to this Device, which forwards it to
+ * RulesEngine to automatically sound the buzzer and activate the emergency ventilation fan.
  *
  * Event flow: sensors → EventAggregator → Device::on(Event) → RulesEngine → actuators
  *
  * Modest IoT Nano Framework aspects illustrated:
  * - EventAggregator: composite event pattern matching (AND logic)
  * - RulesEngine: automated rule-based action dispatch to multiple actuators
- * - EventAggregator forwards non-matching events to output handler (Device)
+ * - EventAggregator forwards every raw event once, before any matching composite
  * - Device::on(Event) as central event router for composite events
  * - Multiple sensors and actuators with per-slot scheduling
  *
@@ -45,6 +44,7 @@ static const int EMERGENCY_VENTILATION_PIN = 19;
 
 // --- MQTT configuration ---
 static const char* MQTT_BROKER = "broker.example.com";
+/** @brief Plaintext demo MQTT; use only on an isolated trusted network. */
 static const int MQTT_PORT = 1883;
 static const char* MQTT_TOPIC = "factory/alarm";
 
@@ -89,11 +89,15 @@ public:
         eventAggregator.setOutputHandler(this);
 
         // Launch internal background task workers
-        initializeAsynchronousEngine();
+        if (!initializeAsynchronousEngine()) {
+            return;
+        }
     }
 
-    void start() {
-        Serial.begin(SERIAL_BAUD_RATE);
+    bool start() {
+        if (!isAsynchronousEngineStarted()) {
+            return false;
+        }
         Serial.println((String(LOG_PREFIX) + " starting...").c_str());
 
         // --- EventAggregator: composite event pattern ---
@@ -117,12 +121,13 @@ public:
                                     RelayActuator::RELAY_ON_COMMAND_IDENTIFIER);
 
         Serial.println((String(LOG_PREFIX) + " ready. Monitoring for water leak + door intrusion.").c_str());
+        return true;
     }
 
     ~SmartFactoryAlarm() override {
+        stopAsynchronousEngine();
         rulesEngine.cleanupRules();
         eventAggregator.cleanupPatterns();
-        stopAsynchronousEngine();
     }
 
     /**
@@ -177,9 +182,13 @@ public:
 static SmartFactoryAlarm* smartFactoryAlarmApplication = nullptr;
 
 void setup() {
+    Serial.begin(SERIAL_BAUD_RATE);
     smartFactoryAlarmApplication = new SmartFactoryAlarm(
         WATER_LEAK_PIN, DOOR_WINDOW_PIN, BUZZER_PIN, EMERGENCY_VENTILATION_PIN);
-    smartFactoryAlarmApplication->start();
+    if (!smartFactoryAlarmApplication->start()) {
+        Serial.println("[SmartFactoryAlarm] Engine startup failed; monitoring was not started.");
+        return;
+    }
 }
 
 void loop() {

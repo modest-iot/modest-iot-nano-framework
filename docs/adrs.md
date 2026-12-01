@@ -6,9 +6,9 @@ Each ADR documents **why** a decision was made, not just **what** was decided. T
 
 ## Overview
 
-The Modest IoT Nano Framework is a lightweight, deterministic IoT framework for ESP32-based devices. It provides a Mediator design pattern for sensor-actuator wiring, a per-slot sampling scheduler, a telemetry pipeline with ownership safety and change-only filtering, event-driven rules and on-device inference, and connectivity drivers for Wi-Fi, BLE, and MQTT. The framework runs on FreeRTOS with two isolated tasks: a sampler task for all sensor/actuator I/O and a network task for asynchronous transmission.
+The Modest IoT Nano Framework is a resource-conscious, event-driven framework for ESP32-based devices. It provides a Mediator design pattern for sensor-actuator wiring, a per-slot sampling scheduler, a telemetry pipeline with ownership safety and change-only filtering, event-driven rules and on-device inference, and connectivity drivers for Wi-Fi, BLE, and MQTT. The framework runs on FreeRTOS with a sampler task for sensor/actuator work and a network task for asynchronous transmission; it does not claim hard real-time execution guarantees, and synchronous handler work can delay or coalesce sampling ticks.
 
-The 33 ADRs below span 12 categories that shaped the framework's architecture. Two are superseded by later decisions.
+The 36 ADRs below span 12 categories that shaped the framework's architecture. Two are superseded by later decisions.
 
 | #                                                                                          | Title                                                         | Status   | Category     |
 |--------------------------------------------------------------------------------------------|---------------------------------------------------------------|----------|--------------|
@@ -45,6 +45,9 @@ The 33 ADRs below span 12 categories that shaped the framework's architecture. T
 | [ADR-031](#adr-031-fixed-capacity-event-driven-rules-engine)                                | Fixed-Capacity Event-Driven Rules Engine                      | Accepted | Architecture |
 | [ADR-032](#adr-032-deadband-based-change-only-telemetry)                                   | Deadband-Based Change-Only Telemetry                          | Accepted | Telemetry    |
 | [ADR-033](#adr-033-runtime-independent-on-device-inference-interface)                     | Runtime-Independent On-Device Inference Interface              | Accepted | Architecture |
+| [ADR-034](#adr-034-device-owned-shared-i2c-bus-for-composed-devices)                       | Device-Owned Shared I²C Bus for Composed Devices               | Accepted | Architecture |
+| [ADR-035](#adr-035-additive-sensor-validity-event-delivery-and-checked-actuation)           | Additive Sensor Validity, Event Delivery, and Checked Actuation | Accepted | API Design |
+| [ADR-036](#adr-036-selective-wokwi-automation-for-example-behavior)                         | Selective Wokwi Automation for Example Behavior                | Accepted | Testing |
 
 ### Status Legend
 
@@ -62,10 +65,10 @@ The 33 ADRs below span 12 categories that shaped the framework's architecture. T
 | **Telemetry**    | 5     | `unique_ptr` ownership; drop-oldest policy; bounded buffer; envelope metadata; change-only deadband  |
 | **Diagnostics**  | 2     | Sensor fault events with debounced threshold; on-demand `DiagnosticsSnapshot`                        |
 | **Threading**    | 5     | Single-context sampler model; `EngineConfiguration`; cooperative shutdown; notification redesign; command marshaling |
-| **API Design**   | 2     | `serialize` overload rename; identifier registry with reserved ranges                                |
+| **API Design**   | 3     | `serialize` overload rename; identifier registry; additive sensor and command outcomes               |
 | **Dependencies** | 3     | ArduinoJson removed (W46); five hygiene principles for dependency decisions; native servo and LCD drivers |
 | **Testing**      | 2     | Shared mock harness (BLE.h consolidated); golden host tests migrated to native JSON (W46)            |
-| **Architecture** | 3     | DDD bounded contexts; fixed-capacity event rules; runtime-independent inference interface             |
+| **Architecture** | 4     | DDD bounded contexts; fixed-capacity event rules; runtime-independent inference; device-owned I²C bus |
 | **Power**        | 2     | Tickless scheduling with light sleep; deep sleep with RTC memory                                      |
 | **Refactoring**  | 1     | Shared Bosch environmental sensor base class                                                          |
 
@@ -1247,6 +1250,93 @@ Define `AiMicroModelController` as a runtime-independent domain interface for cl
 
 ---
 
+<a id="adr-034-device-owned-shared-i2c-bus-for-composed-devices"></a>
+## ADR-034: Device-Owned Shared I²C Bus for Composed Devices
+
+**Status**: Accepted | **Date**: 2026-11-27 | **Supersedes**: N/A
+
+### Context
+
+I²C sensors and displays need to share a transport without constructors performing hardware I/O or generic framework base classes becoming tied to a platform bus. Composed devices also need one explicit lifecycle boundary to start the bus and required peripherals before sampling or display work begins. A global bus service hides dependencies, while an application-owned bus requires separate lifetime and startup coordination outside the device composition.
+
+### Decision
+
+Each concrete composed device that uses I²C owns one `ArduinoI2cBus` member, declared before its I²C peripheral members. Those peripherals borrow the same `I2cBus` reference; injected constructors are configuration-only and perform no hardware I/O. The device starts the bus, starts each required peripheral, then registers sampling and starts its asynchronous engine. A failed bus or peripheral start is observable and prevents engine startup. Keep legacy Arduino constructors source-compatible, and keep `Device`, `Sensor`, and `Actuator` transport-neutral.
+
+### Consequences
+
+- **Positive**: Bus lifetime and startup order are visible in the composition; multiple peripherals use the same serialized bus; peripherals remain testable against the platform-neutral interface; no global registry or transport dependency is added to generic bases.
+- **Negative**: A physical bus shared across multiple independently composed devices needs a different, higher-level owner; retry and cleanup after partial peripheral startup remain composition-specific rather than being handled by a bus registry.
+- **Rationale**: Device ownership aligns the shared resource lifetime with the concrete application composition and makes startup sequencing explicit while retaining an abstraction boundary that can support other backends.
+
+### References
+
+- `src/I2cBus.h`, `src/ArduinoI2cBus.h`, `src/ArduinoI2cBus.cpp`
+- `src/PthSensor.h`, `src/EnvironmentalGasSensor.h`, `src/ImuSensor.h`, `src/DigitalLightIntensitySensor.h`
+- `src/CharacterLcdDisplay.h`, `src/OledDisplay.h`
+- `examples/WeatherStation/WeatherStation.ino`, `examples/IndoorAirQualityDisplay/IndoorAirQualityDisplay.ino`
+- `tests/I2cBus/test.cpp`
+
+---
+
+<a id="adr-035-additive-sensor-validity-event-delivery-and-checked-actuation"></a>
+## ADR-035: Additive Sensor Validity, Event Delivery, and Checked Actuation
+
+**Status**: Accepted | **Date**: 2026-11-27 | **Supersedes**: N/A
+
+### Context
+
+The framework's event and command interfaces are used by existing sketches, so replacing mutable `Event` delivery or `void` command handlers would cause a broad source migration. At the same time, cached sensor values and fault notifications did not expose a uniform freshness/read-fault contract, `EventAggregator` could hide raw events and repeat stale matches, and command dispatch could not report what a hardware driver accepted. Synchronous sensor and rule work could also cause coalesced scheduler ticks without a measured duration diagnostic.
+
+### Decision
+
+Keep `Sensor::on(Event)`, event identifiers, `CommandHandler::handle(Command)`, and existing actuator entry points. Add validity, successful-read age, and read-fault accessors for drivers that report read outcomes; failed reads must preserve their last valid cached reading, and fault/recovery notifications remain independent of mutable data events. Recovery is forwarded before fresh data, even when unchanged data is suppressed. `EventAggregator` forwards each input once before any derived composite and emits a match only when the newly received event contributes to a source-filtered pattern. Add checked command results with `Succeeded`, `Failed`, and `Unknown`; legacy handlers default to `Unknown` unless they provide driver evidence, and an optional `RulesEngine` observer receives dispatched outcomes. Treat Servo LEDC acceptance as a driver result, not proof of physical movement. Measure synchronous sampler work and missed/coalesced ticks while preserving one-dispatch-per-due-slot scheduling; diagnostics do not imply a hard execution bound.
+
+### Consequences
+
+- **Positive**: Existing event and command call sites remain source-compatible while consumers can inspect validity, freshness, lifecycle events, and verified driver outcomes; raw plus composite routing and scheduler overruns have explicit tests and diagnostics.
+- **Negative**: Legacy and edge-triggered sensor implementations that cannot establish read success may not update validity; `Unknown` is an intentional result for handlers without evidence. Hardware output acceptance does not prove physical motion or safety, and synchronous work remains capable of delaying sampling.
+- **Rationale**: Additive contracts improve observability without changing the existing composition and callback model or manufacturing guarantees unsupported by drivers and host tests.
+
+### References
+
+- `src/Sensor.h`, `src/Sensor.cpp`, read-capable sensor drivers
+- `src/EventAggregator.h`, `src/EventAggregator.cpp`, `tests/EventAggregator/test.cpp`
+- `src/CommandHandler.h`, `src/Actuator.*`, `src/RulesEngine.*`, `src/ServoMotor.*`
+- `src/Device.*`, `src/SamplingScheduler.*`, `tests/Device/test.cpp`
+
+---
+
+<a id="adr-036-selective-wokwi-automation-for-example-behavior"></a>
+## ADR-036: Selective Wokwi Automation for Example Behavior
+
+**Status**: Accepted | **Date**: 2026-11-29 | **Supersedes**: N/A
+
+### Context
+
+Compilation verifies that examples build, and host tests cover isolated framework logic, but neither establishes that composed sensor, event-routing, display, and actuator paths behave as intended. Wokwi can make selected inputs repeatable, while it cannot faithfully model every peripheral or establish physical wiring, electrical safety, calibration, or mechanical output. Adding simulator-specific branches to sketches would also risk testing behavior different from the physical-device path.
+
+### Decision
+
+Use Wokwi automation as a selective behavioral integration layer for examples where supported native parts or narrowly scoped custom chips provide useful, controllable inputs and observable results. Keep example firmware simulation-agnostic, assert stable behavior with bounded scenario waits, and document uncovered or manually triggered paths. Treat scenario success as simulated evidence only; retain compilation and host tests, and require separate physical validation for hardware claims. Keep simulator credentials out of source control and do not make an unavailable simulator credential block unrelated build checks.
+
+### Consequences
+
+- **Positive**: Deterministic scenarios can exercise composed sensor, event, display, and actuator paths that compilation and host unit tests do not reach; custom chips can model a needed device interface without changing the sketch's execution path.
+- **Negative**: Scenario coverage is limited by simulator models and observable signals. A passing scenario cannot prove readable physical displays, actual actuator movement, electrical safety, calibration, or real-world network behavior; simulator service availability and credentials are separate operational dependencies.
+- **Rationale**: Selective scenarios provide additional integration evidence where simulation has real value without implying that all examples or physical conditions are simulated.
+
+### References
+
+- `examples/AirConditioningDevice/scenario.yaml`
+- `examples/DriverAssistantDevice/scenario.yaml`
+- `examples/ColdChainMonitor/scenario.yaml`
+- `examples/SmartGreenhouseDevice/scenario.yaml`
+- `examples/WeatherStation/scenario.yaml`
+- `docs/user-stories.md` (TS55)
+
+---
+
 ## Consolidated Improvements Document
 
 The 8 individual improvement documents and the roadmap have been consolidated into a single `docs/improvements.md` file, organized by tier. This eliminates cross-document maintenance overhead while keeping all information accessible through headings and search.
@@ -1259,7 +1349,7 @@ docs/
 ├── improvements.md                  (Consolidated: all tiers, work items, and detailed plans)
 ├── user-stories.md                  (Original requirements)
 ├── class-diagram.puml               (PlantUML class diagram)
-└── doxygen-mainpage.dox             (Doxygen main page)
+└── doxygen-mainpage.md              (Doxygen main page)
 ```
 
 The flat structure is simpler for small teams but becomes unwieldy as the number of documents grows. The subdirectory approach scales better for long-term maintenance.
@@ -1294,4 +1384,4 @@ For future architecture decisions, use this template:
 
 ---
 
-*Last updated: 2026-11-24 (33 ADRs: 13 original + 9 from improvements.md review + 1 DDD adoption + 4 from W12-W16 + 1 from W17 + 1 from W19 + 1 BME base class + 3 from v1.3.0)*
+*Last updated: 2026-11-29 (36 ADRs: 13 original + 9 from improvements.md review + 1 DDD adoption + 4 from W12-W16 + 1 from W17 + 1 from W19 + 1 BME base class + 3 from v1.3.0 + 1 I²C shared-bus ownership decision + 1 additive sensor/event/actuator contract + 1 selective Wokwi validation decision)*

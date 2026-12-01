@@ -13,6 +13,10 @@
 // ReSharper disable once CppUnusedIncludeDirective
 #include <cstring>
 
+namespace {
+static constexpr char LOG_TAG[] = "BleGateway";
+}
+
 /** @name BLE Gateway Client Implementation */
 //@{
 
@@ -27,7 +31,7 @@ BleGatewayClient::BleGatewayClient(ConnectivityDriver& transportDriver, const ch
 bool BleGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPackage) {
     if (!communicationTransportDriver.canTransmit()) {
         sendsFailedCount++;
-        MODEST_LOG_W("BleGateway", "BLE peer not connected; telemetry dropped");
+        MODEST_LOG_W(LOG_TAG, "BLE peer not connected; send attempt failed");
         return false;
     }
 
@@ -35,7 +39,8 @@ bool BleGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPack
     const size_t serializedLength = telemetryPackage.serializeToBuffer(serializationBuffer, SERIALIZATION_BUFFER_SIZE);
     if (serializedLength == 0) {
         sendsFailedCount++;
-        MODEST_LOG_W("BleGateway", "Payload too large for serialization buffer (%u bytes)", SERIALIZATION_BUFFER_SIZE);
+        MODEST_LOG_W(LOG_TAG, "Payload too large for serialization buffer (%zu bytes)",
+                     static_cast<size_t>(SERIALIZATION_BUFFER_SIZE));
         return false;
     }
 
@@ -48,7 +53,7 @@ bool BleGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPack
         sendsSucceededCount++;
     } else {
         sendsFailedCount++;
-        MODEST_LOG_W("BleGateway", "BLE transmit failed; telemetry dropped");
+        MODEST_LOG_W(LOG_TAG, "BLE transmit attempt failed; delivery was not confirmed");
     }
 
     return success;
@@ -70,13 +75,15 @@ void BleGatewayClient::loop() {
 }
 
 GatewayStatistics BleGatewayClient::getStatistics() const {
-    return {sendsSucceededCount, sendsFailedCount};
+    return {sendsSucceededCount.load(std::memory_order_relaxed),
+            sendsFailedCount.load(std::memory_order_relaxed)};
 }
 
 void BleGatewayClient::appendNewlineTerminator(char* buffer, const size_t currentLength) {
-    if (currentLength < SERIALIZATION_BUFFER_SIZE - 1) {
-        buffer[currentLength] = '\n';
-        buffer[currentLength + 1] = '\0';
+    if (currentLength <= SERIALIZATION_BUFFER_SIZE - NEWLINE_TERMINATOR_LENGTH -
+                         BUFFER_NULL_TERMINATOR_RESERVE) {
+        buffer[currentLength] = JSON_LINES_TERMINATOR;
+        buffer[currentLength + NEWLINE_TERMINATOR_LENGTH] = '\0';
     }
 }
 

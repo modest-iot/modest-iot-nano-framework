@@ -1,0 +1,79 @@
+name: Pipe Temperature Monitor state and actuator behavior
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - set-control:
+      part-id: ds
+      name: temperature
+      value: 10
+  - wait-serial: "[PipeTemperatureMonitor] Pipe freeze monitor online."
+  - wait-serial: "[PipeTemperatureMonitor] OUTPUT=BUZZER_OFF"
+  - wait-serial: "[PipeTemperatureMonitor] READING=10.0C"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0
+  - set-control:
+      part-id: ds
+      name: temperature
+      value: 3
+  - wait-serial: "[PipeTemperatureMonitor] STATE=WARNING; LED=YELLOW; BUZZER=INTERMITTENT"
+  - wait-serial: "[PipeTemperatureMonitor] OUTPUT=WARNING_BEEP_STARTED"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0
+  - wait-serial: "[PipeTemperatureMonitor] OUTPUT=WARNING_BEEP_ENDED"
+  - wait-serial: "[PipeTemperatureMonitor] OUTPUT=WARNING_BEEP_STARTED"
+  - set-control:
+      part-id: ds
+      name: temperature
+      value: 1
+  - wait-serial: "[PipeTemperatureMonitor] STATE=CRITICAL; LED=RED; BUZZER=CONTINUOUS"
+  - wait-serial: "[PipeTemperatureMonitor] OUTPUT=BUZZER_CRITICAL_ON"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0
+  - set-control:
+      part-id: ds
+      name: temperature
+      value: 5
+  - wait-serial: "[PipeTemperatureMonitor] STATE=NORMAL; LED=GREEN; BUZZER=OFF"
+  - wait-serial: "[PipeTemperatureMonitor] OUTPUT=BUZZER_OFF"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0

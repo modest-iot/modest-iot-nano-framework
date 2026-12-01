@@ -1,0 +1,39 @@
+name: Smart Greenhouse soil and temperature control
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[System Boot] Smart Greenhouse active."
+  - wait-serial: "[Irrigation] Pump OFF — soil moist."
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - wait-serial: "[Ventilation] Vent CLOSED — temperature normal."
+  - set-control:
+      part-id: soil
+      name: outputVoltage
+      value: 0.1
+  - wait-serial: "[Irrigation] Pump ON — soil dry."
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 1
+  - set-control:
+      part-id: soil
+      name: outputVoltage
+      value: 2.5
+  - wait-serial: "[Irrigation] Pump OFF — soil moist."
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 31
+  - wait-serial: "[Ventilation] Vent OPEN — temperature high."
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 27
+  - wait-serial: "[Ventilation] Vent CLOSED — temperature normal."

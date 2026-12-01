@@ -25,6 +25,7 @@ GatewayStatistics	KEYWORD1
 # Connectivity drivers
 WiFiConnectivityDriver	KEYWORD1
 BleConnectivityDriver	KEYWORD1
+SecureNetworkSocket	KEYWORD1
 
 # Gateway clients
 MqttGatewayClient	KEYWORD1
@@ -168,7 +169,9 @@ getLocalIpAddress	KEYWORD2
 getWiFiStatus	KEYWORD2
 waitForConnection	KEYWORD2
 getNetworkSocket	KEYWORD2
-createSecureSocket	KEYWORD2
+configureSecureSocket	KEYWORD2
+configureInsecureSocket	KEYWORD2
+getSecureNetworkSocket	KEYWORD2
 setReconnectInterval	KEYWORD2
 getReconnectInterval	KEYWORD2
 

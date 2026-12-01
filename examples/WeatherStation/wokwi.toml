@@ -1,0 +1,12 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/WeatherStation.ino.bin"
+elf = "build/wokwi/WeatherStation.ino.elf"
+
+[[chip]]
+name = "bme280"
+binary = "chips/bme280.chip.wasm"
+
+[[chip]]
+name = "bh1750"
+binary = "chips/bh1750.chip.wasm"

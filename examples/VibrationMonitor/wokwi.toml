@@ -1,0 +1,4 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/VibrationMonitor.ino.bin"
+elf = "build/wokwi/VibrationMonitor.ino.elf"

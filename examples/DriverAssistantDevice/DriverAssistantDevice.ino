@@ -26,8 +26,8 @@
 
 static const int GPS_RX_PIN         = 16;
 static const int GPS_TX_PIN         = 17;
-static const int FRONT_TRIGGER_PIN  = 4;
-static const int FRONT_ECHO_PIN     = 5;
+static const int FRONT_TRIGGER_PIN  = 23;
+static const int FRONT_ECHO_PIN     = 34;
 static const int REAR_TRIGGER_PIN   = 18;
 static const int REAR_ECHO_PIN      = 19;
 static const int LCD_I2C_ADDRESS    = 0x27;
@@ -45,6 +45,8 @@ static const int LCD_ROWS       = 2;
 
 static constexpr float KNOTS_TO_KPH_CONVERSION_FACTOR = 1.852f;
 static constexpr float CENTIMETER_TO_METER_CONVERSION_FACTOR = 0.01f;
+/** @brief Shared I2C bus configuration: board-default pins, 100 kHz, and 50 ms per transfer. */
+static const I2cBusConfiguration DRIVER_ASSISTANT_I2C_CONFIGURATION{-1, -1, 100000};
 
 // Timing constants
 
@@ -63,7 +65,11 @@ static const int            TIMER_GROUP_INDEX           = 0;
  * and parking assistance on an LCD display.
  */
 class DriverAssistantDevice : public Device {
+public:
+    ~DriverAssistantDevice() override { stopAsynchronousEngine(); }
+
 private:
+    ArduinoI2cBus i2cBus;
     GeolocationSensor gpsSensor;
     UltrasonicSensor frontSensor;
     UltrasonicSensor rearSensor;
@@ -73,6 +79,8 @@ private:
     LocationData lastLocation;
     float frontDistanceInMeters;
     float rearDistanceInMeters;
+    bool hasFrontDistance;
+    bool hasRearDistance;
 
     static constexpr float convertCentimetersToMeters(float measureInCentimeters) {
         return measureInCentimeters * CENTIMETER_TO_METER_CONVERSION_FACTOR;
@@ -101,12 +109,32 @@ private:
         Serial.print(F("Milliseconds: "));Serial.println(lastLocation.milliseconds, 6);
     }
 
-        snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:%.1fm R:%.1fm",
-        frontDistanceInMeters, rearDistanceInMeters);
+        if (hasFrontDistance && hasRearDistance) {
+            snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:%.1fm R:%.1fm",
+                frontDistanceInMeters, rearDistanceInMeters);
+        } else if (hasFrontDistance) {
+            snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:%.1fm R:--.-m",
+                frontDistanceInMeters);
+        } else if (hasRearDistance) {
+            snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:--.-m R:%.1fm",
+                rearDistanceInMeters);
+        } else {
+            snprintf(measureStatusBuffer, sizeof(measureStatusBuffer), "F:--.-m R:--.-m");
+        }
 
         statusDisplay.setLineBuffer(0, locationStatusBuffer);
         statusDisplay.setLineBuffer(1, measureStatusBuffer);
         statusDisplay.handle(CharacterLcdDisplay::UPDATE_TEXT_COMMAND);
+
+        const I2cResult& displayResult = statusDisplay.getLastI2cResult();
+        if (displayResult.isInvalidOrIncomplete()) {
+            Serial.printf("[DriverAssistant] LCD update failed (status %u).\n",
+                          static_cast<unsigned int>(displayResult.status));
+            return;
+        }
+
+        Serial.printf("[DriverAssistant] LCD line 1 updated: %s\n", locationStatusBuffer);
+        Serial.printf("[DriverAssistant] LCD line 2 updated: %s\n", measureStatusBuffer);
     }
 
 public:
@@ -122,21 +150,45 @@ public:
     DriverAssistantDevice(HardwareSerial& gpsSerialPort, int gpsReceivePin, int gpsTransmitPin, int frontTriggerPin,
         int frontEchoPin, int rearTriggerPin, int rearEchoPin, uint8_t lcdI2cAddress)
         : Device(SAMPLING_INTERVAL_IN_MILLISECONDS, TIMER_GROUP_INDEX),
+          i2cBus(),
           gpsSensor(gpsSerialPort, gpsReceivePin, gpsTransmitPin, GPS_BAUD_RATE, this),
           frontSensor(frontTriggerPin, frontEchoPin, this),
           rearSensor(rearTriggerPin, rearEchoPin, this),
-          statusDisplay(lcdI2cAddress, LCD_COLUMNS, LCD_ROWS, this),
+          statusDisplay(i2cBus, lcdI2cAddress, LCD_COLUMNS, LCD_ROWS, true, this),
           lastLocation(),
           frontDistanceInMeters(0.0f),
-          rearDistanceInMeters(0.0f)
-    {
+          rearDistanceInMeters(0.0f),
+          hasFrontDistance(false),
+          hasRearDistance(false)
+    {}
+
+    bool start() {
+        const I2cStatus busStatus = i2cBus.start(DRIVER_ASSISTANT_I2C_CONFIGURATION);
+        if (busStatus != I2cStatus::Ok) {
+            Serial.printf("[DriverAssistant] I2C bus startup failed (status %u).\n",
+                          static_cast<unsigned int>(busStatus));
+            return false;
+        }
+        if (!statusDisplay.start()) {
+            Serial.printf("[DriverAssistant] LCD startup failed (status %u).\n",
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return false;
+        }
+
+        updateStatusDisplay();
+        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            Serial.printf("[DriverAssistant] Initial display update failed (status %u).\n",
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return false;
+        }
+
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
         appendSensorToScheduler(&gpsSensor,     Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         appendSensorToScheduler(&frontSensor,   Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         appendSensorToScheduler(&rearSensor,    Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
 
-        initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
     }
 
     /**
@@ -149,8 +201,10 @@ public:
         if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
             if (event.sourceId == FRONT_TRIGGER_PIN) {
                 frontDistanceInMeters = convertCentimetersToMeters(frontSensor.getDistanceInCentimeters());
+                hasFrontDistance = true;
             } else if (event.sourceId == REAR_TRIGGER_PIN) {
                 rearDistanceInMeters = convertCentimetersToMeters(rearSensor.getDistanceInCentimeters());
+                hasRearDistance = true;
             } else if (event.sourceId == GPS_RX_PIN) {
                 lastLocation = gpsSensor.getLocationData();
             }
@@ -171,7 +225,11 @@ void setup() {
         REAR_TRIGGER_PIN, REAR_ECHO_PIN,
         LCD_I2C_ADDRESS
     );
-    Serial.println("[System Boot] Driver Assistant active.");
+    if (driverAssistantApplication->start()) {
+        Serial.println("[System Boot] Driver Assistant active.");
+    } else {
+        Serial.println("[DriverAssistant] Startup failed; monitoring was not started.");
+    }
 }
 
 void loop() {

@@ -25,7 +25,7 @@ Git Flow Helper Plugin                    GitHub Actions CI (on release/* push)
 ─────────────────────────                 ───────────────────────────────────
                                          
 1. Release Start                          (Existing workflows validate)
-   - Create release branch               - Host tests (53 suites)
+   - Create release branch               - Host tests (54 suites)
    - Specify version tag                 - Code coverage (gcov/lcov)
                                          
 2. Release Publish                        - Compile examples (28 × 4 board/core combinations)
@@ -113,8 +113,8 @@ When you push the release branch (step 2: Release Publish), the existing CI work
 
 | Workflow | Purpose |
 |----------|---------|
-| **Host Unit Tests** | Runs all 53 test suites with AddressSanitizer and UBSan (Ubuntu + macOS) |
-| **Code Coverage** | Generates gcov/lcov coverage report (80% threshold) |
+| **Host Unit Tests** | Runs all 54 suites enumerated by `tests/run_all.sh`, including `I2cBus`, with AddressSanitizer and UBSan (Ubuntu + macOS) |
+| **Code Coverage** | Runs all 54 test runners, including `I2cBus`, and generates a filtered gcov/lcov report |
 | **Compile Examples** | Compiles all 28 examples for esp32 and esp32s3 on ESP32 Arduino cores 3.3.13 and 4.0.0 |
 | **Lint** | Validates library metadata with strict compliance |
 
@@ -167,6 +167,7 @@ Before finalizing the release, review all documentation for effects of the chang
 | **docs/evolution.md** | New W-items or resolutions that should be documented |
 | **docs/improvements.md** | Comparison tables, current-state accuracy |
 | **docs/user-stories.md** | Implementation status and method name updates; verify acceptance criteria against current API behavior and constraints |
+| **docs/migration.md** | Breaking or behavior-changing API migrations from the latest release, with before/after guidance and required setup changes |
 | **docs/troubleshooting.md** | New error patterns, platform-specific issues |
 | **docs/coverage.md** | Coverage number changes, new exclusions |
 | **docs/benchmarks.md** | Version, date, platform; new metrics or comparison data; distinguish newly measured values from carried-forward estimates |
@@ -194,11 +195,13 @@ Before starting the release process, verify:
 - [ ] All feature branches are merged into `develop`
 - [ ] `CHANGELOG.md` `[Unreleased]` section is complete
 - [ ] All CI workflows pass on `develop` (host tests, coverage, compile examples, lint)
+- [ ] Run applicable Wokwi scenarios for changed examples when simulator access and models are available; record unsupported or manual paths. Scenario results are simulated evidence, not physical-hardware validation, and an unavailable simulator credential must not block unrelated build checks.
+- [ ] Confirm physical-only validation is tracked for a later hardware-enabled release; do not describe the current software release as physically validated or hardware-ready.
 - [ ] `library.properties` version is updated
 - [ ] `library.json` version is updated
 - [ ] `docs/Doxyfile` `PROJECT_NUMBER` is updated
 - [ ] `CMakeLists.txt` `VERSION` is updated
-- [ ] Host test entry points (`tests/run_all.sh`, `tests/run_coverage.sh`, and CMake/CTest) execute the same complete suite set and report a consistent suite count
+- [x] Align the test entry points: CMake/CTest, `tests/run_all.sh`, and `tests/run_coverage.sh` include all 54 suites, including `I2cBus`; the refreshed filtered coverage baseline is 90.9% line and 84.1% function.
 - [ ] `README.md` `**Version**` is updated
 - [ ] `README.md` `**Last updated**` date is updated
 - [ ] `SECURITY.md` Supported Versions table is updated
@@ -214,7 +217,7 @@ Before starting the release process, verify:
 **After pushing the release branch (Release Publish), verify:**
 
 - [ ] All CI workflows pass on the `release/*` branch
-- [ ] Host tests: 53 suites pass on Ubuntu and macOS
+- [ ] Host CI: all 54 `tests/run_all.sh` runner entries pass on Ubuntu and macOS
 - [ ] Code coverage: 80% threshold met
 - [ ] Compile examples: All 28 examples compile for esp32 and esp32s3 on ESP32 Arduino cores 3.3.13 and 4.0.0
 - [ ] Lint: Strict compliance passes

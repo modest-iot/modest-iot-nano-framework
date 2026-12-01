@@ -1,9 +1,14 @@
 /build/
+/.build/
 /Testing/
 /.idea/
 /.vscode/
 /.junie/
 /docs/build/
+/examples/*/build/
+/examples/*/secrets.h
+/examples/*/chips/wokwi-api.h
+/examples/common/chips/*/wokwi-api.h
 .DS_Store
 *.o
 *.a
@@ -13,3 +18,4 @@
 *.gcov
 *.gcda
 *.gcno
+/.env

@@ -1,0 +1,15 @@
+{
+  "name": "YF-S201 Flow Sensor",
+  "author": "Modest IoT Nano Framework",
+  "pins": [ "VCC", "GND", "OUT" ],
+  "controls": [
+    {
+      "id": "frequencyHz",
+      "label": "Pulse frequency (Hz)",
+      "type": "range",
+      "min": 0,
+      "max": 30,
+      "step": 1
+    }
+  ]
+}

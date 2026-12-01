@@ -26,9 +26,19 @@
 #define traceISR_EXIT_TO_SCHEDULER()
 #endif
 
-// Firmware version tracking for telemetry envelope metadata
-static const char* telemetrySchemaVersion = nullptr; ///< Optional schema version for telemetry format tracking.
-static const char* firmwareVersion = nullptr; ///< Optional firmware version for fleet management.
+namespace {
+String defaultTelemetrySchemaVersion;
+String defaultFirmwareVersion;
+std::mutex defaultTelemetryVersionMetadataMutex;
+
+void updateHighWaterMark(std::atomic<uint8_t>& highWaterMark, const uint8_t observedValue) {
+    uint8_t currentValue = highWaterMark.load(std::memory_order_relaxed);
+    while (observedValue > currentValue &&
+           !highWaterMark.compare_exchange_weak(currentValue, observedValue,
+                                                std::memory_order_relaxed)) {
+    }
+}
+}
 
 Device::Device(const unsigned long samplingIntervalInMilliseconds, const uint8_t timerGroupIndex)
     : scheduler(samplingIntervalInMilliseconds),
@@ -46,6 +56,11 @@ Device::Device(const unsigned long samplingIntervalInMilliseconds, const uint8_t
       highPriorityQueueHighWaterMarkCount(0),
       firstHighPriorityDropLogged(false),
       missedTickCount(0),
+      worstCaseWakeMicros(0),
+      deliveryRetryCount(0),
+      deliveryPermanentFailureCount(0),
+      pendingStandardTelemetryCount(0),
+      pendingHighPriorityTelemetryCount(0),
       firstDropLogged(false),
       nextSequenceNumber(0),
       pendingTicks(0),
@@ -81,42 +96,142 @@ void IRAM_ATTR Device::handleHardwareTimerInterrupt(void *deviceInstance) {
     }
 }
 
-void Device::initializeAsynchronousEngine(const uint8_t maximumQueueLength) {
+bool Device::initializeAsynchronousEngine(const uint8_t maximumQueueLength) {
     EngineConfiguration engineConfiguration;
     engineConfiguration.queueLength = maximumQueueLength;
-    initializeAsynchronousEngine(engineConfiguration);
+    return initializeAsynchronousEngine(engineConfiguration);
 }
 
-void Device::initializeAsynchronousEngine(const EngineConfiguration &engineConfiguration) {
-    // Resolve legacy (two-argument) slots before starting the engine
-    // Legacy slots get periodInTicks = total legacy slot count, reproducing the old round-robin
-    // This is handled internally: legacy slots are marked with period 0 and resolved here
-    engineStarted = true;
+bool Device::initializeAsynchronousEngine(const EngineConfiguration &engineConfiguration) {
+    if (engineStarted.load(std::memory_order_acquire)) {
+        return true;
+    }
+    if (engineStopping.load(std::memory_order_acquire) ||
+        engineShutdownComplete.load(std::memory_order_acquire)) {
+        return false;
+    }
+    if (engineConfiguration.queueLength == 0) {
+        return false;
+    }
 
-    telemetryQueueHandle = xQueueCreate(engineConfiguration.queueLength, sizeof(TelemetryPackage*));
-    highPriorityQueueHandle = xQueueCreate(4, sizeof(TelemetryPackage*));
-    commandQueueHandle = xQueueCreate(engineConfiguration.queueLength, sizeof(CommandEntry));
+    QueueHandle_t newTelemetryQueue = xQueueCreate(engineConfiguration.queueLength, sizeof(TelemetryPackage*));
+    QueueHandle_t newHighPriorityQueue = nullptr;
+    QueueHandle_t newCommandQueue = nullptr;
+    hw_timer_t* newHardwareTimer = nullptr;
+    TaskHandle_t newSamplingTask = nullptr;
+    TaskHandle_t newNetworkTask = nullptr;
 
-    xTaskCreatePinnedToCore(
+    const auto releasePartialResources = [&]() {
+        engineStarted.store(false, std::memory_order_release);
+        engineStopping.store(true, std::memory_order_release);
+        if (newHardwareTimer != nullptr) {
+            timerEnd(newHardwareTimer);
+            newHardwareTimer = nullptr;
+        }
+        if (newNetworkTask != nullptr) {
+            xTaskNotify(newNetworkTask,
+                        static_cast<uint32_t>(NotificationBitFlag::TerminationSignal), eSetBits);
+        }
+        if (newSamplingTask != nullptr) {
+            xTaskNotify(newSamplingTask,
+                        static_cast<uint32_t>(NotificationBitFlag::TerminationSignal), eSetBits);
+        }
+        while (!hardwareSamplingWorkerExited.load(std::memory_order_acquire) ||
+               !networkDispatcherWorkerExited.load(std::memory_order_acquire)) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+        newNetworkTask = nullptr;
+        newSamplingTask = nullptr;
+        if (newCommandQueue != nullptr) {
+            vQueueDelete(newCommandQueue);
+            newCommandQueue = nullptr;
+        }
+        if (newHighPriorityQueue != nullptr) {
+            vQueueDelete(newHighPriorityQueue);
+            newHighPriorityQueue = nullptr;
+        }
+        if (newTelemetryQueue != nullptr) {
+            vQueueDelete(newTelemetryQueue);
+            newTelemetryQueue = nullptr;
+        }
+        engineStopping.store(false, std::memory_order_release);
+    };
+
+    if (newTelemetryQueue == nullptr) {
+        return false;
+    }
+    newHighPriorityQueue = xQueueCreate(4, sizeof(TelemetryPackage*));
+    if (newHighPriorityQueue == nullptr) {
+        releasePartialResources();
+        return false;
+    }
+    newCommandQueue = xQueueCreate(engineConfiguration.queueLength, sizeof(CommandEntry));
+    if (newCommandQueue == nullptr) {
+        releasePartialResources();
+        return false;
+    }
+
+    newHardwareTimer = timerBegin(TIMER_FREQUENCY_IN_HERTZ);
+    if (newHardwareTimer == nullptr) {
+        releasePartialResources();
+        return false;
+    }
+
+    hardwareSamplingWorkerExited.store(false, std::memory_order_release);
+    const BaseType_t samplingTaskResult = xTaskCreatePinnedToCore(
         &executeHardwareSamplingContext, SAMPLER_TASK_NAME,
         engineConfiguration.samplerStackBytes, this, engineConfiguration.samplerPriority,
-        &hardwareSamplingTaskHandle, engineConfiguration.samplerCore
+        &newSamplingTask, engineConfiguration.samplerCore
     );
-    xTaskCreatePinnedToCore(
+    if (samplingTaskResult != pdPASS || newSamplingTask == nullptr) {
+        if (newSamplingTask == nullptr) {
+            hardwareSamplingWorkerExited.store(true, std::memory_order_release);
+        }
+        releasePartialResources();
+        return false;
+    }
+
+    networkDispatcherWorkerExited.store(false, std::memory_order_release);
+    const BaseType_t networkTaskResult = xTaskCreatePinnedToCore(
         &executeNetworkDispatchContext, NETWORK_TASK_NAME,
         engineConfiguration.networkStackBytes, this, engineConfiguration.networkPriority,
-        &networkDispatcherTaskHandle, engineConfiguration.networkCore
+        &newNetworkTask, engineConfiguration.networkCore
     );
+    if (networkTaskResult != pdPASS || newNetworkTask == nullptr) {
+        if (newNetworkTask == nullptr) {
+            networkDispatcherWorkerExited.store(true, std::memory_order_release);
+        }
+        releasePartialResources();
+        return false;
+    }
 
-    hardwareTimer = timerBegin(TIMER_FREQUENCY_IN_HERTZ);
+    telemetryQueueHandle = newTelemetryQueue;
+    highPriorityQueueHandle = newHighPriorityQueue;
+    commandQueueHandle = newCommandQueue;
+    hardwareSamplingTaskHandle = newSamplingTask;
+    networkDispatcherTaskHandle = newNetworkTask;
+    hardwareTimer = newHardwareTimer;
+
     timerAttachInterruptArg(hardwareTimer, &handleHardwareTimerInterrupt, this);
-
     const auto alarmIntervalInMicroseconds = static_cast<uint64_t>(pollingIntervalInMilliseconds) *
                                              MILLISECONDS_PER_MICROSECOND;
     const bool autoReload = powerMode == PowerMode::Periodic;
     timerAlarm(hardwareTimer, alarmIntervalInMicroseconds, autoReload, 0);
+
+    engineStarted.store(true, std::memory_order_release);
+    for (auto& entry : triggerTable) {
+        if (entry.registrationActive.load(std::memory_order_acquire)) {
+            attachInterruptArg(entry.interruptNumber, &handleSensorTrigger, &entry, entry.interruptMode);
+            entry.interruptAttached = true;
+        }
+    }
+    return true;
 }
 // LCOV_EXCL_END
+
+bool Device::isAsynchronousEngineStarted() const {
+    return engineStarted.load(std::memory_order_acquire);
+}
 
 bool Device::appendSensorToScheduler(EventHandler *targetSensorInstance, const int requestedEventIdentifier) {
     if (engineStarted || targetSensorInstance == nullptr || requestedEventIdentifier == INVALID_EVENT_IDENTIFIER)
@@ -193,55 +308,74 @@ bool Device::appendSensorToScheduler(Sensor *targetSensorInstance, const int req
 
 // LCOV_EXCL_START — FreeRTOS queue operations, cannot run in host tests
 bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerAddress) const {
-    if (telemetryQueueHandle == nullptr || telemetryPackagePointerAddress == nullptr) return false;
+    if (telemetryQueueHandle == nullptr || telemetryPackagePointerAddress == nullptr ||
+        *telemetryPackagePointerAddress == nullptr) return false;
 
-    // Assign envelope metadata before enqueue attempt so drops are visible as gaps
     TelemetryPackage *packet = *telemetryPackagePointerAddress;
-#if defined(ARDUINO_ARCH_ESP32)
-    packet->setEnvelopeMetadata(TimeSynchronizationDriver::getCurrentTimestamp(), nextSequenceNumber++);
-#else
-    packet->setEnvelopeMetadata(static_cast<uint32_t>(millis()), nextSequenceNumber++);
-#endif
-    packet->setVersionMetadata(telemetrySchemaVersion, firmwareVersion);
+    assignEnvelopeMetadata(packet);
 
+    pendingStandardTelemetryCount.fetch_add(1, std::memory_order_relaxed);
     if (xQueueSend(telemetryQueueHandle, telemetryPackagePointerAddress, 0) == pdPASS) {
         packetsEnqueuedCount++;
         // Update the high water mark if the current queue size is greater
-        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-            currentQueueSize > queueHighWaterMarkCount) {
-            queueHighWaterMarkCount = currentQueueSize;
-        }
+        updateHighWaterMark(queueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle)));
         return true;
     }
     // Queue is full: drop the oldest packet and insert the new one
     TelemetryPackage *oldest = nullptr;
-    if (xQueueReceive(telemetryQueueHandle, &oldest, 0) == pdPASS && oldest != nullptr) {
+    if (xQueueReceive(telemetryQueueHandle, &oldest, 0) == pdPASS) {
         delete oldest;
+        pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
         packetsDroppedOldestCount++;
-        if (xQueueSend(telemetryQueueHandle, telemetryPackagePointerAddress, 0) == pdPASS) {
-            packetsEnqueuedCount++;
-            if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-                currentQueueSize > queueHighWaterMarkCount) {
-                queueHighWaterMarkCount = currentQueueSize;
-            }
-            return true;
+        packetsDroppedCount++;
+        if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
+            MODEST_LOG_W(DEVICE_COMPONENT_NAME,
+                         "Telemetry queue full; oldest packet evicted to admit newest");
         }
     }
+    if (xQueueSend(telemetryQueueHandle, telemetryPackagePointerAddress, 0) == pdPASS) {
+        packetsEnqueuedCount++;
+        updateHighWaterMark(queueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle)));
+        return true;
+    }
     packetsDroppedCount++;
-    if (!firstDropLogged) {
-        MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First packet dropped: telemetry queue full");
-        firstDropLogged = true;
+    pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
+    if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
+        MODEST_LOG_W(DEVICE_COMPONENT_NAME,
+                     "Telemetry queue full; incoming packet rejected after admission retry");
     }
     return false;
 }
 
 void Device::assignEnvelopeMetadata(TelemetryPackage* package) const {
 #if defined(ARDUINO_ARCH_ESP32)
-    package->setEnvelopeMetadata(TimeSynchronizationDriver::getCurrentTimestamp(), nextSequenceNumber++);
+    package->setEnvelopeMetadata(TimeSynchronizationDriver::getCurrentTimestamp(),
+                                 nextSequenceNumber.fetch_add(1, std::memory_order_relaxed));
 #else
-    package->setEnvelopeMetadata(static_cast<uint32_t>(millis()), nextSequenceNumber++);
+    package->setEnvelopeMetadata(static_cast<uint32_t>(millis()),
+                                 nextSequenceNumber.fetch_add(1, std::memory_order_relaxed));
 #endif
-    package->setVersionMetadata(telemetrySchemaVersion, firmwareVersion);
+
+    String schemaVersion;
+    String firmwareVersion;
+    bool hasDeviceSpecificMetadata = false;
+    {
+        std::lock_guard<std::mutex> lock(telemetryVersionMetadataMutex);
+        hasDeviceSpecificMetadata = telemetryVersionMetadataOverrideConfigured;
+        if (hasDeviceSpecificMetadata) {
+            schemaVersion = telemetrySchemaVersionOverride;
+            firmwareVersion = firmwareVersionOverride;
+        }
+    }
+    if (!hasDeviceSpecificMetadata) {
+        std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+        schemaVersion = defaultTelemetrySchemaVersion;
+        firmwareVersion = defaultFirmwareVersion;
+    }
+    package->setVersionMetadata(schemaVersion.isEmpty() ? nullptr : schemaVersion.c_str(),
+                                firmwareVersion.isEmpty() ? nullptr : firmwareVersion.c_str());
 }
 // LCOV_EXCL_END
 
@@ -265,35 +399,39 @@ bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetry
     assignEnvelopeMetadata(telemetryPackageStandardUniquePointer.get());
 
     TelemetryPackage *rawPackagePointer = telemetryPackageStandardUniquePointer.release();
+    pendingStandardTelemetryCount.fetch_add(1, std::memory_order_relaxed);
     if (xQueueSend(telemetryQueueHandle, &rawPackagePointer, 0) == pdPASS) {
         // Ownership transferred to the queue.
         packetsEnqueuedCount++;
-        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-            currentQueueSize > queueHighWaterMarkCount) {
-            queueHighWaterMarkCount = currentQueueSize;
-        }
+        updateHighWaterMark(queueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle)));
         return true;
     }
     // Queue is full: drop the oldest packet and insert the new one
     TelemetryPackage *oldestPackage = nullptr;
-    if (xQueueReceive(telemetryQueueHandle, &oldestPackage, 0) == pdPASS && oldestPackage != nullptr) {
+    if (xQueueReceive(telemetryQueueHandle, &oldestPackage, 0) == pdPASS) {
         delete oldestPackage;
+        pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
         packetsDroppedOldestCount++;
-        if (xQueueSend(telemetryQueueHandle, &rawPackagePointer, 0) == pdPASS) {
-            packetsEnqueuedCount++;
-            if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle));
-                currentQueueSize > queueHighWaterMarkCount) {
-                queueHighWaterMarkCount = currentQueueSize;
-            }
-            return true;
+        packetsDroppedCount++;
+        if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
+            MODEST_LOG_W(DEVICE_COMPONENT_NAME,
+                         "Telemetry queue full; oldest packet evicted to admit newest");
         }
+    }
+    if (xQueueSend(telemetryQueueHandle, &rawPackagePointer, 0) == pdPASS) {
+        packetsEnqueuedCount++;
+        updateHighWaterMark(queueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(telemetryQueueHandle)));
+        return true;
     }
     // Restore ownership so the package is deleted automatically on failure.
     telemetryPackageStandardUniquePointer.reset(rawPackagePointer);
+    pendingStandardTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
     packetsDroppedCount++;
-    if (!firstDropLogged) {
-        MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First packet dropped: telemetry queue full");
-        firstDropLogged = true;
+    if (!firstDropLogged.exchange(true, std::memory_order_relaxed)) {
+        MODEST_LOG_W(DEVICE_COMPONENT_NAME,
+                     "Telemetry queue full; incoming packet rejected after admission retry");
     }
     return false;
 }
@@ -306,21 +444,21 @@ bool Device::enqueueHighPriorityPayload(std::unique_ptr<TelemetryPackage> highPr
     highPriorityPayload->markAsHighPriority();
 
     TelemetryPackage *rawHighPriorityPointer = highPriorityPayload.release();
+    pendingHighPriorityTelemetryCount.fetch_add(1, std::memory_order_relaxed);
     if (xQueueSend(highPriorityQueueHandle, &rawHighPriorityPointer, 0) == pdPASS) {
         // Ownership transferred to the high-priority queue.
         highPriorityEnqueuedCount++;
-        if (const auto currentQueueSize = static_cast<uint8_t>(uxQueueMessagesWaiting(highPriorityQueueHandle));
-            currentQueueSize > highPriorityQueueHighWaterMarkCount) {
-            highPriorityQueueHighWaterMarkCount = currentQueueSize;
-        }
+        updateHighWaterMark(highPriorityQueueHighWaterMarkCount,
+                            static_cast<uint8_t>(uxQueueMessagesWaiting(highPriorityQueueHandle)));
         return true;
     }
     // High-priority queue is full: drop the new packet (high-priority data is too critical to evict)
     delete rawHighPriorityPointer;
+    pendingHighPriorityTelemetryCount.fetch_sub(1, std::memory_order_relaxed);
+    packetsDroppedCount++;
     highPriorityDroppedCount++;
-    if (!firstHighPriorityDropLogged) {
+    if (!firstHighPriorityDropLogged.exchange(true, std::memory_order_relaxed)) {
         MODEST_LOG_W(DEVICE_COMPONENT_NAME, "First high-priority packet dropped: high-priority queue full");
-        firstHighPriorityDropLogged = true;
     }
     return false;
 }
@@ -329,7 +467,11 @@ bool Device::enqueueHighPriorityPayload(std::unique_ptr<TelemetryPackage> highPr
 // LCOV_EXCL_START — FreeRTOS task context, cannot run in host tests
 void Device::executeHardwareSamplingContext(void *taskParameters) {
     auto *self = static_cast<Device *>(taskParameters);
-    while (true) {
+    while (!self->engineStarted.load(std::memory_order_acquire) &&
+           !self->engineStopping.load(std::memory_order_acquire)) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    while (!self->engineStopping.load(std::memory_order_acquire)) {
         // Wait for any notification bit to be set, then clear all bits
         uint32_t notificationValue = 0;
         xTaskNotifyWait(pdFALSE, pdTRUE, &notificationValue, portMAX_DELAY);
@@ -339,47 +481,124 @@ void Device::executeHardwareSamplingContext(void *taskParameters) {
             break;
         }
 
-        // Timer tick: read and clear the atomic pending tick counter
+        uint32_t elapsedTimerTicks = 0;
         if (notificationValue & static_cast<uint32_t>(NotificationBitFlag::TimerTickArrived)) {
-            uint32_t elapsed = self->pendingTicks.exchange(0, std::memory_order_acq_rel);
-            if (elapsed == 0) {
-                // Should not happen, but treat as 1 tick for safety
-                elapsed = 1;
-            }
-            if (elapsed > 1) {
-                self->missedTickCount += elapsed - 1;
-            }
-            // Advance the scheduler by the elapsed tick count
-            self->scheduler.advance(elapsed);
-
-            // Power management: re-arm timer and enter sleep mode based on power mode
-            if (self->powerMode == PowerMode::Tickless) {
-                self->rearmTimerForNextDue();
-                self->enterLightSleep();
-            } else if (self->powerMode == PowerMode::DeepSleep) {
-                self->rearmTimerForNextDue();
-                self->enterDeepSleep();
-            }
+            elapsedTimerTicks = self->pendingTicks.exchange(0, std::memory_order_acq_rel);
         }
-
-        // Interrupt-driven sensor event
-        if (notificationValue & static_cast<uint32_t>(NotificationBitFlag::SensorTrigger)) {
-            self->processTriggeredSensors();
-        }
-
-        // Command available from network task
-        if (notificationValue & static_cast<uint32_t>(NotificationBitFlag::CommandAvailable)) {
-            self->processPendingCommands();
-        }
+        self->processSamplerNotification(notificationValue, elapsedTimerTicks);
+        self->samplerStackFreeWordsSnapshot.store(
+            static_cast<uint16_t>(uxTaskGetStackHighWaterMark(nullptr)), std::memory_order_relaxed);
     }
+    self->hardwareSamplingWorkerExited.store(true, std::memory_order_release);
     vTaskDelete(nullptr);
 }
 
-void Device::executeNetworkDispatchContext(void *taskParameters) {
-    const auto *self = static_cast<Device *>(taskParameters);
-    TelemetryPackage *incomingPolymorphicPacketPointer = nullptr;
+void Device::processSamplerNotification(const uint32_t notificationValue, uint32_t elapsedTimerTicks) {
+    uint32_t synchronousWorkDurationMicros = 0;
 
-    while (true) {
+    if (notificationValue & static_cast<uint32_t>(NotificationBitFlag::TimerTickArrived)) {
+        if (elapsedTimerTicks == 0) {
+            elapsedTimerTicks = 1;
+        }
+        if (elapsedTimerTicks > 1) {
+            missedTickCount.fetch_add(elapsedTimerTicks - 1, std::memory_order_relaxed);
+        }
+
+        const uint32_t dispatchStartedAt = static_cast<uint32_t>(micros());
+        scheduler.advance(elapsedTimerTicks);
+        synchronousWorkDurationMicros += static_cast<uint32_t>(micros()) - dispatchStartedAt;
+
+        // Power-management sleep is intentionally excluded from measured work duration.
+        if (powerMode == PowerMode::Tickless) {
+            rearmTimerForNextDue();
+            enterLightSleep();
+        } else if (powerMode == PowerMode::DeepSleep) {
+            const uint32_t preparationStartedAt = static_cast<uint32_t>(micros());
+            const DeepSleepDecision decision = prepareForDeepSleep();
+            synchronousWorkDurationMicros += static_cast<uint32_t>(micros()) - preparationStartedAt;
+            if (powerMode == PowerMode::DeepSleep) {
+                rearmTimerForNextDue();
+                if (decision == DeepSleepDecision::Proceed) {
+                    enterDeepSleep();
+                } else {
+                    MODEST_LOG_D(DEVICE_COMPONENT_NAME, "Deep sleep deferred for this sampler cycle");
+                }
+            } else if (powerMode == PowerMode::Tickless) {
+                rearmTimerForNextDue();
+                enterLightSleep();
+            }
+        }
+    }
+
+    if (notificationValue & static_cast<uint32_t>(NotificationBitFlag::SensorTrigger)) {
+        const uint32_t triggerStartedAt = static_cast<uint32_t>(micros());
+        processTriggeredSensors();
+        synchronousWorkDurationMicros += static_cast<uint32_t>(micros()) - triggerStartedAt;
+    }
+
+    if (notificationValue & static_cast<uint32_t>(NotificationBitFlag::CommandAvailable)) {
+        const uint32_t commandStartedAt = static_cast<uint32_t>(micros());
+        processPendingCommands();
+        synchronousWorkDurationMicros += static_cast<uint32_t>(micros()) - commandStartedAt;
+    }
+
+    uint32_t worstObservedDuration = worstCaseWakeMicros.load(std::memory_order_relaxed);
+    while (synchronousWorkDurationMicros > worstObservedDuration &&
+           !worstCaseWakeMicros.compare_exchange_weak(worstObservedDuration, synchronousWorkDurationMicros,
+                                                      std::memory_order_relaxed)) {
+    }
+}
+
+void Device::executeNetworkDispatchContext(void *taskParameters) {
+    auto *self = static_cast<Device *>(taskParameters);
+    struct PendingDelivery {
+        TelemetryPackage* packet = nullptr;
+        uint32_t retryAttempts = 0;
+        uint32_t nextAttemptAtMilliseconds = 0;
+        std::atomic<uint32_t>* pendingCount = nullptr;
+    } highPriorityDelivery{nullptr, 0, 0, &self->pendingHighPriorityTelemetryCount},
+      standardDelivery{nullptr, 0, 0, &self->pendingStandardTelemetryCount};
+
+    const auto isDue = [](const PendingDelivery& delivery, const uint32_t now) {
+        return delivery.packet != nullptr &&
+               static_cast<int32_t>(now - delivery.nextAttemptAtMilliseconds) >= 0;
+    };
+    const auto dispatch = [self](PendingDelivery& delivery, const uint32_t now) {
+        const DeliveryDisposition disposition =
+            self->dispatchQueuedTelemetryData(delivery.packet);
+        switch (disposition) {
+            case DeliveryDisposition::Delivered:
+            case DeliveryDisposition::Retained:
+                delete delivery.packet;
+                delivery.packet = nullptr;
+                delivery.retryAttempts = 0;
+                delivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
+                return;
+            case DeliveryDisposition::PermanentFailure:
+                self->deliveryPermanentFailureCount.fetch_add(1, std::memory_order_relaxed);
+                MODEST_LOG_E(DEVICE_COMPONENT_NAME, "Telemetry permanently rejected; packet discarded");
+                delete delivery.packet;
+                delivery.packet = nullptr;
+                delivery.retryAttempts = 0;
+                delivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
+                return;
+            case DeliveryDisposition::RetryableFailure: {
+                const uint32_t retryAttempt = delivery.retryAttempts++;
+                const uint32_t retryDelay = getGatewayRetryDelayInMilliseconds(retryAttempt);
+                delivery.nextAttemptAtMilliseconds = now + retryDelay;
+                self->deliveryRetryCount.fetch_add(1, std::memory_order_relaxed);
+                MODEST_LOG_W(DEVICE_COMPONENT_NAME, "Telemetry delivery failed; packet retained for retry");
+                return;
+            }
+        }
+    };
+
+    while (!self->engineStarted.load(std::memory_order_acquire) &&
+           !self->engineStopping.load(std::memory_order_acquire)) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+
+    while (!self->engineStopping.load(std::memory_order_acquire)) {
         // Check for termination signal without clearing the notification
         uint32_t notificationValue;
         if (xTaskNotifyWait(pdFALSE, pdTRUE, &notificationValue, 0) == pdTRUE) {
@@ -388,27 +607,66 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
             }
         }
 
-        // Check high-priority queue first (non-blocking) — high-priority packets are processed before standard telemetry
-        if (xQueueReceive(self->highPriorityQueueHandle, &incomingPolymorphicPacketPointer, 0) == pdPASS) {
-            if (incomingPolymorphicPacketPointer != nullptr) {
-                self->processQueuedTelemetryData(incomingPolymorphicPacketPointer);
-                delete incomingPolymorphicPacketPointer;
-                incomingPolymorphicPacketPointer = nullptr;
+        const uint32_t now = static_cast<uint32_t>(millis());
+        bool processedPacket = false;
+
+        if (isDue(highPriorityDelivery, now)) {
+            dispatch(highPriorityDelivery, now);
+            processedPacket = true;
+        }
+        if (highPriorityDelivery.packet == nullptr) {
+            TelemetryPackage* queuedPacket = nullptr;
+            if (xQueueReceive(self->highPriorityQueueHandle, &queuedPacket, 0) == pdPASS &&
+                queuedPacket != nullptr) {
+                highPriorityDelivery.packet = queuedPacket;
+                highPriorityDelivery.nextAttemptAtMilliseconds = now;
+                dispatch(highPriorityDelivery, now);
+                processedPacket = true;
             }
         }
 
-        // Poll standard telemetry queue with a timeout so network maintenance executes regularly
-        if (xQueueReceive(self->telemetryQueueHandle, &incomingPolymorphicPacketPointer,
-                          pdMS_TO_TICKS(NETWORK_QUEUE_RECEIVE_TIMEOUT_IN_MILLISECONDS)) ==
-            pdPASS) {
-            if (incomingPolymorphicPacketPointer != nullptr) {
-                self->processQueuedTelemetryData(incomingPolymorphicPacketPointer);
-                delete incomingPolymorphicPacketPointer;
-                incomingPolymorphicPacketPointer = nullptr;
+        if (isDue(standardDelivery, now)) {
+            dispatch(standardDelivery, now);
+            processedPacket = true;
+        }
+        if (standardDelivery.packet == nullptr) {
+            TelemetryPackage* queuedPacket = nullptr;
+            if (xQueueReceive(self->telemetryQueueHandle, &queuedPacket, 0) == pdPASS &&
+                queuedPacket != nullptr) {
+                standardDelivery.packet = queuedPacket;
+                standardDelivery.nextAttemptAtMilliseconds = now;
+                dispatch(standardDelivery, now);
+                processedPacket = true;
             }
         }
         self->maintainNetworkServices();
+        self->networkStackFreeWordsSnapshot.store(
+            static_cast<uint16_t>(uxTaskGetStackHighWaterMark(nullptr)), std::memory_order_relaxed);
+
+        if (!processedPacket) {
+            uint32_t waitMilliseconds = NETWORK_QUEUE_RECEIVE_TIMEOUT_IN_MILLISECONDS;
+            const auto shortenWaitUntilRetry = [&waitMilliseconds, now](const PendingDelivery& delivery) {
+                if (delivery.packet != nullptr) {
+                    const uint32_t remaining = delivery.nextAttemptAtMilliseconds - now;
+                    if (static_cast<int32_t>(remaining) > 0 && remaining < waitMilliseconds) {
+                        waitMilliseconds = remaining;
+                    }
+                }
+            };
+            shortenWaitUntilRetry(highPriorityDelivery);
+            shortenWaitUntilRetry(standardDelivery);
+            vTaskDelay(pdMS_TO_TICKS(waitMilliseconds > 0 ? waitMilliseconds : 1));
+        }
     }
+    if (highPriorityDelivery.packet != nullptr) {
+        delete highPriorityDelivery.packet;
+        highPriorityDelivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
+    }
+    if (standardDelivery.packet != nullptr) {
+        delete standardDelivery.packet;
+        standardDelivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
+    }
+    self->networkDispatcherWorkerExited.store(true, std::memory_order_release);
     vTaskDelete(nullptr);
 }
 // LCOV_EXCL_END
@@ -423,7 +681,7 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
  */
 bool Device::handleInternalCommand(const Command command) const {
     if (command.identifier == DIAGNOSTICS_COMMAND_IDENTIFIER) {
-        if (telemetryGateway == nullptr) {
+        if (getTelemetryGateway() == nullptr) {
             MODEST_LOG_W(DEVICE_COMPONENT_NAME, "Diagnostics requested but no gateway client registered");
             return true;
         }
@@ -458,6 +716,12 @@ void Device::processQueuedTelemetryData(const TelemetryPackage *rawQueueItemPayl
     // Intentional default no-op
 }
 
+DeliveryDisposition Device::dispatchQueuedTelemetryData(
+    const TelemetryPackage* rawQueueItemPayload) const {
+    processQueuedTelemetryData(rawQueueItemPayload);
+    return DeliveryDisposition::Delivered;
+}
+
 /**
  * @brief Default fallback implementation of background network services hook.
  * Allows devices without background keep-alive requirements to ignore the service cycle seamlessly.
@@ -476,54 +740,38 @@ void Device::maintainNetworkServices() const {
  */
 
 // LCOV_EXCL_START — GPIO ISR and trigger scheduler, cannot run in host tests
-Device *Device::activeDevice = nullptr;
-
-// ISR handle table: maps GPIO interrupt number to trigger handle (slot index + 1)
-static uint32_t isrHandleTable[DeviceConstants::MAX_GPIO_INTERRUPTS] = {};
-
-/**
- * @brief Static C function pointer wrapper for the GPIO ISR.
- *
- * Arduino's attachInterrupt requires a plain function pointer (not a lambda).
- * This static member scans the trigger table and delegates to onSensorTrigger.
- */
-void IRAM_ATTR Device::onSensorTriggerWrapper() {
-    if (activeDevice != nullptr) {
-        for (uint8_t i = 0; i < MAX_TRIGGERED_SENSORS; i++) {
-            if (activeDevice->triggerTable[i].sensor != nullptr) {
-                onSensorTrigger(static_cast<uint32_t>(i + 1));
-            }
-        }
-    }
-}
-
-/**
- * @brief C adapter function for attachInterrupt compatibility.
- *
- * attachInterrupt requires a plain C function pointer, not a C++ member function.
- * This free function delegates to the static member Device::onSensorTriggerWrapper().
- */
-extern "C" {
-static void c_interrupt_adapter(void) {
-    Device::onSensorTriggerWrapper();
-}
-}
-
 /**
  * @brief Static ISR handler for interrupt-driven sensor triggers.
  *
  * Called from the GPIO ISR when an interrupt-driven sensor fires.
- * Marks the sensor as triggered and wakes the sampler task.
+ * Marks only the originating registration as triggered and wakes its sampler.
  */
-void IRAM_ATTR Device::onSensorTrigger(const uint32_t handle) {
-    if (activeDevice != nullptr && handle > 0 && handle <= MAX_TRIGGERED_SENSORS) {
-        const auto index = static_cast<uint8_t>(handle - 1);
-        activeDevice->triggerTable[index].wasTriggered = true;
-        BaseType_t higherPriorityTaskWoken = pdFALSE;
-        xTaskNotifyFromISR(activeDevice->hardwareSamplingTaskHandle,
-                           static_cast<uint32_t>(NotificationBitFlag::SensorTrigger),
-                           eSetBits, &higherPriorityTaskWoken);
-        if (higherPriorityTaskWoken)
+void IRAM_ATTR Device::handleSensorTrigger(void* const triggerContext) {
+    if (triggerContext == nullptr) {
+        return;
+    }
+
+    auto* entry = static_cast<TriggerEntry*>(triggerContext);
+    if (!entry->registrationActive.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    Device* const owner = entry->owner;
+    if (owner == nullptr || !owner->engineStarted.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    TaskHandle_t const samplerTask = owner->hardwareSamplingTaskHandle;
+    if (samplerTask == nullptr) {
+        return;
+    }
+
+    entry->wasTriggered.store(true, std::memory_order_release);
+    BaseType_t higherPriorityTaskWoken = pdFALSE;
+    xTaskNotifyFromISR(samplerTask,
+                       static_cast<uint32_t>(NotificationBitFlag::SensorTrigger),
+                       eSetBits, &higherPriorityTaskWoken);
+    if (higherPriorityTaskWoken) {
         portYIELD_FROM_ISR();
     }
 }
@@ -537,10 +785,10 @@ void IRAM_ATTR Device::onSensorTrigger(const uint32_t handle) {
  */
 void Device::processTriggeredSensors() {
     for (auto &i: triggerTable) {
-        if (i.sensor != nullptr && i.wasTriggered) {
-            i.wasTriggered = false;
+        if (i.sensor != nullptr && i.registrationActive.load(std::memory_order_acquire) &&
+            i.wasTriggered.exchange(false, std::memory_order_acq_rel)) {
             Event event(i.eventIdentifier);
-            event.sourceId = i.sensor->getPin();
+            event.sourceId = i.pin;
             // Call on() which internally calls processEvent() — no friend access needed.
             i.sensor->on(event);
         }
@@ -557,27 +805,37 @@ uint32_t Device::appendSensorToTriggeringScheduler(Sensor *targetSensorInstance,
         return 0;
     }
 
+    const int pin = targetSensorInstance->getPin();
+    if (pin < 0 || pin >= DeviceConstants::MAX_GPIO_INTERRUPTS) {
+        return 0;
+    }
+    const int interruptNumber = digitalPinToInterrupt(static_cast<uint8_t>(pin));
+    if (interruptNumber < 0 || interruptNumber >= DeviceConstants::MAX_GPIO_INTERRUPTS) {
+        return 0;
+    }
+
+    for (const auto& entry : triggerTable) {
+        if (entry.sensor != nullptr && (entry.sensor == targetSensorInstance || entry.pin == pin)) {
+            return 0;
+        }
+    }
+
     // Find an empty slot in the trigger table
     for (uint8_t i = 0; i < MAX_TRIGGERED_SENSORS; i++) {
-        if (triggerTable[i].sensor == nullptr) {
-            triggerTable[i].sensor = targetSensorInstance;
-            triggerTable[i].eventIdentifier = requestedEventIdentifier;
-            triggerTable[i].interruptMode = interruptMode;
-            triggerTable[i].wasTriggered = false;
-            triggerTable[i].slotIndex = i;
+        auto& entry = triggerTable[i];
+        if (entry.sensor == nullptr) {
+            entry.sensor = targetSensorInstance;
+            entry.owner = this;
+            entry.eventIdentifier = requestedEventIdentifier;
+            entry.interruptMode = interruptMode;
+            entry.pin = pin;
+            entry.interruptNumber = interruptNumber;
+            entry.wasTriggered.store(false, std::memory_order_relaxed);
+            entry.interruptAttached = false;
+            entry.slotIndex = i;
+            entry.registrationActive.store(true, std::memory_order_release);
 
-            // Set the static active device pointer for ISR access
-            activeDevice = this;
-
-            // Attach the GPIO interrupt using the C adapter function
-            // (Arduino's attachInterrupt requires a plain C function pointer)
-            const uint32_t handle = static_cast<uint32_t>(i + 1);
-            const int interruptNumber = digitalPinToInterrupt(targetSensorInstance->getPin());
-            isrHandleTable[interruptNumber] = handle;
-            attachInterrupt(interruptNumber, c_interrupt_adapter, interruptMode);
-
-            // Return handle (slot index + 1, so 0 is invalid)
-            return handle;
+            return static_cast<uint32_t>(i + 1);
         }
     }
 
@@ -592,15 +850,20 @@ void Device::removeSensorFromTriggeringScheduler(const uint32_t triggerHandle) {
     if (triggerHandle == 0 || triggerHandle > MAX_TRIGGERED_SENSORS)
         return;
 
-    if (const uint8_t index = static_cast<uint8_t>(triggerHandle - 1); triggerTable[index].sensor != nullptr) {
-        // Detach the GPIO interrupt
-        detachInterrupt(digitalPinToInterrupt(triggerTable[index].sensor->getPin()));
+    auto& entry = triggerTable[triggerHandle - 1];
+    if (entry.sensor != nullptr) {
+        entry.registrationActive.store(false, std::memory_order_release);
+        if (entry.interruptAttached) {
+            detachInterrupt(entry.interruptNumber);
+            entry.interruptAttached = false;
+        }
 
-        // Clear the trigger table entry (all state is in Device, not Sensor)
-        triggerTable[index].sensor = nullptr;
-        triggerTable[index].eventIdentifier = INVALID_EVENT_IDENTIFIER;
-        triggerTable[index].interruptMode = CHANGE;
-        triggerTable[index].wasTriggered = false;
+        entry.sensor = nullptr;
+        entry.eventIdentifier = INVALID_EVENT_IDENTIFIER;
+        entry.interruptMode = CHANGE;
+        entry.pin = -1;
+        entry.interruptNumber = -1;
+        entry.wasTriggered.store(false, std::memory_order_relaxed);
     }
 }
 
@@ -613,12 +876,19 @@ bool Device::appendToBothSchedulers(Sensor *targetSensorInstance,
     if (engineStarted || targetSensorInstance == nullptr || requestedEventIdentifier == INVALID_EVENT_IDENTIFIER)
         return false;
 
-    const bool samplingOk = appendSensorToScheduler(targetSensorInstance, requestedEventIdentifier);
     const uint32_t triggerHandle = appendSensorToTriggeringScheduler(targetSensorInstance,
                                                                      requestedEventIdentifier,
                                                                      interruptMode);
+    if (triggerHandle == 0) {
+        return false;
+    }
 
-    return samplingOk && triggerHandle != 0;
+    if (!appendSensorToScheduler(targetSensorInstance, requestedEventIdentifier)) {
+        removeSensorFromTriggeringScheduler(triggerHandle);
+        return false;
+    }
+
+    return true;
 }
 /** @} */
 // LCOV_EXCL_END
@@ -683,21 +953,26 @@ void Device::processPendingCommands() const {
 // LCOV_EXCL_START — FreeRTOS stack high-water marks, cannot run in host tests
 DiagnosticsSnapshot Device::collectDiagnostics() const {
     DiagnosticsSnapshot snapshot;
-    snapshot.missedTicks = missedTickCount;
-    snapshot.worstCaseWakeMicros = 0; // Populated when handler timing measurement is added
-    snapshot.packetsEnqueued = packetsEnqueuedCount;
-    snapshot.packetsDropped = packetsDroppedCount;
-    snapshot.packetsDroppedOldest = packetsDroppedOldestCount;
-    snapshot.queueHighWaterMark = queueHighWaterMarkCount;
-    snapshot.highPriorityEnqueued = highPriorityEnqueuedCount;
-    snapshot.highPriorityDropped = highPriorityDroppedCount;
-    snapshot.highPriorityQueueHighWaterMark = highPriorityQueueHighWaterMarkCount;
+    snapshot.missedTicks = missedTickCount.load(std::memory_order_relaxed);
+    snapshot.worstCaseWakeMicros = worstCaseWakeMicros.load(std::memory_order_relaxed);
+    snapshot.packetsEnqueued = packetsEnqueuedCount.load(std::memory_order_relaxed);
+    snapshot.packetsDropped = packetsDroppedCount.load(std::memory_order_relaxed);
+    snapshot.packetsDroppedOldest = packetsDroppedOldestCount.load(std::memory_order_relaxed);
+    snapshot.queueHighWaterMark = queueHighWaterMarkCount.load(std::memory_order_relaxed);
+    snapshot.highPriorityEnqueued = highPriorityEnqueuedCount.load(std::memory_order_relaxed);
+    snapshot.highPriorityDropped = highPriorityDroppedCount.load(std::memory_order_relaxed);
+    snapshot.highPriorityQueueHighWaterMark =
+        highPriorityQueueHighWaterMarkCount.load(std::memory_order_relaxed);
+    snapshot.deliveryRetries = deliveryRetryCount.load(std::memory_order_relaxed);
+    snapshot.deliveryPermanentFailures =
+        deliveryPermanentFailureCount.load(std::memory_order_relaxed);
 
     // Aggregate gateway send statistics if a gateway is registered
-    if (telemetryGateway != nullptr) {
-        auto [sendsSucceeded, sendsFailed] = telemetryGateway->getStatistics();
-        snapshot.sendsSucceeded = sendsSucceeded;
-        snapshot.sendsFailed = sendsFailed;
+    GatewayClient* gateway = getTelemetryGateway();
+    if (gateway != nullptr) {
+        const GatewayStatistics gatewayStatistics = gateway->getStatistics();
+        snapshot.sendsSucceeded = gatewayStatistics.sendsSucceeded;
+        snapshot.sendsFailed = gatewayStatistics.sendsFailed;
     } else {
         snapshot.sendsSucceeded = 0;
         snapshot.sendsFailed = 0;
@@ -713,15 +988,8 @@ DiagnosticsSnapshot Device::collectDiagnostics() const {
 #endif
     snapshot.uptimeSeconds = millis() / MILLISECONDS_PER_MICROSECOND;
 
-    // Query FreeRTOS stack high-water marks (returned in StackType_t words, not bytes)
-    if (hardwareSamplingTaskHandle != nullptr) {
-        snapshot.samplerStackFreeWords = static_cast<uint16_t>(
-            uxTaskGetStackHighWaterMark(hardwareSamplingTaskHandle));
-    }
-    if (networkDispatcherTaskHandle != nullptr) {
-        snapshot.networkStackFreeWords = static_cast<uint16_t>(
-            uxTaskGetStackHighWaterMark(networkDispatcherTaskHandle));
-    }
+    snapshot.samplerStackFreeWords = samplerStackFreeWordsSnapshot.load(std::memory_order_relaxed);
+    snapshot.networkStackFreeWords = networkStackFreeWordsSnapshot.load(std::memory_order_relaxed);
 
     return snapshot;
 }
@@ -793,6 +1061,10 @@ void Device::enterDeepSleep() const {
 #endif
 }
 
+Device::DeepSleepDecision Device::prepareForDeepSleep() {
+    return DeepSleepDecision::Proceed;
+}
+
 /**
  * @brief Reports the wake reason from the last sleep cycle.
  *
@@ -836,11 +1108,37 @@ void Device::reportWakeReason() {
 // LCOV_EXCL_END
 
 void Device::setTelemetryGateway(GatewayClient* gateway) {
-    telemetryGateway = gateway;
+    telemetryGateway.store(gateway, std::memory_order_release);
+}
+
+GatewayClient* Device::getTelemetryGateway() const {
+    return telemetryGateway.load(std::memory_order_acquire);
+}
+
+DeviceReadinessSnapshot Device::getReadinessSnapshot() const {
+    DeviceReadinessSnapshot snapshot;
+    snapshot.asynchronousEngineInitialized = engineStarted.load(std::memory_order_acquire);
+    GatewayClient* gateway = getTelemetryGateway();
+    snapshot.telemetryGatewayRegistered = gateway != nullptr;
+    snapshot.networkConnected = snapshot.telemetryGatewayRegistered && gateway->isConnected();
+    return snapshot;
+}
+
+PendingWorkSnapshot Device::getPendingWorkSnapshot() const {
+    PendingWorkSnapshot snapshot;
+    snapshot.standardPriorityPackets = pendingStandardTelemetryCount.load(std::memory_order_acquire);
+    snapshot.highPriorityPackets = pendingHighPriorityTelemetryCount.load(std::memory_order_acquire);
+    return snapshot;
 }
 
 void Device::setPowerMode(const PowerMode mode) {
+    const PowerMode previousMode = powerMode;
     powerMode = mode;
+    if (mode == PowerMode::Periodic && previousMode != PowerMode::Periodic && hardwareTimer != nullptr) {
+        const uint64_t intervalInMicroseconds = static_cast<uint64_t>(pollingIntervalInMilliseconds) *
+                                                MILLISECONDS_PER_MICROSECOND;
+        timerAlarm(hardwareTimer, intervalInMicroseconds, true, 0);
+    }
 }
 
 Device::PowerMode Device::getPowerMode() const {
@@ -855,34 +1153,75 @@ Device::PowerMode Device::getPowerMode() const {
  * Applications call setFirmwareVersion() to identify devices in fleet telemetry.
  */
 
-const char* Device::getTelemetrySchemaVersion() {
-    return telemetrySchemaVersion;
+String Device::getTelemetrySchemaVersion() {
+    std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+    return defaultTelemetrySchemaVersion;
 }
 
 void Device::setTelemetrySchemaVersion(const char* version) {
-    telemetrySchemaVersion = version;
+    std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+    defaultTelemetrySchemaVersion = version == nullptr ? String() : String(version);
 }
 
-const char* Device::getFirmwareVersion() {
-    return firmwareVersion;
+String Device::getFirmwareVersion() {
+    std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+    return defaultFirmwareVersion;
 }
 
 void Device::setFirmwareVersion(const char* version) {
-    firmwareVersion = version;
+    std::lock_guard<std::mutex> lock(defaultTelemetryVersionMetadataMutex);
+    defaultFirmwareVersion = version == nullptr ? String() : String(version);
+}
+
+void Device::setTelemetryVersionMetadata(const char* schemaVersion, const char* firmwareVersion) {
+    std::lock_guard<std::mutex> lock(telemetryVersionMetadataMutex);
+    telemetrySchemaVersionOverride = schemaVersion == nullptr ? String() : String(schemaVersion);
+    firmwareVersionOverride = firmwareVersion == nullptr ? String() : String(firmwareVersion);
+    telemetryVersionMetadataOverrideConfigured = true;
 }
 /** @} */
 
 // LCOV_EXCL_START — FreeRTOS task management, cannot run in host tests
 void Device::stopAsynchronousEngine() {
-    // Guard against double-stop
-    if (hardwareSamplingTaskHandle == nullptr && networkDispatcherTaskHandle == nullptr) {
+    if (engineShutdownComplete.load(std::memory_order_acquire)) {
         return;
+    }
+
+    bool hasActiveTriggerRegistration = false;
+    for (const auto& entry : triggerTable) {
+        if (entry.registrationActive.load(std::memory_order_acquire)) {
+            hasActiveTriggerRegistration = true;
+            break;
+        }
+    }
+    if (hardwareSamplingTaskHandle == nullptr && networkDispatcherTaskHandle == nullptr &&
+        hardwareTimer == nullptr && telemetryQueueHandle == nullptr &&
+        highPriorityQueueHandle == nullptr && commandQueueHandle == nullptr &&
+        !hasActiveTriggerRegistration) {
+        return;
+    }
+
+    bool expectedStopping = false;
+    while (!engineStopping.compare_exchange_weak(expectedStopping, true,
+                                                  std::memory_order_acq_rel)) {
+        if (engineShutdownComplete.load(std::memory_order_acquire)) {
+            return;
+        }
+        expectedStopping = false;
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    engineStarted.store(false, std::memory_order_release);
+
+    for (auto& entry : triggerTable) {
+        if (entry.registrationActive.exchange(false, std::memory_order_acq_rel)) {
+            detachInterrupt(entry.interruptNumber);
+        }
     }
 
     // Stop the hardware timer to prevent new sampler ticks
     if (hardwareTimer != nullptr) {
-        timerEnd(hardwareTimer);
         timerDetachInterrupt(hardwareTimer);
+        timerEnd(hardwareTimer);
         hardwareTimer = nullptr;
     }
 
@@ -896,16 +1235,27 @@ void Device::stopAsynchronousEngine() {
                     static_cast<uint32_t>(NotificationBitFlag::TerminationSignal), eSetBits);
     }
 
-    // Wait for tasks to terminate — they call vTaskDelete(nullptr) at loop exit
-    vTaskDelay(pdMS_TO_TICKS(TASK_TERMINATION_WAIT_IN_MILLISECONDS));
+    while (!hardwareSamplingWorkerExited.load(std::memory_order_acquire) ||
+           !networkDispatcherWorkerExited.load(std::memory_order_acquire)) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
 
-    // Clean up task handles after tasks have deleted themselves
     hardwareSamplingTaskHandle = nullptr;
     networkDispatcherTaskHandle = nullptr;
 
     // Drain and delete any pending packets in all queues
     Device::drainTelemetryQueue(highPriorityQueueHandle);
     Device::drainTelemetryQueue(telemetryQueueHandle);
+    pendingHighPriorityTelemetryCount.store(0, std::memory_order_release);
+    pendingStandardTelemetryCount.store(0, std::memory_order_release);
+    if (highPriorityQueueHandle != nullptr) {
+        vQueueDelete(highPriorityQueueHandle);
+        highPriorityQueueHandle = nullptr;
+    }
+    if (telemetryQueueHandle != nullptr) {
+        vQueueDelete(telemetryQueueHandle);
+        telemetryQueueHandle = nullptr;
+    }
 
     // Drain and delete the command queue
     if (commandQueueHandle != nullptr) {
@@ -916,5 +1266,6 @@ void Device::stopAsynchronousEngine() {
         vQueueDelete(commandQueueHandle);
         commandQueueHandle = nullptr;
     }
+    engineShutdownComplete.store(true, std::memory_order_release);
 }
 // LCOV_EXCL_END

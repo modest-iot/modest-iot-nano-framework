@@ -14,10 +14,30 @@
  * @brief Core contracts, orchestration primitives, persistent configuration, and shared payload abstractions.
  *
  * The core module establishes the foundational event/command-driven architecture
- * and provides the base abstractions for orchestrating IoT devices, including
- * `ConfigurationStore` for persistent key-value storage using ESP32 NVS,
- * and `TimeSynchronizationDriver` for NTP-based time synchronization.
+ * and provides the base abstractions for orchestrating IoT devices. Its supporting
+ * services include `ConfigurationStore` for ESP32 NVS, `TelemetryBuffer` for
+ * LittleFS offline replay, `PowerManager` for battery ADC monitoring,
+ * `OtaUpdateHandler` for Wi-Fi OTA updates, and `TimeSynchronizationDriver` for
+ * NTP time synchronization with RTC fallback.
  */
+
+/**
+ * @defgroup hardware_io_module Hardware I/O
+ * @ingroup framework_modules
+ * @brief Shared hardware transport contracts and platform-specific backends.
+ *
+ * This module includes the transport-neutral `I2cBus` contract and the
+ * Arduino-ESP32 `ArduinoI2cBus` backend. Concrete peripherals borrow a bus;
+ * composed devices own it and control its startup order.
+ */
+
+/**
+ * @name Hardware I/O: Shared I²C Bus
+ * @ingroup hardware_io_module
+ * @{
+ */
+// I2cBus and ArduinoI2cBus are the shared transaction contract and Arduino backend.
+/** @} */
 
 /**
  * @name Core: Base Contracts & Interfaces
@@ -285,7 +305,8 @@
  * @ingroup connectivity_module
  * @{
  */
-// Wi-Fi connectivity driver with TLS socket builder (createSecureSocket) defined here
+// Wi-Fi driver owns its transports; configureSecureSocket(caCertificate) selects CA-validated TLS and
+// getSecureNetworkSocket() exposes its capability handle; configureInsecureSocket() explicitly skips validation
 // BLE NUS connectivity driver for ESP32 defined here
 /** @} */
 
@@ -313,4 +334,3 @@
  */
 // HTTP, MQTT, and BLE NUS gateway clients defined here
 /** @} */
-

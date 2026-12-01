@@ -19,6 +19,7 @@
 #include "ChangeFilter.h"
 #include <memory>
 #include <atomic>
+#include <mutex>
 
 /**
  * @brief Configuration parameters for the asynchronous FreeRTOS engine.
@@ -57,11 +58,44 @@ struct DiagnosticsSnapshot {
     uint8_t     highPriorityQueueHighWaterMark = 0; ///< Maximum high-priority queue depth observed.
     uint32_t    sendsSucceeded          = 0; ///< Successful gateway transmissions.
     uint32_t    sendsFailed             = 0; ///< Failed gateway transmissions.
+    uint32_t    deliveryRetries         = 0; ///< Retryable telemetry delivery attempts.
+    uint32_t    deliveryPermanentFailures = 0; ///< Packets explicitly discarded after permanent failure.
     uint32_t    freeHeapBytes           = 0; ///< Current free heap in bytes.
     uint32_t    minFreeHeapBytes        = 0; ///< Lowest free heap observed since boot.
     uint16_t    samplerStackFreeWords   = 0; ///< Sampler task stack high-water mark (words).
     uint16_t    networkStackFreeWords   = 0; ///< Network task stack high-water mark (words).
     uint32_t    uptimeSeconds           = 0; ///< Device uptime in seconds.
+};
+
+/**
+ * @brief Snapshot separating local engine initialization from gateway connectivity.
+ * @ingroup core_module
+ */
+struct DeviceReadinessSnapshot {
+    bool asynchronousEngineInitialized = false; ///< Local queues, timer, and workers are initialized.
+    bool telemetryGatewayRegistered = false; ///< A gateway client has been registered with the device.
+    bool networkConnected = false; ///< The registered gateway currently reports a live connection.
+};
+
+/**
+ * @brief Snapshot of telemetry that is not yet durably retained or terminally handled.
+ * @ingroup core_module
+ *
+ * The counts include queued and retry-held packets. Application-owned persistent stores
+ * are not included; applications must combine this snapshot with their own durable-buffer
+ * state before making a deep-sleep decision.
+ */
+struct PendingWorkSnapshot {
+    uint32_t standardPriorityPackets = 0; ///< Standard-priority volatile packets.
+    uint32_t highPriorityPackets = 0; ///< High-priority volatile packets.
+
+    [[nodiscard]] uint32_t totalPackets() const {
+        return standardPriorityPackets + highPriorityPackets;
+    }
+
+    [[nodiscard]] bool hasVolatileWork() const {
+        return totalPackets() != 0;
+    }
 };
 
 
@@ -73,7 +107,7 @@ struct DiagnosticsSnapshot {
  * dispatch hooks implemented by subclasses.
  */
 // Named constants to avoid magic numbers and strings.
-// MAX_GPIO_INTERRUPTS is at namespace scope because it's used by the file-level isrHandleTable in Device.cpp.
+// Maximum GPIO interrupt indices accepted by the ESP32 Arduino backend.
 namespace DeviceConstants {
     constexpr uint8_t MAX_GPIO_INTERRUPTS = 64; ///< Maximum GPIO interrupt lines on ESP32.
 }
@@ -84,7 +118,6 @@ private:
     static constexpr uint32_t   TIMER_FREQUENCY_IN_HERTZ                        = 1000000; ///< Hardware timer frequency (1 MHz).
     static constexpr uint32_t   MILLISECONDS_PER_MICROSECOND                    = 1000; ///< Milliseconds to microseconds conversion.
     static constexpr uint32_t   NETWORK_QUEUE_RECEIVE_TIMEOUT_IN_MILLISECONDS   = 100; ///< Network dispatch queue poll timeout.
-    static constexpr uint32_t   TASK_TERMINATION_WAIT_IN_MILLISECONDS           = 100; ///< Wait time for task termination.
     static constexpr int        INVALID_EVENT_IDENTIFIER                        = -1; ///< Sentinel for invalid event identifier.
     static constexpr int        INVALID_COMMAND_IDENTIFIER                      = -1; ///< Sentinel for invalid command identifier.
     static constexpr int        DIAGNOSTICS_COMMAND_IDENTIFIER                  = 300; ///< Framework diagnostics command (300+ range reserved).
@@ -93,25 +126,41 @@ private:
     static constexpr auto       DEVICE_COMPONENT_NAME                           = "Device"; ///< Log component name.
 
     SamplingScheduler scheduler; ///< Per-slot sampling scheduler.
-    bool engineStarted; ///< Guards against registration after engine start.
+    std::atomic<bool> engineStarted; ///< Guards against registration after engine start and releases workers after startup commit.
+    std::atomic<bool> engineStopping{false}; ///< Releases workers during rollback or final shutdown.
+    std::atomic<bool> engineShutdownComplete{false}; ///< Makes repeated shutdown calls safe.
+    std::atomic<bool> hardwareSamplingWorkerExited{true}; ///< Acknowledges sampler exit before resource cleanup.
+    std::atomic<bool> networkDispatcherWorkerExited{true}; ///< Acknowledges network worker exit before resource cleanup.
 
     TaskHandle_t hardwareSamplingTaskHandle; ///< Handle for the hardware sampling task.
     TaskHandle_t networkDispatcherTaskHandle; ///< Handle for the network dispatcher task.
     QueueHandle_t telemetryQueueHandle; ///< Handle for the telemetry queue.
     QueueHandle_t highPriorityQueueHandle; ///< Handle for the high-priority telemetry queue.
+    std::atomic<GatewayClient*> telemetryGateway{nullptr}; ///< Non-owned gateway published to workers and diagnostics.
 
-    // Shared diagnostic counters (single-writer rule: each counter written by one task)
-    mutable uint32_t packetsEnqueuedCount; ///< Total packets successfully enqueued.
-    mutable uint32_t packetsDroppedCount; ///< Total packets dropped due to full queue.
-    mutable uint32_t packetsDroppedOldestCount; ///< Total oldest packets dropped to make room for new ones.
-    mutable uint8_t queueHighWaterMarkCount; ///< Maximum queue depth observed.
-    mutable uint32_t highPriorityEnqueuedCount; ///< Total high-priority packets successfully enqueued.
-    mutable uint32_t highPriorityDroppedCount; ///< Total high-priority packets dropped due to full high-priority queue.
-    mutable uint8_t highPriorityQueueHighWaterMarkCount; ///< Maximum high-priority queue depth observed.
-    mutable bool firstHighPriorityDropLogged; ///< Tracks whether the first high-priority drop warning was emitted.
-    mutable uint32_t missedTickCount; ///< Ticks missed by the sampler.
-    mutable bool firstDropLogged; ///< Tracks whether the first drop warning was emitted.
-    mutable uint32_t nextSequenceNumber; ///< Monotonically increasing sequence for telemetry envelope.
+    // Diagnostics are read by application and framework tasks while producers update them.
+    mutable std::atomic<uint32_t> packetsEnqueuedCount; ///< Total packets successfully enqueued.
+    mutable std::atomic<uint32_t> packetsDroppedCount; ///< Total packets dropped due to full queue.
+    mutable std::atomic<uint32_t> packetsDroppedOldestCount; ///< Total oldest packets dropped to make room for new ones.
+    mutable std::atomic<uint8_t> queueHighWaterMarkCount; ///< Maximum queue depth observed.
+    mutable std::atomic<uint32_t> highPriorityEnqueuedCount; ///< Total high-priority packets successfully enqueued.
+    mutable std::atomic<uint32_t> highPriorityDroppedCount; ///< Total high-priority packets dropped due to full high-priority queue.
+    mutable std::atomic<uint8_t> highPriorityQueueHighWaterMarkCount; ///< Maximum high-priority queue depth observed.
+    mutable std::atomic<bool> firstHighPriorityDropLogged; ///< Tracks whether the first high-priority drop warning was emitted.
+    mutable std::atomic<uint32_t> missedTickCount; ///< Ticks coalesced by the sampler.
+    mutable std::atomic<uint32_t> worstCaseWakeMicros; ///< Highest measured synchronous sampler work duration.
+    mutable std::atomic<uint32_t> deliveryRetryCount; ///< Retryable network delivery attempts.
+    mutable std::atomic<uint32_t> deliveryPermanentFailureCount; ///< Terminal packet failures.
+    mutable std::atomic<uint32_t> pendingStandardTelemetryCount; ///< Queued and retry-held standard packets.
+    mutable std::atomic<uint32_t> pendingHighPriorityTelemetryCount; ///< Queued and retry-held high-priority packets.
+    mutable std::atomic<bool> firstDropLogged; ///< Tracks whether the first drop warning was emitted.
+    mutable std::atomic<uint32_t> nextSequenceNumber; ///< Monotonically increasing sequence for telemetry envelope.
+    mutable std::atomic<uint16_t> samplerStackFreeWordsSnapshot{0}; ///< Last sampler-context stack watermark, in words.
+    mutable std::atomic<uint16_t> networkStackFreeWordsSnapshot{0}; ///< Last network-context stack watermark, in words.
+    mutable std::mutex telemetryVersionMetadataMutex; ///< Protects this device's metadata override.
+    String telemetrySchemaVersionOverride; ///< Device-specific schema version override.
+    String firmwareVersionOverride; ///< Device-specific firmware version override.
+    bool telemetryVersionMetadataOverrideConfigured = false; ///< Whether per-device metadata takes precedence.
 
     // Notification infrastructure
     std::atomic<uint32_t> pendingTicks; ///< ISR-incremented tick counter for bit-flag notifications.
@@ -124,11 +173,16 @@ private:
      * not by Sensor. This keeps Sensor as a pure sensor abstraction.
      */
     struct TriggerEntry {
-        Sensor* sensor          = nullptr;          ///< Pointer to the registered sensor.
-        int     eventIdentifier = -1;          ///< Event identifier to emit on trigger.
-        int     interruptMode   = CHANGE;        ///< GPIO interrupt mode (Arduino core: RISING, FALLING, CHANGE).
-        bool    wasTriggered    = false;         ///< True if this sensor was triggered since last poll.
-        uint8_t slotIndex       = 0;             ///< Index in the trigger table (also the trigger handle).
+        Sensor* sensor = nullptr; ///< Pointer to the registered sensor.
+        Device* owner = nullptr; ///< Device that owns this registration.
+        int eventIdentifier = -1; ///< Event identifier to emit on trigger.
+        int interruptMode = CHANGE; ///< GPIO interrupt mode.
+        int pin = -1; ///< Source GPIO pin.
+        int interruptNumber = -1; ///< Arduino interrupt index for the source pin.
+        std::atomic<bool> registrationActive{false}; ///< Whether this entry is a live registration.
+        std::atomic<bool> wasTriggered{false}; ///< ISR-safe pending trigger flag.
+        bool interruptAttached = false; ///< Whether the GPIO callback is currently attached.
+        uint8_t slotIndex = 0; ///< Index in the trigger table (also the trigger handle).
     };
 
     hw_timer_t* hardwareTimer; ///< Pointer to the hardware timer.
@@ -158,6 +212,47 @@ private:
     static void IRAM_ATTR handleHardwareTimerInterrupt(void* deviceInstance);
 
     /**
+     * @brief Routes a GPIO interrupt to the trigger entry passed as callback context.
+     * @param triggerContext Stable pointer to the owning trigger-table entry.
+     */
+    static void IRAM_ATTR handleSensorTrigger(void* triggerContext);
+
+protected:
+    /** @brief Policy response for a sampler-cycle deep-sleep request. */
+    enum class DeepSleepDecision : uint8_t {
+        Proceed, ///< Enter deep sleep after the application has decided its pending work disposition.
+        Defer    ///< Stay awake for this cycle and schedule the next sampler wake.
+    };
+
+    /**
+     * @brief Allows the composed application to defer an impending deep-sleep transition.
+     * @return `Proceed` to preserve the default transition, or `Defer` to stay awake
+     *         for this cycle.
+     *
+     * Called on the sampler task immediately before deep sleep. Implementations
+     * must be nonblocking and bounded by application contract; the framework does
+     * not impose a hard callback-time limit. This hook does not flush, persist,
+     * or deliver pending work. Use `getPendingWorkSnapshot()` together with any
+     * application-owned durable-store count to choose a policy: persist before
+     * proceeding, return `Defer` and recheck on a later sampler cycle, or proceed
+     * only when loss is explicitly acceptable. Never block this hook on network I/O.
+     * A deferred cycle leaves the power mode unchanged and rearms sampling.
+     * @runs_on{sampler}
+     */
+    virtual DeepSleepDecision prepareForDeepSleep();
+
+    /**
+     * @brief Processes one sampler notification and records synchronous callback work.
+     * @param notificationValue Notification flags returned by the sampler task.
+     * @param elapsedTimerTicks Timer ticks coalesced into this notification, or 0 when none.
+     *
+     * Duration includes synchronous scheduled handlers, triggered sensor callbacks, and
+     * queued command handlers, but excludes task wait time and power-management sleep.
+     */
+    void processSamplerNotification(uint32_t notificationValue, uint32_t elapsedTimerTicks);
+
+private:
+    /**
      * @brief Re-arms the hardware timer for the next due sensor sample.
      *
      * Calculates the time until the next sensor sample is due using
@@ -183,7 +278,7 @@ private:
      * This method is a no-op when not on ESP32 or when the timer is null.
      * @runs_on{sampler}
      */
-    void enterDeepSleep() const;
+    virtual void enterDeepSleep() const;
 
     /**
      * @brief Assigns envelope metadata to a telemetry package.
@@ -204,6 +299,12 @@ private:
     static void drainTelemetryQueue(QueueHandle_t& queueHandle);
 
 public:
+    /**
+     * @brief Reports whether the asynchronous engine is currently running.
+     * @return `true` after successful engine startup and until shutdown begins.
+     */
+    bool isAsynchronousEngineStarted() const;
+
     /**
      * @brief Power mode for the hardware timer.
      */
@@ -227,28 +328,12 @@ public:
     static void reportWakeReason();
 
     /**
-     * @brief Static ISR handler for interrupt-driven sensor triggers.
-     * @param handle Trigger handle (slot index in trigger table).
-     *
-     * Called from the GPIO ISR when an interrupt-driven sensor fires.
-     * Marks the sensor as triggered and wakes the sampler task.
-     * Declared public so host tests can simulate ISR triggers.
-     */
-    static void IRAM_ATTR onSensorTrigger(uint32_t handle);
-
-    /**
      * @brief Processes all triggered sensors in the sampler task context.
      *
      * Iterates the trigger table, and for each sensor that was triggered,
      * clears the flag and calls on() (which internally invokes processEvent()).
      */
     void processTriggeredSensors();
-
-    /**
-     * @brief Static pointer for ISR access to the active Device instance.
-     * @note Declared public so host tests can set it to simulate ISR scenarios.
-     */
-    static Device* activeDevice; ///< Static pointer for ISR access to the active Device instance.
 
     /**
      * @brief Maximum number of interrupt-driven sensors.
@@ -306,14 +391,20 @@ protected:
     /**
      * @brief Allocates queue/task infrastructure and starts asynchronous workers.
      * @param maximumQueueLength Capacity of the telemetry queue.
+     * @return `true` when the engine is running (or already started), `false` if a required resource could not be created.
+     *
+     * Failed startup releases partial resources, leaves scheduler registrations intact, and can be retried.
      */
-    void initializeAsynchronousEngine(uint8_t maximumQueueLength = 10);
+    bool initializeAsynchronousEngine(uint8_t maximumQueueLength = 10);
 
     /**
      * @brief Allocates queue/task infrastructure with full engine configuration.
      * @param engineConfiguration Stack sizes, priorities, core pinning, and queue depth.
+     * @return `true` when the engine is running (or already started), `false` if a required resource could not be created.
+     *
+     * Failed startup releases partial resources, leaves scheduler registrations intact, and can be retried.
      */
-    void initializeAsynchronousEngine(const EngineConfiguration& engineConfiguration);
+    bool initializeAsynchronousEngine(const EngineConfiguration& engineConfiguration);
 
     /**
      * @brief Pushes a telemetry payload pointer into the internal queue.
@@ -461,8 +552,10 @@ protected:
      * @param interruptMode GPIO interrupt mode (Arduino core constants: RISING, FALLING, CHANGE).
      * @return `true` when both registrations succeed, `false` otherwise.
      *
-     * This is a convenience method for hybrid sensors (e.g., YF-S201 water flow)
-     * that need both interrupt-driven pulse counting and periodic sampling.
+     * This is a convenience method for sensors whose interrupt notifications can
+     * be coalesced without losing information. It does not preserve edge counts;
+     * pulse-counting sensors must capture edges in their own ISR and use the
+     * ordinary periodic scheduler to calculate rates.
      */
     virtual bool appendToBothSchedulers(Sensor* targetSensorInstance,
                                  int requestedEventIdentifier,
@@ -517,6 +610,20 @@ protected:
     virtual void processQueuedTelemetryData(const TelemetryPackage* rawQueueItemPayload) const;
 
     /**
+     * @brief Dispatches a queued telemetry packet and returns its delivery outcome.
+     * @param rawQueueItemPayload Packet to send or retain.
+     * @return Delivered or Retained completes the in-memory queue item; RetryableFailure
+     *         retains it for capped-backoff retry; PermanentFailure explicitly discards it.
+     *
+     * The default implementation calls the legacy `processQueuedTelemetryData()` hook and
+     * assumes it completed successfully. New subclasses should override this method and
+     * return the gateway's `sendTelemetryRecordWithDisposition()` result.
+     * @runs_on{network}
+     */
+    virtual DeliveryDisposition dispatchQueuedTelemetryData(
+        const TelemetryPackage* rawQueueItemPayload) const;
+
+    /**
      * @brief Subclass hook for background network and gateway upkeep (e.g., MQTT keep-alive).
      * Invoked periodically by the network dispatcher task during idle queue periods.
      * @runs_on{network}
@@ -545,27 +652,57 @@ protected:
     /**
      * @brief Gracefully stops the asynchronous engine and releases all resources.
      *
-     * Stops the hardware timer, signals both FreeRTOS tasks to exit cooperatively,
-     * waits for them to terminate, drains and deletes any pending telemetry packets
-     * and commands, and deletes the queues. After calling this method, the engine cannot be restarted.
+     * Stops the hardware timer, disables trigger registrations, signals both
+     * FreeRTOS tasks to exit cooperatively, and waits for their exit acknowledgements
+     * before draining queues. This may block until an in-flight user callback returns.
+     * After calling this method, the engine cannot be restarted; call it from a
+     * context other than either engine worker.
      *
-     * Derived classes must call this method in their destructor **before** their own
-     * destructor body runs, because sensor/actuator members are destroyed before
-     * ~Device() executes, and a running task could access freed memory.
+     * Derived classes must call this method at the start of their destructor body,
+     * before performing member cleanup, because sensor/actuator members are destroyed
+     * before `~Device()` executes and a running task could otherwise access freed memory.
      */
     void stopAsynchronousEngine();
 
 public:
-    GatewayClient* telemetryGateway = nullptr;
-
     /**
      * @brief Sets the telemetry gateway client for diagnostics aggregation.
      * @param gateway The gateway client to register.
      *
      * Registers a gateway so that collectDiagnostics() can query send statistics
-     * (sends succeeded/failed). Call this before initializeAsynchronousEngine().
+     * (sends succeeded/failed). Call this before initializeAsynchronousEngine();
+     * keep the non-owned gateway alive until the engine is stopped and no diagnostics
+     * or network-service calls can still be active. Atomic publication does not manage
+     * the gateway object's lifetime.
      */
     void setTelemetryGateway(GatewayClient* gateway);
+
+    /**
+     * @brief Returns an atomic snapshot of the registered gateway pointer.
+     * @return Non-owned gateway pointer, or `nullptr` when none is registered.
+     * @note The caller must not retain this pointer beyond the gateway's lifetime.
+     */
+    [[nodiscard]] GatewayClient* getTelemetryGateway() const;
+
+    /**
+     * @brief Returns a point-in-time snapshot of local and network readiness.
+     * @return Engine initialization, gateway registration, and current connection state.
+     *
+     * A disconnected or absent gateway does not make successful local engine
+     * initialization fail. Gateway construction and transport configuration remain
+     * application-owned; this method reports registration and the gateway's current
+     * connection status rather than initializing either one.
+     */
+    [[nodiscard]] DeviceReadinessSnapshot getReadinessSnapshot() const;
+
+    /**
+     * @brief Returns a thread-safe snapshot of volatile telemetry work.
+     * @return Counts of standard and high-priority packets queued or awaiting retry.
+     *
+     * Applications may call this from `prepareForDeepSleep()` without blocking on the
+     * network worker. Durable buffers maintained outside `Device` are not included.
+     */
+    [[nodiscard]] PendingWorkSnapshot getPendingWorkSnapshot() const;
 
     /**
      * @brief Notification bit flags for the sampler task.
@@ -588,20 +725,12 @@ public:
     };
 
     /**
-     * @brief Static C function pointer wrapper for the GPIO ISR.
-     *
-     * Arduino's attachInterrupt requires a plain function pointer (not a lambda).
-     * This static member scans the trigger table and delegates to onSensorTrigger.
-     * Declared public so the free C adapter function can call it.
-     */
-    static void IRAM_ATTR onSensorTriggerWrapper();
-
-    /**
      * @brief Collects a snapshot of runtime health and diagnostic counters.
      *
-     * Queries FreeRTOS stack high-water marks, heap statistics, and aggregates
-     * the shared counters (packets enqueued/dropped, missed ticks, queue high-water).
-     * Safe to call from any task; does not block.
+     * Reads worker-published FreeRTOS stack high-water marks and heap statistics,
+     * then aggregates atomic counters (packets enqueued/dropped, missed ticks,
+     * queue high-water). Safe to call from any task; does not block. Each counter
+     * is race-free, but the complete set is not a transactionally consistent snapshot.
      */
     [[nodiscard]] DiagnosticsSnapshot collectDiagnostics() const;
     /**
@@ -630,31 +759,31 @@ public:
     void handle(Command command) override;
 
     /**
-     * @brief Default telemetry schema version.
+     * @brief Returns a copy of the default telemetry schema version.
      *
-     * Returns the default schema version string used in telemetry envelope metadata.
-     * Applications can override this via `setTelemetrySchemaVersion()` to track
-     * telemetry format changes across firmware versions.
+     * Returns an owned copy of the default schema version string, or an empty
+     * `String` when unset. Applications may use the static setter for a firmware-wide
+     * default or `setTelemetryVersionMetadata()` for a device-specific override.
      */
-    static const char* getTelemetrySchemaVersion();
+    static String getTelemetrySchemaVersion();
 
     /**
      * @brief Sets the telemetry schema version string.
      * @param version Schema version identifier (e.g., "1.0").
      *
-     * When set, the schema version is included in every telemetry packet's
-     * envelope metadata as the `schemaVersion` field. Pass nullptr to omit.
+     * When set, the schema version is used as the default `schemaVersion` envelope
+     * field for packages that do not declare their own schema. Pass nullptr to clear
+     * the firmware-wide default.
      */
     static void setTelemetrySchemaVersion(const char* version);
 
     /**
-     * @brief Default firmware version string.
+     * @brief Returns a copy of the default firmware version string.
      *
-     * Returns the firmware version string used in telemetry envelope metadata.
-     * Applications should override this via `setFirmwareVersion()` to report
-     * their own version for fleet management and diagnostics.
+     * Returns an owned copy of the default firmware version string, or an empty
+     * `String` when unset.
      */
-    static const char* getFirmwareVersion();
+    static String getFirmwareVersion();
 
     /**
      * @brief Sets the firmware version string.
@@ -664,6 +793,17 @@ public:
      * envelope metadata as the `firmwareVersion` field. Pass nullptr to omit.
      */
     static void setFirmwareVersion(const char* version);
+
+    /**
+     * @brief Sets device-specific telemetry version metadata.
+     * @param schemaVersion Optional schema version; nullptr omits the schema field.
+     * @param firmwareVersion Optional firmware version; nullptr omits the firmware field.
+     *
+     * This owned per-device override takes precedence over static firmware-wide
+     * defaults and is safe to update while telemetry is being enqueued. Already
+     * queued packages retain the version metadata captured at enqueue time.
+     */
+    void setTelemetryVersionMetadata(const char* schemaVersion, const char* firmwareVersion);
 
 private:
 

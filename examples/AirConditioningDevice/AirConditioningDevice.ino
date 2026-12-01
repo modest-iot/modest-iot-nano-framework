@@ -37,6 +37,8 @@ static const unsigned long BUTTON_DEBOUNCE_IN_MILLISECONDS = 150;
 
 /** @brief Sampler event queue length. */
 static const int ASYNC_ENGINE_QUEUE_DEPTH = 8;
+/** @brief Shared I2C bus configuration: board-default pins, 100 kHz, and 50 ms per transfer. */
+static const I2cBusConfiguration AIR_CONDITIONING_I2C_CONFIGURATION{-1, -1, 100000};
 
 /** @brief Default target temperature (°C). */
 static const int DEFAULT_TARGET_TEMPERATURE = 22;
@@ -44,9 +46,9 @@ static const int DEFAULT_TARGET_TEMPERATURE = 22;
 /** @name Pin Definitions */
 //@{
 
-static const int HUMIDITY_AND_TEMPERATURE_SENSOR_PIN    = 4;
-static const int TARGET_TEMPERATURE_UP_BUTTON_PIN       = 12;
-static const int TARGET_TEMPERATURE_DOWN_BUTTON_PIN     = 14;
+static const int HUMIDITY_AND_TEMPERATURE_SENSOR_PIN    = 27;
+static const int TARGET_TEMPERATURE_UP_BUTTON_PIN       = 25;
+static const int TARGET_TEMPERATURE_DOWN_BUTTON_PIN     = 26;
 static const int STATUS_DISPLAY_ADDRESS                 = 0x27;
 static const int AIR_HANDLER_PIN                        = 13;
 //@} // Pin Definitions
@@ -55,7 +57,11 @@ static const int AIR_HANDLER_PIN                        = 13;
 //@{
 
 class AirConditioningDevice : public Device {
+public:
+    ~AirConditioningDevice() override { stopAsynchronousEngine(); }
+
     private:
+    ArduinoI2cBus i2cBus;
     // Inputs (Sensors)
     DhtSensor humidityAndTemperatureSensor;
     Button targetTemperatureUpButton;
@@ -68,7 +74,20 @@ class AirConditioningDevice : public Device {
     // Internal Application State Context
     float currentTemperature;
     float currentHumidity;
+    bool hasCurrentMeasure;
     int targetTemperature;
+
+    void reportLcdLineUpdate(const uint8_t lineNumber, const char* lineContents) const {
+        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            Serial.printf("[AC Device] LCD line %u update failed (status %u).\n",
+                          static_cast<unsigned int>(lineNumber),
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return;
+        }
+
+        Serial.printf("[AC Device] LCD line %u updated: %s\n",
+                      static_cast<unsigned int>(lineNumber), lineContents);
+    }
 
     /**
      * @brief Formats and updates the first line of the LCD buffer (Line 0).
@@ -76,11 +95,16 @@ class AirConditioningDevice : public Device {
      */
     void updateCurrentMeasureDisplay() {
         char currentMeasureBuffer[17];
-        snprintf(currentMeasureBuffer, sizeof(currentMeasureBuffer), "Cur: %.1fC  %.0f%%",
-            currentTemperature, currentHumidity);
+        if (hasCurrentMeasure) {
+            snprintf(currentMeasureBuffer, sizeof(currentMeasureBuffer), "Cur: %.1fC  %.0f%%",
+                currentTemperature, currentHumidity);
+        } else {
+            snprintf(currentMeasureBuffer, sizeof(currentMeasureBuffer), "Waiting DHT22");
+        }
 
         statusDisplay.setLineBuffer(0, currentMeasureBuffer);
         statusDisplay.handle(CharacterLcdDisplay::UPDATE_TEXT_COMMAND);
+        reportLcdLineUpdate(1, currentMeasureBuffer);
     }
 
     /**
@@ -93,17 +117,28 @@ class AirConditioningDevice : public Device {
 
         statusDisplay.setLineBuffer(1, targetMeasureBuffer);
         statusDisplay.handle(CharacterLcdDisplay::UPDATE_TEXT_COMMAND);
+        reportLcdLineUpdate(2, targetMeasureBuffer);
     }
 
     /**
      * @brief Adjusts the air vent angle based on current vs target error offsets.
      */
     void evaluateAirHandlerOperationState() {
+        if (!hasCurrentMeasure) {
+            return;
+        }
+
         // Open the vent fully if room temperature exceeds target; otherwise close it safely
-        if (currentTemperature > targetTemperature) {
-            airHandler.handle(ServoMotor::LOCK_TO_MAXIMUM_LIMIT_COMMAND);
+        const bool shouldOpenVent = currentTemperature > targetTemperature;
+        const int requestedAngle = shouldOpenVent ? 180 : 0;
+        const Command command = shouldOpenVent
+            ? ServoMotor::LOCK_TO_MAXIMUM_LIMIT_COMMAND
+            : ServoMotor::LOCK_TO_MINIMUM_LIMIT_COMMAND;
+        const CommandExecutionResult result = airHandler.handleChecked(command);
+        if (result.status == CommandExecutionStatus::Succeeded) {
+            Serial.printf("[AC Device] Servo PWM accepted: %d degrees\n", requestedAngle);
         } else {
-            airHandler.handle(ServoMotor::LOCK_TO_MINIMUM_LIMIT_COMMAND);
+            Serial.printf("[AC Device] Servo PWM failed: requested %d degrees\n", requestedAngle);
         }
     }
 
@@ -118,19 +153,40 @@ class AirConditioningDevice : public Device {
      */
     AirConditioningDevice(int dhtPin, int upPin, int downPin, uint8_t lcdAddr, int servoPin)
         : Device(SAMPLING_INTERVAL_IN_MILLISECONDS, 0),
-        humidityAndTemperatureSensor(dhtPin, DhtSensor::SENSOR_MODEL_DHT22),
+        i2cBus(),
+        humidityAndTemperatureSensor(dhtPin, DhtSensor::SENSOR_MODEL_DHT22, this),
         targetTemperatureUpButton(upPin, BUTTON_DEBOUNCE_IN_MILLISECONDS, this),
         targetTemperatureDownButton(downPin, BUTTON_DEBOUNCE_IN_MILLISECONDS, this),
-        statusDisplay(lcdAddr, 16, 2, this),
+        statusDisplay(i2cBus, lcdAddr, 16, 2, true, this),
         airHandler(servoPin, 0, this),
         currentTemperature(0.0f),
         currentHumidity(0.0f),
+        hasCurrentMeasure(false),
         targetTemperature(DEFAULT_TARGET_TEMPERATURE)
-    {
+    {}
+
+    bool start() {
+        const I2cStatus busStatus = i2cBus.start(AIR_CONDITIONING_I2C_CONFIGURATION);
+        if (busStatus != I2cStatus::Ok) {
+            Serial.printf("[AC Device] I2C bus startup failed (status %u).\n",
+                          static_cast<unsigned int>(busStatus));
+            return false;
+        }
+        if (!statusDisplay.start()) {
+            Serial.printf("[AC Device] LCD startup failed (status %u).\n",
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return false;
+        }
+
         // 1. Register the DHT sensor using the baseline scheduler ticker token
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&humidityAndTemperatureSensor,  Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        humidityAndTemperatureSensor.setFaultThreshold(1);
+        if (!appendSensorToScheduler(&humidityAndTemperatureSensor,
+                                     Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[AC Device] DHT22 scheduler registration failed.");
+            return false;
+        }
 
         // 2. Register buttons for interrupt-driven operation (FALLING edge)
         appendSensorToTriggeringScheduler(&targetTemperatureUpButton,
@@ -140,12 +196,17 @@ class AirConditioningDevice : public Device {
                                           Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
                                           FALLING);
 
-        // 3. Launch FreeRTOS execution background engines
-        initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
-
         // 4. Initial rendering pass to populate both display lines
         updateCurrentMeasureDisplay();
+        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            return false;
+        }
         updateTargetMeasureDisplay();
+        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            return false;
+        }
+
+        return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
     }
 
     /**
@@ -157,10 +218,19 @@ class AirConditioningDevice : public Device {
     void on(Event event) override {
 
         // Context A: DHT Sensor successfully finalized data acquisition
-        if (event.identifier == DhtSensor::DATA_READ_EVENT_IDENTIFIER) {
+        if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
             currentTemperature = humidityAndTemperatureSensor.getTemperatureInCelsius();
             currentHumidity = humidityAndTemperatureSensor.getRelativeHumidityInPercentage();
+            hasCurrentMeasure = true;
+            Serial.printf("[AC Device] DHT22 read: %.1fC, %.0f%%\n",
+                          currentTemperature, currentHumidity);
             updateCurrentMeasureDisplay();
+        }
+        else if (event.identifier == Sensor::SENSOR_FAULT_EVENT_IDENTIFIER) {
+            Serial.printf("[AC Device] DHT22 read failed on GPIO %d.\n", event.sourceId);
+        }
+        else if (event.identifier == Sensor::SENSOR_RECOVERED_EVENT_IDENTIFIER) {
+            Serial.printf("[AC Device] DHT22 recovered on GPIO %d.\n", event.sourceId);
         }
 
         // Context B & C: User pressed one ot the buttons
@@ -201,7 +271,11 @@ void setup() {
         AIR_HANDLER_PIN
     );
 
-    Serial.println("[System Boot] Loop-less Air Conditioning Orchestrator active.");
+    if (airConditioningController->start()) {
+        Serial.println("[System Boot] Loop-less Air Conditioning Orchestrator active.");
+    } else {
+        Serial.println("[AC Device] Startup failed; control engine was not started.");
+    }
 }
 
 void loop() {

@@ -1,0 +1,24 @@
+name: VibrationMonitor sensor-to-model-to-buzzer behavior
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[VibrationMonitor] MPU6050 initialized successfully"
+  - wait-serial: "[VibrationMonitor] Normal vibration — class 0"
+  - set-control:
+      part-id: imu
+      name: accelX
+      value: 2.5
+  - set-control:
+      part-id: imu
+      name: accelZ
+      value: 3.0
+  - wait-serial: "[VibrationMonitor] ANOMALY DETECTED — vibration pattern abnormal"
+  - set-control:
+      part-id: imu
+      name: accelX
+      value: 0
+  - set-control:
+      part-id: imu
+      name: accelZ
+      value: 1
+  - wait-serial: "[VibrationMonitor] Normal vibration — class 0"

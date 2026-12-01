@@ -108,8 +108,14 @@ run_test() {
 # 1. Digital Light Sensor Suite
 run_test "test_DigitalLightIntensitySensor" \
     tests/fakes/ArduinoFake.cpp \
+    tests/DigitalLightIntensitySensor/MillisCLinkage.cpp \
     src/Sensor.cpp \
     src/DigitalLightIntensitySensor.cpp \
+    src/EventAggregator.cpp \
+    src/RulesEngine.cpp \
+    src/Actuator.cpp \
+    src/ServoMotor.cpp \
+    src/TimeSynchronizationDriver.cpp \
     tests/DigitalLightIntensitySensor/test.cpp
 
 # 2. RGB LED Actuator Suite
@@ -324,6 +330,7 @@ run_test "test_BleGatewayClient" \
 
 # 28. HttpGatewayClient Suite
 run_test "test_HttpGatewayClient" \
+    -DARDUINO_ARCH_ESP32 \
     tests/fakes/ArduinoFake.cpp \
     src/HttpGatewayClient.cpp \
     src/WiFiConnectivityDriver.cpp \
@@ -372,12 +379,17 @@ run_test "test_PowerManager" \
 
 # 35. TelemetryBuffer Suite
 run_test "test_TelemetryBuffer" \
+    -DARDUINO_ARCH_ESP32 \
     tests/fakes/ArduinoFake.cpp \
+    tests/fakes/FakeLittleFS.cpp \
     src/TelemetryBuffer.cpp \
     tests/TelemetryBuffer/test.cpp
 
 # 36. OtaUpdateHandler Suite
 run_test "test_OtaUpdateHandler" \
+    -DARDUINO_ARCH_ESP32 \
+    -DUPDATE_SIGN \
+    -DCONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE \
     tests/fakes/ArduinoFake.cpp \
     src/OtaUpdateHandler.cpp \
     tests/OtaUpdateHandler/test.cpp
@@ -417,6 +429,7 @@ run_test "test_Ssd1306Driver" \
 
 # 42. WiFiConnectivityDriver Suite
 run_test "test_WiFiConnectivityDriver" \
+    -DARDUINO_ARCH_ESP32 \
     tests/fakes/ArduinoFake.cpp \
     src/WiFiConnectivityDriver.cpp \
     tests/WiFiConnectivityDriver/test.cpp
@@ -466,6 +479,7 @@ run_test "test_Device" \
 run_test "test_EventAggregator" \
     tests/fakes/ArduinoFake.cpp \
     src/EventAggregator.cpp \
+    src/RulesEngine.cpp \
     src/TimeSynchronizationDriver.cpp \
     tests/EventAggregator/test.cpp
 
@@ -490,6 +504,12 @@ run_test "test_ImuSensor" \
     src/Sensor.cpp \
     src/ImuSensor.cpp \
     tests/ImuSensor/test.cpp
+
+# 53. I2cBus Suite
+run_test "test_I2cBus" \
+    -pthread \
+    src/ArduinoI2cBus.cpp \
+    tests/I2cBus/test.cpp
 
 echo "=========================================================="
 echo " Test Summary: ${PASSED} passed, ${FAILED} failed"

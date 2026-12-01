@@ -4,6 +4,7 @@
 #include "JsonTelemetryWriter.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -374,6 +375,8 @@ public:
         snapshot.highPriorityQueueHighWaterMark = 3;
         snapshot.sendsSucceeded = 95;
         snapshot.sendsFailed = 5;
+        snapshot.deliveryRetries = 7;
+        snapshot.deliveryPermanentFailures = 1;
         snapshot.freeHeapBytes = 131072;
         snapshot.minFreeHeapBytes = 98304;
         snapshot.samplerStackFreeWords = 512;
@@ -384,11 +387,12 @@ public:
         packet.setEnvelopeMetadata(1000, 42);
         String json = packet.toJsonString();
 
-        std::string expected = "{\"timestamp\":1000,\"sequence\":42,\"schemaVersion\":\"1.0\","
+        std::string expected = "{\"timestamp\":1000,\"sequence\":42,\"schemaVersion\":\"1.1\","
             "\"missedTicks\":5,\"worstCaseWakeMicros\":1500,"
             "\"packetsEnqueued\":100,\"packetsDropped\":2,\"packetsDroppedOldest\":1,"
             "\"queueHighWaterMark\":8,\"highPriorityEnqueued\":10,\"highPriorityDropped\":0,"
             "\"highPriorityQueueHighWaterMark\":3,\"sendsSucceeded\":95,\"sendsFailed\":5,"
+            "\"deliveryRetries\":7,\"deliveryPermanentFailures\":1,"
             "\"freeHeapBytes\":131072,\"minFreeHeapBytes\":98304,"
             "\"samplerStackFreeWords\":512,\"networkStackFreeWords\":1024,\"uptimeSeconds\":3600}";
         assert(json == expected);
@@ -399,7 +403,7 @@ public:
     // Test 20: Per-package schema version priority over global (W33)
     // =========================================================================
     {
-        // DiagnosticsTelemetryPackage has per-package schema "1.0"
+        // DiagnosticsTelemetryPackage has per-package schema "1.1"
         DiagnosticsSnapshot snapshot;
         snapshot.missedTicks = 0; snapshot.worstCaseWakeMicros = 0;
         snapshot.packetsEnqueued = 0; snapshot.packetsDropped = 0;
@@ -417,7 +421,7 @@ public:
         String json = packet.toJsonString();
 
         // Per-package schema "1.0" should appear, not global "9.9"
-        assert(std::string(json).find("\"schemaVersion\":\"1.0\"") != std::string::npos);
+        assert(std::string(json).find("\"schemaVersion\":\"1.1\"") != std::string::npos);
         assert(std::string(json).find("\"schemaVersion\":\"9.9\"") == std::string::npos);
         assert(std::string(json).find("\"firmwareVersion\":\"1.0.0\"") != std::string::npos);
         std::printf("  Per-package schema priority: PASS\n");
@@ -436,6 +440,46 @@ public:
         std::string expected = "{\"timestamp\":100,\"sequence\":1,\"schemaVersion\":\"1.0\",\"firmwareVersion\":\"1.0.0\",\"heartBeatsPerMinute\":72,\"skinTemperatureInCelsius\":36.50,\"relativeHumidityPercentage\":45.20}";
         assert(json == expected);
         std::printf("  Fallback to global schema: PASS\n");
+    }
+
+    // Test 22: Version metadata is owned by each package after assignment
+    {
+        SmartBandTelemetryPackage packet(72, 36.5f, 45.2f);
+        char schemaVersion[] = "2.4";
+        char firmwareVersion[] = "2.4.1";
+        packet.setVersionMetadata(schemaVersion, firmwareVersion);
+
+        strcpy(schemaVersion, "9.9");
+        strcpy(firmwareVersion, "9.9.9");
+        const String json = packet.toJsonString();
+        assert(json.find("\"schemaVersion\":\"2.4\"") != String::npos);
+        assert(json.find("\"firmwareVersion\":\"2.4.1\"") != String::npos);
+        std::printf("  Package-owned version metadata: PASS\n");
+    }
+
+    // Test 23: JSON escapes field names and string values
+    {
+        JsonTelemetryWriter writer;
+        const char fieldName[] = {'k', '"', '\\', '\n', '\x01', '\0'};
+        const char fieldValue[] = {'v', '"', '\\', '\b', '\f', '\n', '\r', '\t', '\x1f', '\0'};
+        writer.field(fieldName, fieldValue);
+        writer.finalize();
+
+        const std::string expected = R"json({"k\"\\\n\u0001":"v\"\\\b\f\n\r\t\u001F"})json";
+        assert(std::string(writer.getString()) == expected);
+        std::printf("  JSON string escaping: PASS\n");
+    }
+
+    // Test 24: Escaping expansion is included in fixed-buffer overflow checks
+    {
+        JsonTelemetryWriter writer;
+        const std::string value(256, '"');
+        writer.field("value", value.c_str());
+        writer.finalize();
+
+        assert(writer.hasOverflow());
+        assert(std::string(writer.getString()).empty());
+        std::printf("  Escaped string overflow: PASS\n");
     }
 
     std::printf("All telemetry serialization tests passed.\n");

@@ -56,6 +56,12 @@ static const int SAMPLER_QUEUE_LENGTH = 10;
 #include <Arduino.h>
 #include "ModestIoT.h"
 
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.h.example"
+#endif
+
 /** @brief Serial communication baud rate. */
 static const unsigned long SERIAL_BAUD_RATE = 115200;
 
@@ -89,8 +95,9 @@ protected:
     }
 
     void maintainNetworkServices() const override {
-        if (telemetryGateway != nullptr) {
-            telemetryGateway->service();
+        GatewayClient* gateway = getTelemetryGateway();
+        if (gateway != nullptr) {
+            gateway->service();
         }
     }
 
@@ -109,9 +116,7 @@ public:
                         uint8_t timerGroupIndex = 0)
         : Device(samplingIntervalInMilliseconds, timerGroupIndex),
           smartLamp(redPin, greenPin, bluePin, false, this)
-    {
-        initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
-    }
+    {}
 
     ~RemoteLedController() override {
         stopAsynchronousEngine();
@@ -204,6 +209,7 @@ public:
         // Connect to WiFi with timeout
         Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Connecting to WiFi...").c_str());
         if (!transport.waitForConnection(connectionTimeoutMs)) {
+            transport.disconnect();
             Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " WiFi connection timed out").c_str());
             return false;
         }
@@ -216,6 +222,14 @@ public:
         // Set initial color to orange
         smartLamp.setColor(RgbLed::ORANGE);
         smartLamp.handle(RgbLed::SET_COLOR_COMMAND);
+
+        if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
+            smartLamp.handle(RgbLed::TURN_OFF_COMMAND);
+            transport.disconnect();
+            Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Asynchronous engine initialization failed").c_str());
+            return false;
+        }
+
         Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Remote LED controller online. Awaiting cloud commands.").c_str());
         return true;
     }
@@ -229,10 +243,11 @@ static const int RGB_LED_RED_PIN = 25;
 static const int RGB_LED_GREEN_PIN = 26;
 static const int RGB_LED_BLUE_PIN = 27;
 
-static const char* WIRELESS_SSID = "HomeAutomation";
-static const char* WIRELESS_PASSWORD = "SmartHomePass2026";
+static const char* WIRELESS_SSID = ExampleSecrets::WIFI_SSID;
+static const char* WIRELESS_PASSWORD = ExampleSecrets::WIFI_PASSWORD;
 
 static const char* MQTT_BROKER_ADDRESS = "192.168.1.100";
+/** @brief Plaintext demo MQTT port; restrict this example to an isolated trusted network. */
 static const int MQTT_BROKER_PORT = 1883;
 static const char* MQTT_PUBLISH_TOPIC = "home/lamp/01/status";
 static const char* MQTT_SUBSCRIBE_TOPIC = "home/lamp/01/color";
@@ -246,8 +261,23 @@ static WiFiConnectivityDriver* transportDriver = nullptr;
 static RemoteLedController* remoteLedApplication = nullptr;
 static MqttGatewayClient* gatewayClient = nullptr;
 
+/** @brief Releases resources acquired by a failed top-level startup attempt. */
+static void releaseStartupResources() {
+    delete remoteLedApplication;
+    remoteLedApplication = nullptr;
+    delete gatewayClient;
+    gatewayClient = nullptr;
+    delete transportDriver;
+    transportDriver = nullptr;
+}
+
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
+
+    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0') {
+        Serial.println("[RemoteLedController] Configure Wi-Fi credentials in local secrets.h; do not commit it.");
+        return;
+    }
 
     transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
 
@@ -269,6 +299,7 @@ void setup() {
 
     if (!remoteLedApplication->start(*transportDriver, CONNECTION_TIMEOUT_IN_MILLISECONDS)) {
         Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Device startup failed.").c_str());
+        releaseStartupResources();
         return;
     }
 }

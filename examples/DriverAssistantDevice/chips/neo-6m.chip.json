@@ -1,0 +1,5 @@
+{
+  "name": "NEO-6M GPS Simulator",
+  "author": "Modest IoT Nano Framework",
+  "pins": [ "VCC", "GND", "RX", "TX" ]
+}

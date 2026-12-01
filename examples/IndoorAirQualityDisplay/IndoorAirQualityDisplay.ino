@@ -7,9 +7,9 @@
  * humidity, and atmospheric pressure. The readings are displayed in real-time on a
  * 128x64 OLED screen using the SSD1306 driver.
  *
- * The BME680 gas resistance reading serves as a VOC/IAQ indicator: lower resistance
- * indicates higher VOC concentration (poorer air quality). The display shows a simple
- * bar graph for the VOC level alongside numeric readings.
+ * The BME680 gas resistance reading is shown as an uncalibrated VOC proxy: lower
+ * resistance may indicate higher VOC concentration, but this example does not produce
+ * a certified IAQ index or gas concentration. The display shows a simple bar graph.
  *
  * @par Modest IoT Nano Framework aspects illustrated:
  * - `EnvironmentalGasSensor` for BME680 VOC/IAQ detection (extends BmeEnvironmentalSensor)
@@ -56,6 +56,9 @@ static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 static const char* INDOOR_AIR_QUALITY_LOG_PREFIX = "[IndoorAirQualityDisplay]";
 //@} // Serial Output Configuration
 
+/** @brief Shared I2C bus configuration: board-default pins, 100 kHz, and 50 ms per transfer. */
+static const I2cBusConfiguration INDOOR_AIR_QUALITY_I2C_CONFIGURATION{-1, -1, 100000};
+
 /** @name Application Mediator Implementation */
 //@{
 
@@ -68,6 +71,7 @@ static const char* INDOOR_AIR_QUALITY_LOG_PREFIX = "[IndoorAirQualityDisplay]";
  */
 class IndoorAirQualityDisplay : public Device {
 private:
+    ArduinoI2cBus i2cBus;
     EnvironmentalGasSensor airQualitySensor;
     OledDisplay statusDisplay;
 
@@ -94,7 +98,7 @@ private:
     /**
      * @brief Renders all sensor readings on the OLED display.
      */
-    void renderDisplay() {
+    bool renderDisplay() {
         // Clear the display
         statusDisplay.clearFrameBuffer();
 
@@ -133,6 +137,13 @@ private:
 
         // Update the display
         statusDisplay.handle(OledDisplay::UPDATE_DISPLAY_COMMAND);
+        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            Serial.printf("%s SSD1306 update failed (status %u).\n",
+                          INDOOR_AIR_QUALITY_LOG_PREFIX,
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return false;
+        }
+        return true;
     }
 
 protected:
@@ -159,14 +170,9 @@ public:
                             unsigned long samplingIntervalInMilliseconds,
                             uint8_t timerGroupIndex = 0)
         : Device(samplingIntervalInMilliseconds, timerGroupIndex),
-          airQualitySensor(sensorPin, EnvironmentalGasSensor::DEFAULT_I2C_ADDRESS, this),
-          statusDisplay(displayI2cAddress, this)
-    {
-        // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
-        // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&airQualitySensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-
-        initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
+          i2cBus(),
+          airQualitySensor(i2cBus, sensorPin, EnvironmentalGasSensor::DEFAULT_I2C_ADDRESS, this),
+          statusDisplay(i2cBus, displayI2cAddress, this) {
     }
 
     ~IndoorAirQualityDisplay() override {
@@ -180,8 +186,7 @@ public:
      * @runs_on{sampler}
      */
     void on(Event event) override {
-        if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
-            renderDisplay();
+        if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER && renderDisplay()) {
             Serial.printf("%s VOC: %.0fkOhm, Temp: %.1fC, "
                           "Hum: %.1f%%, Pres: %.1fhPa\n",
                           INDOOR_AIR_QUALITY_LOG_PREFIX,
@@ -192,6 +197,11 @@ public:
         }
     }
 
+    /**
+     * @brief Ignores commands because this example defines no external command behavior.
+     * @param command Command delivered to the device.
+     * @runs_on{sampler}
+     */
     void handle(Command command) override {
         // This device does not process external commands.
         (void)command;
@@ -199,12 +209,26 @@ public:
 
     /**
      * @brief Initializes the display and shows a startup message.
-     * @return True if the sensor initialized successfully.
+     * @return True if the bus, sensor, display, and asynchronous engine started successfully.
      */
     bool start() {
         Device::setFirmwareVersion("IAQ-800 FW 1.0.0");
-        if (!airQualitySensor.isInitialized()) {
-            Serial.println((String(INDOOR_AIR_QUALITY_LOG_PREFIX) + " BME680 sensor not found on I2C bus").c_str());
+        const I2cStatus busStatus = i2cBus.start(INDOOR_AIR_QUALITY_I2C_CONFIGURATION);
+        if (busStatus != I2cStatus::Ok) {
+            Serial.printf("%s I2C bus startup failed (status %u).\n",
+                          INDOOR_AIR_QUALITY_LOG_PREFIX, static_cast<unsigned int>(busStatus));
+            return false;
+        }
+        if (!airQualitySensor.start()) {
+            Serial.printf("%s BME680 startup failed (status %u).\n",
+                          INDOOR_AIR_QUALITY_LOG_PREFIX,
+                          static_cast<unsigned int>(airQualitySensor.getLastI2cResult().status));
+            return false;
+        }
+        if (!statusDisplay.start()) {
+            Serial.printf("%s SSD1306 startup failed (status %u).\n",
+                          INDOOR_AIR_QUALITY_LOG_PREFIX,
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
             return false;
         }
 
@@ -214,7 +238,23 @@ public:
         statusDisplay.setText(F("Monitor"), 0, 8);
         statusDisplay.setText(F("Starting..."), 0, 24);
         statusDisplay.handle(OledDisplay::UPDATE_DISPLAY_COMMAND);
+        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            Serial.printf("%s SSD1306 startup display update failed (status %u).\n",
+                          INDOOR_AIR_QUALITY_LOG_PREFIX,
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return false;
+        }
 
+        // Register sensors only after all required I2C peripherals are ready.
+        if (!appendSensorToScheduler(&airQualitySensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.printf("%s BME680 scheduler registration failed.\n", INDOOR_AIR_QUALITY_LOG_PREFIX);
+            return false;
+        }
+
+        if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
+            Serial.println((String(INDOOR_AIR_QUALITY_LOG_PREFIX) + " Engine startup failed.").c_str());
+            return false;
+        }
         Serial.println((String(INDOOR_AIR_QUALITY_LOG_PREFIX) + " Indoor air quality monitor online.").c_str());
         return true;
     }

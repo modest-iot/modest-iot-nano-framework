@@ -1,15 +1,15 @@
 # Modest IoT Nano Framework — Code Coverage
 
 **Version**: 1.3.0<br>
-**Date**: 2026-11-24<br>
+**Date**: 2026-11-27<br>
 **Toolchain**: GCC gcov + lcov/genhtml  
-**Platform**: macOS (local run; CI matrix targets Ubuntu)
+**Platform**: Ubuntu CI coverage run; host tests also validated on macOS
 
 ---
 
 ## Overview
 
-The Modest IoT Nano Framework uses **gcov** and **lcov** to measure test coverage across all 53 host test suites. The coverage report shows which lines of source code are exercised by the test suite, providing evidence of test quality and identifying untested code paths.
+The host CMake/CTest configuration has **54 registered test cases**, and the recorded CTest run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`; the sanitizer and coverage runners passed after this alignment. The latest filtered coverage report for the complete 54-runner suite measures 90.9% line and 84.1% function coverage.
 
 ## Running Coverage Locally
 
@@ -41,7 +41,7 @@ Generate a coverage report:
 ./tests/run_coverage.sh
 ```
 
-This compiles all 53 test suites with coverage instrumentation (`-fprofile-arcs -ftest-coverage`), runs them, and generates an HTML report in `build/coverage/index.html`.
+This compiles all 54 test runners enumerated in `tests/run_coverage.sh`, including `I2cBus`, with coverage instrumentation (`-fprofile-arcs -ftest-coverage`), runs them, and generates an HTML report at `build/coverage/html/index.html`.
 
 Set a custom minimum coverage threshold (default: 80%):
 ```bash
@@ -55,11 +55,12 @@ ENFORCE_COVERAGE=1 ./tests/run_coverage.sh
 
 ### Report Structure
 
-The HTML report in `build/coverage/` contains:
+The HTML report in `build/coverage/html/` contains:
 
 - **`index.html`** — Overall summary with per-file coverage percentages.
 - **Per-file pages** — Line-by-line view showing executed (green), partially executed (yellow), and unexecuted (red) lines.
-- **`coverage.summary`** — Machine-readable summary file with overall and per-file statistics.
+
+The runner also prints the overall line coverage and threshold result to its console output.
 
 ## CI Integration
 
@@ -70,7 +71,7 @@ The coverage job runs automatically on every push and pull request. Key details:
 | **Platform** | Ubuntu (gcov requires GCC) |
 | **Trigger** | Every push to `main`, `develop`, `release/*`, `feature/*`; every PR |
 | **Artifact** | HTML report uploaded as `coverage-report` (14-day retention) |
-| **Summary** | Coverage summary posted to GitHub step summary |
+| **Summary** | Coverage totals are available in the workflow logs; the current runner does not generate a separate summary file |
 | **Threshold** | 80% line coverage (warning only, not enforced in CI) |
 
 ### Viewing CI Coverage Reports
@@ -162,9 +163,9 @@ The coverage script ensures these exclusions are visible in the final HTML repor
 
 | Scope | Line Coverage | Functions |
 |-------|---------------|-----------|  
-| **Testable code (filtered)** | **91.2%** | **83.6%** |
+| **Testable code (filtered; all 54 coverage runners)** | **90.9%** | **84.1%** |
 
-The filtered coverage (91.2% line, 83.6% function) is the most meaningful metric, as it excludes test code, GCC standard library headers, and the 7 platform-specific files listed above. These results were measured with GCC 16 and all 53 host test suites on 2026-11-24. The `lcov --capture` step uses `--exclude` patterns to filter out system include paths (Homebrew GCC, Xcode SDK, Linux system headers) so only project source files appear in the report. The genhtml HTML report reflects only this filtered set — the excluded files do not appear.
+The filtered coverage (90.9% line, 84.1% function) is the latest recorded result, excluding test code, GCC standard library headers, and the 7 platform-specific files listed above. The 2026-11-30 run included all 54 runners, including `I2cBus`. The `lcov --capture` step uses `--exclude` patterns to filter system include paths (Homebrew GCC, Xcode SDK, Linux system headers) so only project source files appear in the report. The genhtml HTML report reflects only this filtered set — excluded files do not appear.
 
 ## Adding Coverage to New Tests
 
@@ -184,6 +185,7 @@ When adding new source files, ensure they are included in the coverage script:
 ## Future Improvements
 
 - **Branch coverage**: Enable `-fbranch-protection` for branch-level coverage.
+- **Keep coverage baseline current**: Regenerate and record the full-suite report whenever the test runner inventory changes.
 - **Coverage diff**: Compare coverage between PRs to detect regressions.
 - **Enforced threshold**: Set `ENFORCE_COVERAGE=1` in CI when coverage stabilizes above 85%.
 - **Badges**: Add a coverage badge to README.md when CI coverage is stable.

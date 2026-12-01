@@ -3,21 +3,23 @@
 
 /**
  * @file WaterFlowSensor.h
- * @brief Declares a water flow rate sensor (YF-S201) using hybrid scheduling.
+ * @brief Declares a YF-S201-compatible water flow sensor with ISR pulse capture.
  * @ingroup sensors_module
  * @copyright (c) 2025-2026 Angel Velasquez
  * @date 2026-11-09
  * @version 1.0
  */
 
+#include <Arduino.h>
 #include "Sensor.h"
 
 /**
  * @brief Water flow sensor that measures liters per minute from pulse frequency.
  *
- * Uses hybrid scheduling: interrupt-driven pulse counting via CHANGE edge captures
- * every Hall effect pulse, while periodic sampling computes the flow rate from the
- * accumulated pulse count. Register via appendToBothSchedulers() for this behavior.
+ * Counts each rising edge in a per-instance GPIO ISR, while periodic sampling
+ * computes the flow rate from the accumulated pulse count. Register the sensor
+ * with appendSensorToScheduler(); the framework's coalescing trigger scheduler
+ * is not suitable for pulse counting.
  * @ingroup sensors_module
  */
 class WaterFlowSensor : public Sensor {
@@ -37,18 +39,16 @@ protected:
 
 private:
     uint32_t lastPulseCount; ///< Pulse count at the last sampling period.
+    portMUX_TYPE pulseCountMux = portMUX_INITIALIZER_UNLOCKED; ///< Protects the ISR counter across cores.
 
-    /// Pulses per milliliter for the YF-S201 sensor (7 pulses/ml).
-    static constexpr float PULSES_PER_MILLILITER = 7.0f;
+    /// Nominal YF-S201 calibration (450 pulses per liter); calibrate for the specific sensor and installation.
+    static constexpr float YF_S201_PULSES_PER_LITER = 450.0f;
 
     /// Minimum change in liters per minute to trigger a DATA_READ_EVENT.
     static constexpr float FLOW_RATE_CHANGE_EPSILON = 0.01f;
 
     /// Conversion factor: seconds per minute.
     static constexpr float SECONDS_PER_MINUTE = 60.0f;
-
-    /// Conversion factor: milliliters per liter.
-    static constexpr float MILLILITERS_PER_LITER = 1000.0f;
 
     /// Conversion factor: milliseconds per second.
     static constexpr float MILLISECONDS_PER_SECOND = 1000.0f;
@@ -60,6 +60,9 @@ private:
     /// Minimum sampling interval in milliseconds.
     /// @note Below 200 ms the flow rate calculation becomes noisy.
     static constexpr uint32_t MINIMUM_SAMPLING_INTERVAL_IN_MILLISECONDS = 200;
+
+    /** @brief Counts a pulse from the sensor's rising-edge GPIO interrupt. */
+    static void IRAM_ATTR handlePulseInterrupt(void* sensorContext);
 
     /**
      * @brief Resets the pulse counter and related state.
@@ -87,13 +90,13 @@ public:
      * @brief Constructs a water flow sensor with an optional propagation target.
      * @param signalGpioPin Digital input GPIO pin connected to the YF-S201 signal output.
      * @param parentHandler Optional upstream handler for propagated events.
-     * @note Configures the pin as INPUT_PULLUP. Register via
-     * appendToBothSchedulers() for hybrid interrupt + periodic operation.
+     * @note Configures the pin as INPUT_PULLUP and attaches a rising-edge ISR.
+     * Register via appendSensorToScheduler() for periodic flow-rate calculation.
      * @note Emits Sensor::DATA_READ_EVENT when a new flow rate reading is available,
      * consistent with other data-reading sensors in the framework.
      */
     explicit WaterFlowSensor(int signalGpioPin, EventHandler* parentHandler = nullptr);
-    ~WaterFlowSensor() override = default;
+    ~WaterFlowSensor() override;
 
     /**
      * @brief Returns the latest flow rate reading.

@@ -5,6 +5,8 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 > **Disclaimer**: This roadmap reflects current priorities and may change based on community feedback and technical discoveries.
 >
 > **Internal planning**: A full internal planning document with detailed prioritization, cost/impact analysis, interdependency graphs, and implementation paths is maintained separately for framework maintainers.
+>
+> **Status snapshot**: Updated 2026-12-01. Tier completion describes the scoped work recorded for those tiers; it does not mean all platform-readiness or release gates are closed. v1.3.0 is the latest release; the I²C and sensor/event/actuator readiness work is unreleased. Physical-board validation is deferred to a later hardware-enabled release.
 
 ## Document Map
 
@@ -14,25 +16,21 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 | Troubleshooting guide | [troubleshooting.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/troubleshooting.md) |
 | Migration guide | [migration.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/migration.md) |
 | Quick start & components | [README.md](../README.md) |
-| Version history | [CHANGELOG.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/CHANGELOG.md) |
+| Version history | `CHANGELOG.md` — current release and unreleased entries |
 | Architecture decisions | [adrs.md](adrs.md) |
 | User stories | [user-stories.md](user-stories.md) |
 | Class diagram | [class-diagram.puml](class-diagram.puml) |
-| Completed work items through W47 | [evolution.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/evolution.md) |
+| Completed work items through W49 | [evolution.md](evolution.md) |
 | Doxygen API reference | [doxygen-mainpage.md](doxygen-mainpage.md) |
 
 ## Status Overview
 
-| Tier                                    | Status       |
-|-----------------------------------------|--------------|
-| 0: Make it correct and shippable        | **Complete** |
-| 1: Safety net and visibility            | **Complete** |
-| 2: Reliability, diagnostics & footprint | **Complete** |
-| 3: Core performance and DX              | **Complete** |
-| 4: Capabilities                         | **Complete** |
-| 5: Optimization and power               | **Complete** |
-| Pre-Release Prerequisites (W20–W24)     | **Complete** |
-| v1.3.0 Release Features (W29, W43, W47) | **Complete** |
+| Work area | Status |
+|-----------|--------|
+| Tiers 0–5 and pre-release work (scoped items) | **Complete for the recorded scope** |
+| v1.3.0 release features (W29, W43, W47 and listed release items) | **Released** |
+| Hardware & Platform Readiness | **Split scope** — core Arduino software and selected simulator validation are implemented and host/build tested. The `RemoteLedController` startup rollback, diagnostics race/metadata isolation, and `I2cBus` test-runner gap are closed. A host signing-tool round trip passed and rejected a tampered image; application-specific command/safe-output policies, deployed OTA/trust evidence, and physical-board qualification remain open, with physical checks deferred to a later hardware-enabled release. |
+| Other planned improvements below | **Open unless explicitly marked implemented or released** |
 
 ## v1.3.0 Release Summary
 
@@ -46,9 +44,25 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 
 Improvements are grouped by theme. Target versions indicate when each improvement is expected, not a commitment.
 
+### Hardware & Platform Readiness
+
+Improve reliability on physical ESP32 devices while preparing incrementally for a native ESP-IDF component without destabilizing the existing Arduino library. The current software-release scope covers runtime and peripheral lifecycles, bounded I²C failure handling, sensor and actuator behavior, networking and OTA safety, preserved CI support, host tests, Arduino builds, and selected Wokwi scenarios. Physical-only qualification is deferred to a later hardware-enabled release; it remains necessary before claiming hardware readiness or recommending hardware-dependent deployment. Internal implementation gates and acceptance criteria are maintained in `.junie/plans/hardware-platform-readiness.md`.
+
+The shared I²C backend and injected peripheral migration, runtime lifecycle/ISR work, sensor/event/actuator/sampler diagnostics, and network-reliability changes are implemented in the current checkout and recorded under `[Unreleased]` in `CHANGELOG.md`. Network work includes startup/readiness reporting, instance-safe MQTT callback routing and command-rejection reporting, delivery outcomes and retry/overflow policies, bounded operations, owned HTTP authorization data, and an application pending-work policy before sleep. The `RemoteLedController` startup rollback and diagnostics race/metadata isolation fixes are complete; diagnostics counters and metadata are race-safe, although a combined `DiagnosticsSnapshot` is not transactionally consistent. Application-specific command authorization, stale-command handling, and safe-output choices remain product-level decisions. A host signing-tool round trip for a compiled OTA image passed and rejected a tampered image; device upload, deployed trust, and bootloader rollback remain unverified. Recorded validation includes 54/54 CTest cases, 54/54 `tests/run_all.sh` suites, 54/54 coverage runners, and the configured ESP32/ESP32-S3 × Arduino-ESP32 3.3.13/4.0.0 build matrix. Both shell runners include `I2cBus`; the latest complete filtered coverage report measures 90.9% line and 84.1% function coverage. Ten Wokwi scenarios exercise representative behavior in `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, `PipeTemperatureMonitor`, `VibrationMonitor`, `WaterFlowMonitor`, `SmartScaleDevice`, and `IndoorAirQualityDisplay`; the original six were previously recorded as passing, and the four added sequentially pass their selected inference/actuator, pulse-counting, four-channel aggregation, or BME680 sensor/display assertions. The BME680 custom chip validates register and field handling with synthetic ADC values, not real gas response or IAQ accuracy. ColdChainMonitor's PIR-triggered paths still require manual interaction. These are host, build, and simulator results only. Physical electrical, stuck-line, sensor-recovery, calibration, actuator/load, power-loss, and OTA recovery checks remain deferred to a later hardware-enabled release.
+
+### Physical Validation (Deferred to a Later Release)
+
+The current release scope does not claim physical-device qualification. When supported boards and test equipment are available, a later hardware-enabled release must record board-specific evidence for electrical conditions and wiring, calibrated ADC/battery readings, I²C failure and recovery, real sensor/display behavior, actuator response and safe states under representative loads, power/sleep/reset behavior, and sustained operation. Until then, these checks remain open and Wokwi or host results must not be presented as substitutes.
+
+### Sensor, Event, Actuator, and Sampler Readiness (W49)
+
+**✓ Implemented in the current checkout; unreleased.** Read-capable sensors expose validity, freshness age, and latched read-fault state while preserving cached readings on failures; fault/recovery notifications are delivered independently of data-event suppression. `EventAggregator` forwards each raw event once and emits a composite only when a newly received event contributes to the match. The additive checked-command path preserves existing `void` handlers, reports `Unknown` when a handler cannot verify acceptance, and exposes rule-action results; `ServoMotor` separates requested targets from LEDC-accepted output and does not claim measured physical movement. Sampler diagnostics now report measured synchronous work duration and coalesced missed ticks without introducing a hard real-time guarantee.
+
+**Validation**: All 54 host coverage runners passed; the latest filtered report measures 90.9% line and 84.1% function. The configured Arduino example-build workflows passed for ESP32 and ESP32-S3 on cores 3.3.13 and 4.0.0. No physical sensor recovery, PWM response, load-safe-state, or electrical validation is claimed.
+
 ### ArduinoJson Removal (W46) ✓
 
-**✓ Implemented**: ArduinoJson eliminated via `TelemetryWriter` abstraction and native `snprintf`-based JSON serialization. Saves ~30-40 KB Flash, removes per-serialization heap allocation, and unblocks downstream telemetry features. The framework now has only one external dependency (MQTT >=2.5.3).
+**✓ Implemented**: ArduinoJson eliminated via `TelemetryWriter` abstraction and native `snprintf`-based JSON serialization. The flash reduction was historically estimated at ~30–40 KB; treat that as an estimate rather than a measured saving across targets. Serialization avoids ArduinoJson's per-serialization allocation, and MQTT (>=2.5.3) is the framework's only required external library dependency. W46 is complete and is not an active prerequisite for the uncommitted candidates below.
 
 ### On-Device ML Inference (W47) ✓ Implemented
 
@@ -62,42 +76,49 @@ Improvements are grouped by theme. Target versions indicate when each improvemen
 
 **Released**: v1.3.0
 
-### Event Aggregation & Rules Engine (W29, W31)
+### Event Aggregation & Rules Engine (W29, W31; v1.3.0 baseline)
 
-- **Event Aggregator** (W31) ✓ Implemented: `EventAggregator` component for composite event pattern matching with time-windowed detection. Implements `EventHandler` to intercept sensor events. Fixed-size circular buffer (32 captured events) and pattern array (4 patterns) — zero heap allocation. Supports AND patterns via `addAllMatchPattern()` (all required events within time window) and OR patterns via `addAnyMatchPattern()` (any single event triggers). Source-aware matching distinguishes sensors sharing the same event identifier (e.g., 9+ sensors share `DATA_READ_EVENT_IDENTIFIER = 20`) using per-position source filters with `EventAggregator::ANY_SOURCE` wildcards. Conditional patterns via `PatternCondition` callback (`bool (*)(int compositeEventId)`) suppress composite events based on sensor values at match time. Dynamic pattern management with `removePattern()` and `cleanupPatterns()`. Nested aggregator chains enabled by `EventAggregator::DEVICE_SOURCE_ID` — composite events carry sourceId 0, allowing downstream aggregators to filter composite events from raw sensor events. Three grounded examples: IntrusionDetector (standard patterns), ColdChainMonitor (conditional patterns), and PharmaceuticalCleanRoom (nested chains with OR patterns). 43 host tests.
-- **Rules Engine** (W29) ✓ Implemented: `RulesEngine` component for on-device automation rules. Maps composite events from EventAggregator to automated actions (actuator Commands). Fixed-size rule array (4 rules, 4 actions per rule) — zero heap allocation. SmartFactoryAlarm example demonstrates the complete pipeline.
+- **Event Aggregator** (W31) ✓ Implemented: `EventAggregator` component for composite event pattern matching with time-windowed detection. Implements `EventHandler` to intercept sensor events. Fixed-size circular buffer (32 captured events) and pattern array (4 patterns) — zero heap allocation. Supports AND/OR logic, source-aware and conditional matching, dynamic pattern management, and nested aggregation. The raw pass-through and contribution-gated matching behavior is a post-release W49 refinement and remains unreleased.
+- **Rules Engine** (W29) ✓ Implemented: `RulesEngine` maps composite events to fixed-capacity actuator commands. The additive checked-result observer and `Unknown` outcome for legacy handlers without verifiable results are post-release W49 refinements and remain unreleased. `ServoMotor` driver-accepted PWM reporting likewise does not confirm physical movement.
 
-**Released**: v1.3.0
+**Base components released**: v1.3.0. The W49 refinements are listed under `Unreleased` in `CHANGELOG.md`.
 
-### Multi-Device Coordination (W30, W36)
+### Multi-Device Coordination (W30)
 
-ESP-NOW or MQTT-based device-to-device messaging for relay nodes and distributed sensing.
+Uncommitted candidate: consider only for a concrete multi-device use case requiring coordinated state or actions beyond message transport. Define device identity/discovery, state ownership, conflict resolution, authorization, stale-message handling, partition/outage behavior, and any clock-accuracy requirements. MQTT can already carry inter-device messages; W30 does not imply peer clock synchronization. ESP-NOW (W36) is an optional transport only if a use case selects it.
 
-**Target**: v1.3.0–v1.4.0
+**Target**: Future; no release target committed.
+
+### Additional Network Transports (W35–W36)
+
+- **CoAP (W35)**: Uncommitted candidate; consider only when a defined constrained-network workload justifies it against existing transports. Specify UDP usage, security, delivery/acknowledgment and retry semantics, payload/resource bounds, and validate the claimed benefit against a measured alternative.
+- **ESP-NOW (W36)**: Uncommitted candidate for a defined device-to-device use case. Specify peer identity/provisioning, channel coexistence, encryption/key management, payload limits, acknowledgment/retry and offline behavior, and resource bounds. It is independent of BLE and is optional—not a prerequisite—for W30.
+
+**Target**: Future; no release target committed.
 
 ### Telemetry Enhancements (W32–W34, W41–W43)
 
 - **High-Priority Lane** (W32) ✓ Implemented: Separate bounded queue (4 slots) for critical alerts. Network task checks high-priority queue first (non-blocking), ensuring alerts bypass routine telemetry. Envelope includes `"priority": "high"` for edge-side routing.
 - **Schema Registry** (W33) ✓ Implemented: Per-package schema versioning. Each TelemetryPackage subclass declares its own schema version; `setVersionMetadata()` falls back to global `Device::setTelemetrySchemaVersion()` only when the per-package version is not set.
 - **MQTT QoS** (W34) ✓ Implemented: Configurable QoS (0/1/2) for publish and subscribe, retained message support for last-known-good telemetry. Backward-compatible defaults (QoS 0, non-retained).
-- **Remote Diagnostics** (W41) ✓ Implemented: On-demand diagnostics via MQTT command (commandId = 300). Device responds with `DiagnosticsTelemetryPackage` containing all 14 health metrics. Framework-internal command handled by `handleInternalCommand()` before developer's `handle()`.
-- **Statistical Aggregation** (W42): Min/max/average over time windows.
+- **Remote Diagnostics** (W41) ✓ Implemented: On-demand diagnostics via MQTT command (commandId = 300). Device responds with `DiagnosticsTelemetryPackage` containing 18 current diagnostics metrics. Framework-internal command handled by `handleInternalCommand()` before developer's `handle()`.
+- **Statistical Aggregation** (W42): Uncommitted candidate only if an application needs compact summaries instead of raw samples. Define tumbling or rolling windows and time- or sample-based boundaries, per-sensor state, invalid/missing/empty-sample handling, emit/reset behavior, rollover and numeric limits, fixed memory/CPU bounds, and telemetry schema before implementation. No release target or dependency is committed; W42 is optional to W47, and `TelemetryWriter` is not a feature prerequisite.
 - **Change-Only Mode** (W43) ✓ Implemented: `ChangeFilter<T>` template class for per-slot deadband-based telemetry suppression. Configurable deadband threshold per sensor slot (0–7), with first-reading passthrough, NaN/Inf protection, and zero heap allocation. Integrated into `Device` via two new `appendSensorToScheduler()` overloads with deadband parameter. 45 host tests. Demonstrated in WeatherStation example with 0.5°C temperature deadband.
 
-**Status**: W32–W34, W41, and W43 are implemented; W42 statistical aggregation remains planned.
+**Status**: W32–W34, W41, and W43 are implemented; W42 remains an uncommitted candidate pending a defined use case and contract.
 
 ### Power & Battery (W37–W38)
 
-- **Adaptive Sampling** (W37): Automatically adjust sampling based on battery level.
-- **Sleep Schedule** (W38): Time-aware sleep scheduling with wake windows.
+- **Adaptive Sampling** (W37): Uncommitted candidate for an application-configurable policy, not framework-wide automatic adjustment. Define per-sensor criticality, safe minimum/maximum periods, thresholds and hysteresis, invalid-battery behavior, and restoration behavior; battery percentage alone is not a universal control signal.
+- **Sleep Schedule** (W38): Uncommitted candidate only if applications need scheduled wake windows beyond the existing sleep-policy hook. Define UTC/local-time and timezone/DST behavior, clock loss/reset, missed-window policy, timer limits, radio reconnect budget, pending-work disposition, and sampling rearm. Existing NTP/RTC timekeeping does not guarantee peer synchronization or accurate time while unsynchronized.
 
-**Target**: v1.3.0
+**Target**: Future; no release target committed.
 
 ### Security & Fleet Management (W39)
 
-- **Secure Element** (W39): Hardware-backed credential storage via ESP32 eFuse or external secure elements.
+- **Protected-key operations / client identity (W39)**: Uncommitted candidate; define a threat model and supported hardware/API before selecting protected private-key operations or client-certificate authentication. Specify provisioning, rotation, and TLS integration. Do not treat ESP32 eFuse as general credential storage or imply that a secure element encrypts arbitrary configuration; NVS is not inherently encrypted.
 
-**Target**: v1.4.0
+**Target**: Future; no release target committed.
 
 ### Developer Experience
 
@@ -107,52 +128,52 @@ ESP-NOW or MQTT-based device-to-device messaging for relay nodes and distributed
 - **Migration Guide** (✓ v1.1.2): Converting traditional `loop()` code to Modest IoT patterns with before/after examples. See [migration.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/migration.md).
 - **Example Template Generator**: CLI tool to generate skeleton device projects.
 
-**Target**: v1.2.0+ (PlatformIO, Quick Start, Troubleshooting, and Migration complete in v1.1.2)
+**Status**: PlatformIO, Quick Start, Troubleshooting, and Migration are complete; the example template generator remains planned without a release target.
 
 ### Sensor/Actuator Expansion
 
-Expand the component library (currently 22 sensors, 9 actuators) with additional IoT components: BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53L0X, CAP1188, DC Motor Controller, Stepper Motor, Multi-channel Relay Board.
+Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53L0X, CAP1188, DC motors, stepper motors, and multi-channel relays; this is not a committed expansion list. Select a component only for a stated use case, supported board/interface, ownership and calibration contract, tests, and—where applicable—electrical ratings and safe-state requirements. The current README inventory lists 18 concrete sensor implementations and 7 concrete actuator implementations; abstract base classes are excluded.
 
-**Target**: v1.2.0+
+**Target**: Future; no release target committed.
 
 ### Component Enhancements
 
-- **ConfigurationStore**: Schema migration, configuration profiles, backup/restore.
-- **PowerManager**: Fuel gauge integration, charging status, power budget tracking.
+- **ConfigurationStore**: Candidate schema migration/profiles/backup-restore; define a user need, schema versioning, atomic migration, and recovery behavior before implementation.
+- **PowerManager**: Candidate integration with named fuel-gauge/charging hardware. The existing voltage-based estimate is not state-of-charge, current, or charging measurement; define supported ICs, required quantities, and a calibration/validation plan.
 
-**Target**: v1.3.0
+**Target**: Future; no release target committed.
 
 ### Process & Release
 
-- **Automated Release Workflow**: Full test suite, example compilation, Doxygen generation, and registry publishing on tag push.
-- **Code Coverage Reporting**: gcov/lcov integration with minimum threshold.
-- **Dependency Update Monitoring**: Monitor MQTT library and ESP32 Arduino core updates.
-- **Benchmark Table**: Publish measurable evidence of framework performance claims.
+- **✓ Automated Release Workflow**: Release validation and artifact generation are documented in `docs/release.md` and implemented in the release workflows.
+- **✓ Code Coverage Reporting**: gcov/lcov reporting is integrated in CI, and all 54 suites including `I2cBus` are in the coverage runner. The latest filtered report measures 90.9% line and 84.1% function coverage across the complete runner inventory.
+- **✓ Dependency Update Monitoring**: GitHub Actions and dependency status workflows are present; the supported Arduino core compile matrix is explicitly pinned.
+- **✓ Benchmark Table**: `docs/benchmarks.md` publishes estimates and a validation methodology; physical measurements remain distinct from source/build estimates.
 
-**Target**: v1.2.0+
+**Status**: Process and reporting infrastructure implemented; the latest filtered coverage report includes all 54 suites. Physical hardware benchmarks are deferred to a later hardware-enabled release and must not be presented as measured results before then.
 
 ---
 
 ## Deliberately out of scope
 
-- TLS/SSL implementation in the framework (use ESP32's built-in `WiFiClientSecure`; W22 examples are complete).
+- TLS/SSL protocol implementation remains delegated to the ESP32 Arduino core; examples use `WiFiConnectivityDriver` to manage TLS sockets without a direct `WiFiClientSecure` dependency.
 - Targeted (per-instance) commands until a use case appears.
 - Switchable sensor power rails and ADC/DMA sampling.
-- Non-ESP32 targets. The ESP32 family (WROOM, S3, C3, C6, H2) covers the framework's target use cases: Wi-Fi + BLE + FreeRTOS + deep sleep + ample RAM/Flash. A hardware abstraction layer would require ~2,900 lines of new code for uncertain community demand. Re-evaluate if community demand emerges; STM32WB series is the most viable non-ESP32 target.
+- Non-ESP32 targets remain deferred. The separate Hardware & Platform Readiness initiative explores a native ESP-IDF component for supported ESP32 devices; this is not a commitment to non-ESP32 portability. Re-evaluate additional MCU families if concrete community demand and a support/validation plan emerge.
 
 ### Microcontroller Coverage Expansion
 
 **Status**: Deferred — ESP32-only remains the strategic choice.
 
-**Rationale**: The ESP32 family provides sufficient variety across price points and capabilities. Edge Framework dual-framework vision provides more value than multi-platform Nano support.
+**Rationale**: The current product scope is ESP32-focused. Native ESP-IDF support for ESP32, if pursued, is a platform-backend change rather than cross-vendor MCU support.
 
-**Re-evaluation trigger**: If community demand for non-ESP32 support emerges (e.g., GitHub issues, forum requests), re-evaluate via a phased approach. STM32WB series (Wi-Fi + BLE + FreeRTOS) is the most viable non-ESP32 target. RP2040 requires external Wi-Fi/BLE modules. ESP8266 lacks BLE and has tight RAM/Flash constraints.
+**Re-evaluation trigger**: If community demand for non-ESP32 support emerges (e.g., GitHub issues or forum requests), assess a specific MCU family and its available connectivity, memory, toolchain, and hardware-validation requirements before changing the support scope.
 
 ---
 
 ## Comparison with traditional development
 
-Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (previous), and Modest IoT v1.3.0 (current).
+Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (previous), and Modest IoT v1.3.0 (current release). Features recorded under `[Unreleased]` are not attributed to v1.3.0; testing and documentation counts marked as current-checkout snapshots are context only, not release evidence.
 
 > **Note**: Comparison tables are replaced with each release — past comparisons are not archived. Hardware resource and performance figures remain estimates until the validation methodology below is run on physical boards.
 
@@ -160,20 +181,20 @@ Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (pr
 
 | Aspect          | Traditional `loop()`                         | Modest IoT v1.2.1 (previous)                                                | Modest IoT v1.3.0 (current)                                 |
 |-----------------|----------------------------------------------|-------------------------------------------------------------------------------|----------------------------------------------------------------------|
-| First build     | Works with the board package                 | 26 examples; 1 required Arduino library (MQTT)                                 | 28 examples; release checklist targets ESP32/ESP32-S3 with core 3.3.13 and 4.0.0 |
+| First build     | Works with the board package                 | 27 examples; 1 required external Arduino library (MQTT)                         | 28 examples; CI matrix targets ESP32/ESP32-S3 with core 3.3.13 and 4.0.0 |
 | Structure       | One growing `loop()` with `millis()` flags   | Sensors emit events, a `Device` mediates, actuators take commands             | Same, with event aggregation and rules engine for automated actions (W29 + W31)    |
 | Adding a sensor | New globals, new timing variable, new branch | Subclass or reuse, register in the scheduler; per-sensor default periods; `PowerManager` for battery-aware sensors | Same, with event aggregation and rules engine for automated actions (W29 + W31)                  |
 | Sampling rates  | Hand-written per-sensor timers               | Per-slot periods, minimums enforced, staggering handled                       | Same, with event aggregation and rules engine for automated actions (W29 + W31)                |
 | Timing mistakes | Easy: a blocking call stalls everything      | Handler budgets documented; blocking HX711/ultrasonic removed; interrupt-driven sensors; `PowerManager` for configurable sleep modes | Same, with event aggregation and rules engine for automated actions (W29 + W31)          |
 | Debugging       | `Serial.println` scattered                   | `MODEST_LOG_*`, stack high-water marks, sensor fault events, diagnostics, `firmwareVersion` in telemetry for fleet tracking | Same, with event aggregation and rules engine for automated actions (W29 + W31)         |
 | Configuration   | Hardcoded credentials and intervals          | `ConfigurationStore` with ESP32 NVS, namespace isolation, type-safe access, read-only mode    | Same                                                               |
-| Time handling   | `millis()` from boot                         | `TimeSynchronizationDriver` with NTP over Wi-Fi and RTC fallback for absolute time             | Same, with synchronized timestamps across devices (W30)                   |
+| Time handling   | `millis()` from boot                         | `TimeSynchronizationDriver` with NTP over Wi-Fi and RTC fallback for absolute time             | Same; W30 does not provide peer clock synchronization                      |
 | Networking      | Blocking connect/publish in `loop()`         | Separate network task, reconnect policy, keep-alive, TLS examples, `createSecureSocket()`, TLS/SSL as documented best practice     | Same, with event aggregation and rules engine for automated actions (W29 + W31)                      |
 | Cloud-to-device | Hand-rolled callback                         | `Device::enqueueCommand` with `int32_t` payload for parameterized commands                   | Same, with event aggregation and rules engine for automated actions (W29 + W31)   |
 | Offline data    | Lost when network unavailable                | `TelemetryBuffer` with LittleFS persistence for offline replay                                      | Same, with event aggregation and rules engine for automated actions (W29 + W31)       |
 | Updates         | Manual reflashing required                   | OTA updates via `OtaUpdateHandler` component                                                    | Same                                                     |
-| Testing         | Rarely possible off-device                   | 51 host test suites                                                           | 53 host test suites; local macOS ASan/UBSan run passed; local coverage is 91.2% line |
-| Documentation   | README or inline comments                    | 30 ADRs with rationale, user stories with ADR cross-references, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked doc ecosystem | Same                                                |
+| Testing         | Rarely possible off-device                   | 53 host test runners                                                           | Current-checkout snapshot (not v1.3.0 evidence): 54 registered CTest cases passed 54/54; `tests/run_all.sh` and coverage passed all 54 suites; latest filtered coverage is 90.9% line / 84.1% function |
+| Documentation   | README or inline comments                    | 30 ADRs, 19 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs | Current-checkout snapshot (not v1.3.0 evidence): 36 ADRs, 55 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs (includes unreleased W49) |
 | v1.3.0 additions | N/A                                           | N/A                                                                           | BLE core 3.x/4.x HAL, `RulesEngine`, `ChangeFilter<T>`, `ImuSensor`, and optional on-device ML |
 
 ### Performance
@@ -188,7 +209,7 @@ Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (pr
 | Heap behaviour             | Usually static                    | `unique_ptr` ownership, drop-oldest policy; LittleFS reduces heap pressure via `TelemetryBuffer` | Same; pool if measurement justifies it (W18)   |
 | CPU when idle              | Spins in `loop()`                 | Sleeps between ticks; tickless and deep sleep supported; `PowerManager` handles sleep/wake transitions | Same, with event aggregation and rules engine for automated actions (W29 + W31) |
 | Energy                     | High unless hand-tuned            | Deep sleep: ~10µA; light sleep via tickless mode; battery monitoring enables adaptive sleep strategies and optimized sleep modes via `PowerManager` | Same, with event aggregation and rules engine for automated actions (W29 + W31)               |
-| Time synchronization      | None; boot-relative only          | NTP-synchronized absolute time via `TimeSynchronizationDriver`; RTC fallback for deep-sleep devices | Same, with synchronized timestamps across devices (W30) |
+| Time synchronization      | None; boot-relative only          | NTP-synchronized absolute time via `TimeSynchronizationDriver`; RTC fallback for deep-sleep devices | Same; peer clock synchronization is not implemented or implied by W30 |
 | Secure communication      | Manual TLS setup if needed        | TLS examples provided; `createSecureSocket()` builder; `WiFiClientSecure` documented; TLS/SSL as standard practice   | Same, with event aggregation and rules engine for automated actions (W29 + W31)       |
 
 ### Resource consumption

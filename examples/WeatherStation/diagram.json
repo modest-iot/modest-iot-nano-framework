@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht", "top": -55, "left": -245, "attrs": { "temperature": "27", "humidity": "60" } },
+    { "type": "chip-bme280", "id": "bme", "top": -45, "left": 255, "attrs": {} },
+    { "type": "chip-bh1750", "id": "light", "top": 105, "left": 255, "attrs": { "lux": "200" } },
+    { "type": "wokwi-potentiometer", "id": "battery", "top": 225, "left": -245, "attrs": { "value": "614" } }
+  ],
+  "connections": [
+    [ "dht:SDA", "esp:D27", "green", [ "h30", "v80", "h170" ] ],
+    [ "dht:VCC", "esp:3V3", "red", [ "h10", "v45", "h180" ] ],
+    [ "dht:GND", "esp:GND.1", "black", [ "h-10", "v95", "h225" ] ],
+    [ "bme:SDA", "esp:D21", "green", [ "h-30", "v75", "h-170" ] ],
+    [ "bme:SCL", "esp:D22", "blue", [ "h-45", "v95", "h-170" ] ],
+    [ "bme:VCC", "esp:3V3", "red", [ "h-60", "v115", "h-150" ] ],
+    [ "bme:GND", "esp:GND.2", "black", [ "h-75", "v135", "h-150" ] ],
+    [ "light:SDA", "esp:D21", "green", [ "h-30", "v85", "h-170" ] ],
+    [ "light:SCL", "esp:D22", "blue", [ "h-45", "v105", "h-170" ] ],
+    [ "light:VCC", "esp:3V3", "red", [ "h-60", "v125", "h-150" ] ],
+    [ "light:GND", "esp:GND.2", "black", [ "h-75", "v145", "h-150" ] ],
+    [ "battery:SIG", "esp:D34", "orange", [ "h120", "v-40", "h80" ] ],
+    [ "battery:VCC", "esp:3V3", "red", [ "h150", "v-60", "h80" ] ],
+    [ "battery:GND", "esp:GND.1", "black", [ "h180", "v-80", "h80" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

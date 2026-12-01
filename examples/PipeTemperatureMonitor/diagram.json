@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 40, "left": 0, "attrs": {} },
+    { "type": "wokwi-ds18b20", "id": "ds", "top": -90, "left": 260, "attrs": { "temperature": "10" } },
+    { "type": "wokwi-resistor", "id": "pullup", "top": -65, "left": 180, "attrs": { "value": "4.7k" } },
+    { "type": "wokwi-rgb-led", "id": "status", "top": 190, "left": 270, "attrs": { "common": "cathode" } },
+    { "type": "wokwi-resistor", "id": "red-resistor", "top": 165, "left": 175, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "green-resistor", "top": 195, "left": 175, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "blue-resistor", "top": 225, "left": 175, "attrs": { "value": "220" } },
+    { "type": "wokwi-buzzer", "id": "buzzer", "top": 330, "left": 260, "attrs": { "mode": "smooth", "volume": "0.5" } },
+    { "type": "wokwi-logic-analyzer", "id": "logic", "top": 420, "left": 450, "attrs": {} }
+  ],
+  "connections": [
+    [ "ds:VCC", "esp:3V3", "red", [ "h-40", "v65", "h-120" ] ],
+    [ "ds:DQ", "esp:D4", "green", [ "h-55", "v115", "h-150" ] ],
+    [ "ds:GND", "esp:GND.1", "black", [ "h-70", "v135", "h-150" ] ],
+    [ "pullup:1", "ds:DQ", "green", [ "h35", "v-15" ] ],
+    [ "pullup:2", "esp:3V3", "red", [ "h-25", "v-40", "h-120" ] ],
+    [ "esp:D25", "red-resistor:1", "red", [ "h80", "v120", "h70" ] ],
+    [ "red-resistor:2", "status:R", "red", [ "h35", "v15" ] ],
+    [ "esp:D26", "green-resistor:1", "green", [ "h100", "v140", "h50" ] ],
+    [ "green-resistor:2", "status:G", "green", [ "h35" ] ],
+    [ "esp:D27", "blue-resistor:1", "blue", [ "h120", "v160", "h30" ] ],
+    [ "blue-resistor:2", "status:B", "blue", [ "h35", "v-15" ] ],
+    [ "status:COM", "esp:GND.2", "black", [ "h-70", "v-25", "h-120" ] ],
+    [ "buzzer:2", "esp:D15", "green", [ "h-45", "v-30", "h-170" ] ],
+    [ "buzzer:1", "esp:GND.2", "black", [ "h-65", "v-55", "h-160" ] ],
+    [ "esp:D4", "logic:D0", "green", [] ],
+    [ "logic:GND", "esp:GND.2", "black", [] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

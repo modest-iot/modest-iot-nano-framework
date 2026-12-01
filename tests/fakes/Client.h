@@ -5,6 +5,9 @@
 #include <cstdint>
 
 class Client {
+private:
+    unsigned long timeoutMilliseconds = 0;
+
 public:
     virtual ~Client() = default;
 
@@ -27,6 +30,8 @@ public:
     virtual int available() { return 0; }
     virtual int read() { return -1; }
     virtual int peek() { return -1; }
+    virtual void setTimeout(unsigned long timeout) { timeoutMilliseconds = timeout; }
+    [[nodiscard]] unsigned long getTimeoutMilliseconds() const { return timeoutMilliseconds; }
     virtual void flush() {}
     virtual void stop() {}
     virtual uint8_t connected() { return 1; }

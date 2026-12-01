@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "wokwi-hx711", "id": "front-left", "top": -190, "left": 285, "attrs": { "type": "50kg" } },
+    { "type": "wokwi-hx711", "id": "front-right", "top": -55, "left": 285, "attrs": { "type": "50kg" } },
+    { "type": "wokwi-hx711", "id": "rear-left", "top": 80, "left": 285, "attrs": { "type": "50kg" } },
+    { "type": "wokwi-hx711", "id": "rear-right", "top": 215, "left": 285, "attrs": { "type": "50kg" } },
+    { "type": "wokwi-lcd1602", "id": "lcd", "top": 365, "left": 45, "attrs": { "pins": "i2c", "i2cAddress": "0x27" } }
+  ],
+  "connections": [
+    [ "front-left:DT", "esp:D4", "green", [ "h-40", "v75", "h-180" ] ],
+    [ "front-left:SCK", "esp:D5", "blue", [ "h-55", "v95", "h-180" ] ],
+    [ "front-left:VCC", "esp:VIN", "red", [ "h-70", "v115", "h-180" ] ],
+    [ "front-left:GND", "esp:GND.2", "black", [ "h-85", "v135", "h-180" ] ],
+    [ "front-right:DT", "esp:D18", "green", [ "h-40", "v95", "h-180" ] ],
+    [ "front-right:SCK", "esp:D19", "blue", [ "h-55", "v115", "h-180" ] ],
+    [ "front-right:VCC", "esp:VIN", "red", [ "h-70", "v135", "h-180" ] ],
+    [ "front-right:GND", "esp:GND.1", "black", [ "h-85", "v155", "h-180" ] ],
+    [ "rear-left:DT", "esp:D26", "green", [ "h-40", "v115", "h-180" ] ],
+    [ "rear-left:SCK", "esp:D27", "blue", [ "h-55", "v135", "h-180" ] ],
+    [ "rear-left:VCC", "esp:VIN", "red", [ "h-70", "v155", "h-180" ] ],
+    [ "rear-left:GND", "esp:GND.2", "black", [ "h-85", "v175", "h-180" ] ],
+    [ "rear-right:DT", "esp:D32", "green", [ "h-40", "v135", "h-180" ] ],
+    [ "rear-right:SCK", "esp:D33", "blue", [ "h-55", "v155", "h-180" ] ],
+    [ "rear-right:VCC", "esp:VIN", "red", [ "h-70", "v175", "h-180" ] ],
+    [ "rear-right:GND", "esp:GND.1", "black", [ "h-85", "v195", "h-180" ] ],
+    [ "lcd:SDA", "esp:D21", "green", [ "v30", "h-20", "", "h-18" ] ],
+    [ "lcd:SCL", "esp:D22", "blue", [ "v42", "h-20", "", "h-18" ] ],
+    [ "lcd:VCC", "esp:VIN", "red", [ "v54", "h-20", "", "h-18" ] ],
+    [ "lcd:GND", "esp:GND.1", "black", [ "v66", "h-20", "", "h-18" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

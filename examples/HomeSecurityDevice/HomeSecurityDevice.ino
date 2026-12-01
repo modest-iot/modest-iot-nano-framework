@@ -32,6 +32,12 @@
 #include <memory>
 #include "ModestIoT.h"
 
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.h.example"
+#endif
+
 /** @name Top-Level Declarative Canvas */
 //@{
 
@@ -57,13 +63,13 @@ static const int BUZZER_PIN = 25;
 
 /** @name Network Configuration */
 //@{
-/** @brief Wi-Fi SSID for the home network. */
-static const char* WIRELESS_SSID = "HomeSecurity_Network";
-/** @brief Wi-Fi password for the home network. */
-static const char* WIRELESS_PASSWORD = "SecureHomePass2026";
+/** @brief Wi-Fi SSID configured in the ignored local secrets header. */
+static const char* WIRELESS_SSID = ExampleSecrets::WIFI_SSID;
+/** @brief Wi-Fi password configured in the ignored local secrets header. */
+static const char* WIRELESS_PASSWORD = ExampleSecrets::WIFI_PASSWORD;
 /** @brief MQTT broker IP address. */
 static const char* MQTT_BROKER_IP = "192.168.1.200";
-/** @brief MQTT broker port. */
+/** @brief Plaintext demo MQTT port; restrict this example to an isolated trusted network. */
 static const uint16_t MQTT_BROKER_PORT = 1883;
 /** @brief MQTT topic for publishing security alerts. */
 static const char* MQTT_PUBLISH_TOPIC = "security/home/alerts";
@@ -251,7 +257,9 @@ public:
             &pirSensor, PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER, CHANGE);
 
         // Launch internal background task workers
-        initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            return;
+        }
     }
 
     /**
@@ -261,7 +269,10 @@ public:
      * firmware version, serial logging, Wi-Fi transport, and MQTT broker
      * setup. Called from `setup()` after construction.
      */
-    void start() {
+    bool start() {
+        if (!isAsynchronousEngineStarted()) {
+            return false;
+        }
         Device::setFirmwareVersion(HOME_SECURITY_FIRMWARE_VERSION);
         Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " Initializing home security system...").c_str());
 
@@ -275,6 +286,7 @@ public:
             MQTT_PUBLISH_TOPIC,
             MQTT_CLIENT_ID
         );
+        return true;
     }
 
     ~HomeSecurityDevice() override {
@@ -347,13 +359,21 @@ static HomeSecurityDevice* homeSecurityApplication = nullptr;
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
 
+    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0') {
+        Serial.println("[HomeSecurityDevice] Configure Wi-Fi credentials in local secrets.h; do not commit it.");
+        return;
+    }
+
     homeSecurityApplication = new HomeSecurityDevice(
         WATER_LEAK_SENSOR_PIN,
         DOOR_WINDOW_SENSOR_PIN,
         PIR_SENSOR_PIN,
         BUZZER_PIN
     );
-    homeSecurityApplication->start();
+    if (!homeSecurityApplication->start()) {
+        Serial.println("[HomeSecurityDevice] Startup failed; monitoring was not started.");
+        return;
+    }
 
     Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " System armed. Monitoring...").c_str());
 }

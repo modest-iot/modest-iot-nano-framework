@@ -8,9 +8,37 @@
 
 #include "Arduino.h"
 #include "WiFi.h"
+#include "WiFiClientSecure.h"
 #include "WiFiConnectivityDriver.h"
 #include <cassert>
 #include <cstdio>
+
+void testSecureSocketRequiresCaCertificate() {
+    WiFiClientSecure::resetMockState();
+    WiFiConnectivityDriver driver("test_ssid", "test_password");
+    assert(driver.getSecureNetworkSocket() == nullptr);
+    assert(!driver.configureSecureSocket(nullptr));
+    assert(!driver.configureSecureSocket(""));
+    assert(driver.getSecureNetworkSocket() == nullptr);
+
+    const char caCertificate[] = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----";
+    assert(driver.configureSecureSocket(caCertificate));
+    assert(driver.getSecureNetworkSocket() != nullptr);
+    assert(driver.getSecureNetworkSocket()->isCertificateValidationEnabled());
+    assert(WiFiClientSecure::lastCaCertificate == caCertificate);
+    assert(!WiFiClientSecure::insecureModeEnabled);
+}
+
+void testInsecureSocketConfigurationExplicitlyDisablesValidation() {
+    WiFiClientSecure::resetMockState();
+    WiFiConnectivityDriver driver("test_ssid", "test_password");
+    assert(driver.getSecureNetworkSocket() == nullptr);
+    assert(driver.configureInsecureSocket());
+    assert(driver.getSecureNetworkSocket() != nullptr);
+    assert(!driver.getSecureNetworkSocket()->isCertificateValidationEnabled());
+    assert(WiFiClientSecure::insecureModeEnabled);
+    assert(WiFiClientSecure::lastCaCertificate == nullptr);
+}
 
 int main() {
     std::printf("Running WiFiConnectivityDriver tests...\n");
@@ -134,6 +162,11 @@ int main() {
         assert(WiFiClass::beginCallCount == afterFirstConnect + 1); // Retried
         std::printf("  [PASS] connect() respects reconnect interval\n");
     }
+
+    testSecureSocketRequiresCaCertificate();
+    std::printf("  [PASS] Validated TLS socket requires a CA certificate\n");
+    testInsecureSocketConfigurationExplicitlyDisablesValidation();
+    std::printf("  [PASS] Insecure TLS socket requires explicit configuration\n");
 
     std::printf("All WiFiConnectivityDriver tests passed successfully!\n");
     return 0;

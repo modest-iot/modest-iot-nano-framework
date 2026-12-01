@@ -1,0 +1,74 @@
+name: Cold Chain cargo and door behavior
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[ColdChainMonitor] Cold chain monitoring active."
+  - wait-serial: "[ColdChainMonitor] Load-cell weight: 0.0 g"
+  - expect-pin:
+      part-id: esp
+      name: D32
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - set-control:
+      part-id: scale
+      name: load
+      value: 1.0
+  - wait-serial: "[ColdChainMonitor] Load-cell weight: 1000.0 g"
+  - set-control:
+      part-id: scale
+      name: load
+      value: 19.3
+  - wait-serial: "[ColdChainMonitor] Load-cell weight: 19300.0 g"
+  - set-control:
+      part-id: door
+      name: doorOpen
+      value: 1
+  - wait-serial: "[ColdChainMonitor] Door opened."
+  - expect-pin:
+      part-id: esp
+      name: D32
+      value: 1
+  - delay: 500ms
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - set-control:
+      part-id: door
+      name: doorOpen
+      value: 0
+  - wait-serial: "[ColdChainMonitor] Door closed."
+  - delay: 200ms
+  - set-control:
+      part-id: scale
+      name: load
+      value: 0.0
+  - wait-serial: "[ColdChainMonitor] Load-cell weight: 0.0 g"
+  - set-control:
+      part-id: door
+      name: doorOpen
+      value: 1
+  - wait-serial: "[ColdChainMonitor] *** ENERGY SAVE: Door open, bay empty — cooler relay OFF. ***"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - set-control:
+      part-id: door
+      name: doorOpen
+      value: 0
+  - wait-serial: "[ColdChainMonitor] Door closed."
+  - delay: 200ms
+  - set-control:
+      part-id: scale
+      name: load
+      value: 1.0
+  - wait-serial: "[ColdChainMonitor] Load-cell weight: 1000.0 g"
+  - delay: 1500ms
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0

@@ -22,23 +22,45 @@
  * - Loop-less, event-driven asynchronous execution via `initializeAsynchronousEngine()`
  *
  * @par Flashing via OTA
- * 1. First, flash the device normally via USB.
- * 2. Note the IP address printed to Serial.
- * 3. In Arduino IDE, select the device from Tools > Port (it appears as
- *    "modest-iot-ota.local" or by IP address).
- * 4. Upload new firmware as usual — the IDE uses OTA automatically.
+ * 1. Generate a signing key pair and place the generated public_key.h beside this sketch.
+ * 2. Flash the initial firmware over USB so the public verifier is installed.
+ * 3. Sign subsequent application binaries with the matching private key.
+ * 4. Upload the signed artifact with the ESP32 core's espota.py tool.
+ *
+ * Standard IDE network uploads send unsigned images and are rejected; see README.md
+ * for the key-generation, signing, and upload commands.
  *
  * @date 2026-11-15
  * @version 1.1
  */
 
 #include <Arduino.h>
+#include <atomic>
+#include <cstring>
 #include <ModestIoT.h>
+
+#if defined(UPDATE_SIGN) && __has_include("public_key.h")
+#include <Updater_Signing.h>
+#include "public_key.h"
+#define OTA_SIGNATURE_VERIFIER_AVAILABLE 1
+#else
+#define OTA_SIGNATURE_VERIFIER_AVAILABLE 0
+#endif
+
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+namespace ExampleSecrets {
+static const char WIFI_SSID[] = "";
+static const char WIFI_PASSWORD[] = "";
+static const char OTA_PASSWORD[] = "";
+}
+#endif
 
 /** @name Network Configuration */
 //@{
-static const char* WIRELESS_SSID = "ModestIoT_Network";
-static const char* WIRELESS_PASSWORD = "SecureMesh2026";
+static const char* WIRELESS_SSID = ExampleSecrets::WIFI_SSID;
+static const char* WIRELESS_PASSWORD = ExampleSecrets::WIFI_PASSWORD;
 //@} // Network Configuration
 
 /** @name OTA Configuration */
@@ -47,7 +69,9 @@ static const char* WIRELESS_PASSWORD = "SecureMesh2026";
 static const char* OTA_HOSTNAME = "modest-iot-ota";
 
 /** @brief Password required for OTA update authentication. */
-static const char* OTA_PASSWORD = "ota-secret-2026";
+static const char* OTA_PASSWORD = ExampleSecrets::OTA_PASSWORD;
+/** @brief Minimum recommended OTA password length for this example. */
+static constexpr size_t OTA_PASSWORD_MINIMUM_LENGTH = OtaUpdateHandler::MINIMUM_PASSWORD_LENGTH_IN_BYTES;
 //@} // OTA Configuration
 
 /** @name Sensor Configuration */
@@ -61,6 +85,9 @@ static const uint8_t HARDWARE_TIMER_CHANNEL_INDEX = 0;
 //@{
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 static const unsigned long CONNECTION_TIMEOUT_IN_MILLISECONDS = 15000;
+static constexpr unsigned long INITIAL_SENSOR_HEALTH_CHECK_TIMEOUT_IN_MILLISECONDS =
+    TELEMETRY_POLLING_INTERVAL_IN_MILLISECONDS * 2;
+static constexpr unsigned long SENSOR_HEALTH_CHECK_POLLING_INTERVAL_IN_MILLISECONDS = 100;
 //@} // Timing Configuration
 
 /** @name Framework Configuration */
@@ -86,6 +113,18 @@ static const size_t SERIAL_OUTPUT_BUFFER_SIZE = 128;
 class OtaUpdateDevice : public Device {
 private:
     DhtSensor dhtSensor;
+    std::atomic<bool> initialSensorReadingReceived{false};
+
+    bool waitForInitialSensorReading(const unsigned long timeoutInMilliseconds) const {
+        const unsigned long waitStartedAt = millis();
+        while (!initialSensorReadingReceived.load(std::memory_order_acquire)) {
+            if (millis() - waitStartedAt >= timeoutInMilliseconds) {
+                return false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(SENSOR_HEALTH_CHECK_POLLING_INTERVAL_IN_MILLISECONDS));
+        }
+        return true;
+    }
 
 protected:
     void processQueuedTelemetryData(const TelemetryPackage* rawQueueItemPayload) const override {
@@ -116,7 +155,9 @@ public:
         // the engine start guard rejects any registration after the engine is running.
         appendSensorToScheduler(&dhtSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
 
-        initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
+        if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
+            return;
+        }
     }
 
     ~OtaUpdateDevice() override {
@@ -130,6 +171,7 @@ public:
      */
     void on(Event event) override {
         if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
+            initialSensorReadingReceived.store(true, std::memory_order_release);
             char buffer[SERIAL_OUTPUT_BUFFER_SIZE];
             snprintf(buffer, sizeof(buffer),
                      "%s Temp: %.1f°C, Humidity: %.1f%%",
@@ -148,10 +190,23 @@ public:
      * @param hostname The device hostname for OTA discovery.
      * @param password The password required for OTA authentication.
      */
-    void configureOtaUpdate(const char* hostname, const char* password) {
-        OtaUpdateHandler::begin(hostname);
+    bool configureOtaUpdate(const char* hostname, const char* password) {
+        if (password == nullptr || strlen(password) < OTA_PASSWORD_MINIMUM_LENGTH) {
+            Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) + " OTA password must be at least 16 characters.").c_str());
+            return false;
+        }
+#if OTA_SIGNATURE_VERIFIER_AVAILABLE
+        static UpdaterRSAVerifier signatureVerifier(PUBLIC_KEY, PUBLIC_KEY_LEN, HASH_SHA256);
+        if (!OtaUpdateHandler::configureSignatureVerification(signatureVerifier)) {
+            Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) + " Could not configure OTA signature verification.").c_str());
+            return false;
+        }
+#else
+        Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) +
+                        " Signed OTA requires UPDATE_SIGN and a generated public_key.h.").c_str());
+        return false;
+#endif
         OtaUpdateHandler::setPassword(password);
-
         OtaUpdateHandler::onProgress([](uint32_t progressInNumberOfBytesWritten,
                                          uint32_t totalNumberOfBytes) {
             float percent = static_cast<float>(progressInNumberOfBytesWritten)
@@ -173,9 +228,16 @@ public:
             Serial.println((String("\n") + OTA_UPDATE_DEVICE_LOG_PREFIX + " OTA Update ended.").c_str());
         });
 
+        if (!OtaUpdateHandler::begin(hostname)) {
+            Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) +
+                            " OTA refused to start without its password and signature verifier.").c_str());
+            return false;
+        }
+
         Serial.printf("%s OTA updates enabled on hostname: %s\n",
                       OTA_UPDATE_DEVICE_LOG_PREFIX, hostname);
         Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) + " To update firmware, select this device from Arduino IDE > Tools > Port").c_str());
+        return true;
     }
 
     /**
@@ -193,6 +255,9 @@ public:
                 const char* password,
                 unsigned long connectionTimeoutInMilliseconds)
     {
+        if (!isAsynchronousEngineStarted()) {
+            return false;
+        }
         // Set firmware version for fleet management in telemetry
         Device::setFirmwareVersion("MOD-OTA-01 FW 1.0.0");
 
@@ -207,10 +272,14 @@ public:
                       OTA_UPDATE_DEVICE_LOG_PREFIX,
                       transport.getLocalIpAddress().toString().c_str());
 
-        // Configure OTA updates
-        configureOtaUpdate(hostname, password);
+        if (!waitForInitialSensorReading(INITIAL_SENSOR_HEALTH_CHECK_TIMEOUT_IN_MILLISECONDS)) {
+            Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) +
+                            " Initial DHT22 health check failed; OTA will not be enabled.").c_str());
+            return false;
+        }
 
-        return true;
+        // Configure OTA updates
+        return configureOtaUpdate(hostname, password);
     }
 };
 
@@ -220,8 +289,40 @@ public:
 static WiFiConnectivityDriver* transportDriver = nullptr;
 static OtaUpdateDevice* otaDeviceApplication = nullptr;
 
+static void validateFirmwareAfterStartup(const bool applicationHealthChecksPassed) {
+    switch (OtaUpdateHandler::validateRunningFirmware(applicationHealthChecksPassed)) {
+        case OtaBootValidationResult::NotPendingVerification:
+            break;
+        case OtaBootValidationResult::Confirmed:
+            Serial.println("[OtaUpdateDevice] New firmware passed startup checks and was confirmed.");
+            break;
+        case OtaBootValidationResult::RollbackRequested:
+            Serial.println("[OtaUpdateDevice] Startup checks failed; requesting firmware rollback.");
+            break;
+        case OtaBootValidationResult::Unsupported:
+            Serial.println("[OtaUpdateDevice] ESP-IDF application rollback is not enabled in this build.");
+            break;
+        case OtaBootValidationResult::Failed:
+            Serial.println("[OtaUpdateDevice] Could not validate the running firmware image.");
+            break;
+    }
+}
+
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
+
+#if !OTA_SIGNATURE_VERIFIER_AVAILABLE
+    Serial.println("[OtaUpdateDevice] Signed OTA is disabled: enable UPDATE_SIGN and provide public_key.h.");
+    validateFirmwareAfterStartup(false);
+    return;
+#endif
+
+    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0' ||
+        strlen(OTA_PASSWORD) < OTA_PASSWORD_MINIMUM_LENGTH) {
+        Serial.println("[OtaUpdateDevice] Configure Wi-Fi and a unique 16+ character OTA password in local secrets.h.");
+        validateFirmwareAfterStartup(false);
+        return;
+    }
 
     transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
 
@@ -234,8 +335,11 @@ void setup() {
     if (!otaDeviceApplication->start(*transportDriver, OTA_HOSTNAME, OTA_PASSWORD,
                                      CONNECTION_TIMEOUT_IN_MILLISECONDS)) {
         Serial.println((String(OTA_UPDATE_DEVICE_LOG_PREFIX) + " Device startup failed.").c_str());
+        validateFirmwareAfterStartup(false);
         return;
     }
+
+    validateFirmwareAfterStartup(true);
 }
 
 void loop() {

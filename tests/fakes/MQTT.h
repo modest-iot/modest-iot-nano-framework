@@ -50,6 +50,7 @@ public:
     static inline std::string lastSubscribeTopic = "";
     static inline int lastSubscribeQos = 0;
     static inline bool simulateSubscribeFailure = false;
+    static inline int lastTimeoutMilliseconds = 0;
     static inline std::string pendingMessageTopic = "";
     static inline std::string pendingMessagePayload = "";
     static inline bool hasPendingMessage = false;
@@ -69,6 +70,7 @@ public:
         lastSubscribeTopic.clear();
         lastSubscribeQos = 0;
         simulateSubscribeFailure = false;
+        lastTimeoutMilliseconds = 0;
         pendingMessageTopic.clear();
         pendingMessagePayload.clear();
         hasPendingMessage = false;
@@ -119,6 +121,10 @@ public:
     void disconnect() {
         isBrokerConnected = false;
         lastErrorCode = MQTT_DISCONNECTED;
+    }
+
+    void setTimeout(int timeoutMilliseconds) {
+        lastTimeoutMilliseconds = timeoutMilliseconds;
     }
 
     /**
