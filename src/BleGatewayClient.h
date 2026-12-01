@@ -29,6 +29,9 @@ private:
     std::atomic<uint32_t> sendsFailedCount; ///< Failed telemetry transmissions.
 
     static constexpr size_t SERIALIZATION_BUFFER_SIZE = 512; ///< Maximum serialized payload size in bytes.
+    static constexpr size_t NEWLINE_TERMINATOR_LENGTH = 1;
+    static constexpr size_t BUFFER_NULL_TERMINATOR_RESERVE = 1;
+    static constexpr char JSON_LINES_TERMINATOR = '\n';
     char serializationBuffer[SERIALIZATION_BUFFER_SIZE]; ///< Fixed-size buffer for JSON serialization.
 
     /**
