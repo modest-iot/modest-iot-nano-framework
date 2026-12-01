@@ -19,8 +19,8 @@
  * - `setColor()` and `SET_COLOR_COMMAND` for RgbLed color changes
  * - Fault detection with `setFaultThreshold()` for sensor health monitoring
  * - `SENSOR_FAULT_EVENT_IDENTIFIER` and `SENSOR_RECOVERED_EVENT_IDENTIFIER` for fault handling
- * - Threshold-based alarm logic with hysteresis
- * - Loop-less, event-driven asynchronous execution via `initializeAsynchronousEngine()`
+ * - Threshold-based alarm logic with scheduled nonblocking warning pulses
+ * - Asynchronous sensor sampling with a lightweight foreground buzzer-output service
  *
  * @par Alarm states:
  * - Normal (>4°C): LED green, no alarm
@@ -41,19 +41,21 @@ static constexpr float FREEZE_ALARM_THRESHOLD = 2.0f;    ///< Critical level: pi
 //@{
 static constexpr unsigned long BUZZER_WARNING_DURATION_IN_MILLISECONDS = 200;  ///< Buzzer on duration for warning.
 static constexpr unsigned long BUZZER_WARNING_INTERVAL_IN_MILLISECONDS = 2000; ///< Interval between warning beeps.
+static constexpr int WARNING_BUZZER_FREQUENCY_IN_HERTZ = 2000; ///< Frequency for intermittent warning beeps.
 //@} // Alarm Timing
 
 /** @brief Sampler event queue length for pipe temperature monitoring. */
 static const int SAMPLER_QUEUE_LENGTH = 10;
 
 #include <Arduino.h>
+#include <atomic>
 #include "ModestIoT.h"
 
 /** @brief Serial communication baud rate. */
 static const unsigned long SERIAL_BAUD_RATE = 115200;
 
-/** @brief Delay in the main loop when no work is pending. */
-static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
+/** @brief Maximum wait between nonblocking buzzer deadline checks. */
+static const unsigned long OUTPUT_SERVICE_INTERVAL_IN_MILLISECONDS = 10;
 
 /** @name Serial Output Configuration */
 //@{
@@ -73,42 +75,136 @@ static const char* PIPE_TEMPERATURE_MONITOR_LOG_PREFIX = "[PipeTemperatureMonito
  */
 class PipeTemperatureMonitor : public Device {
 private:
+    enum class AlarmState : uint8_t {
+        Normal,
+        Warning,
+        Critical,
+        SensorFault
+    };
+
     OneWireTemperatureSensor pipeSensor;
     RgbLed statusLed;
     Buzzer alarmBuzzer;
-
-    bool alarmActive; ///< Whether the critical alarm is currently sounding.
+    std::atomic<AlarmState> requestedAlarmState;
+    AlarmState lastReportedAlarmState;
+    AlarmState appliedAlarmState;
+    uint32_t lastWarningBeepAt;
+    uint32_t warningPulseOffAt;
+    bool warningPulseActive;
+    bool warningCycleInitialized;
+    bool buzzerIsOn;
+    bool outputStateInitialized;
 
     /**
      * @brief Updates the LED color and buzzer state based on current temperature.
      * @param temperatureInCelsius Current pipe temperature reading.
      */
     void updateAlarmState(float temperatureInCelsius) {
+        AlarmState nextAlarmState;
         if (temperatureInCelsius < FREEZE_ALARM_THRESHOLD) {
-            // Critical: red LED, continuous buzzer
-            statusLed.setColor(RgbLed::RED);
-            statusLed.handle(RgbLed::SET_COLOR_COMMAND);
-            alarmBuzzer.handle(Buzzer::TURN_ON_COMMAND);
-            alarmActive = true;
-            Serial.println((String(PIPE_TEMPERATURE_MONITOR_LOG_PREFIX) + " CRITICAL: Pipe temperature below 2°C!").c_str());
+            nextAlarmState = AlarmState::Critical;
         } else if (temperatureInCelsius < FREEZE_WARNING_THRESHOLD) {
-            // Warning: yellow LED, intermittent buzzer
-            statusLed.setColor(RgbLed::YELLOW);
-            statusLed.handle(RgbLed::SET_COLOR_COMMAND);
-            alarmBuzzer.handle(Buzzer::TURN_ON_COMMAND);
-            delay(BUZZER_WARNING_DURATION_IN_MILLISECONDS);
-            alarmBuzzer.handle(Buzzer::TURN_OFF_COMMAND);
-            alarmActive = false;
-            Serial.println((String(PIPE_TEMPERATURE_MONITOR_LOG_PREFIX) + " WARNING: Pipe temperature below 4°C").c_str());
+            nextAlarmState = AlarmState::Warning;
         } else {
-            // Normal: green LED, no alarm
-            statusLed.setColor(RgbLed::GREEN);
-            statusLed.handle(RgbLed::SET_COLOR_COMMAND);
-            alarmBuzzer.handle(Buzzer::TURN_OFF_COMMAND);
-            alarmActive = false;
-            Serial.printf("%s Normal: Pipe temperature %.1f°C\n",
-                          PIPE_TEMPERATURE_MONITOR_LOG_PREFIX,
-                          temperatureInCelsius);
+            nextAlarmState = AlarmState::Normal;
+        }
+
+        if (nextAlarmState != lastReportedAlarmState) {
+            switch (nextAlarmState) {
+                case AlarmState::Normal:
+                    statusLed.setColor(RgbLed::GREEN);
+                    statusLed.handle(RgbLed::SET_COLOR_COMMAND);
+                    Serial.printf("%s STATE=NORMAL; LED=GREEN; BUZZER=OFF\n",
+                                  PIPE_TEMPERATURE_MONITOR_LOG_PREFIX);
+                    break;
+                case AlarmState::Warning:
+                    statusLed.setColor(RgbLed::YELLOW);
+                    statusLed.handle(RgbLed::SET_COLOR_COMMAND);
+                    Serial.printf("%s STATE=WARNING; LED=YELLOW; BUZZER=INTERMITTENT\n",
+                                  PIPE_TEMPERATURE_MONITOR_LOG_PREFIX);
+                    break;
+                case AlarmState::Critical:
+                    statusLed.setColor(RgbLed::RED);
+                    statusLed.handle(RgbLed::SET_COLOR_COMMAND);
+                    Serial.printf("%s STATE=CRITICAL; LED=RED; BUZZER=CONTINUOUS\n",
+                                  PIPE_TEMPERATURE_MONITOR_LOG_PREFIX);
+                    break;
+                case AlarmState::SensorFault:
+                    break;
+            }
+            lastReportedAlarmState = nextAlarmState;
+        }
+        requestedAlarmState.store(nextAlarmState, std::memory_order_release);
+        Serial.printf("%s READING=%.1fC\n", PIPE_TEMPERATURE_MONITOR_LOG_PREFIX,
+                      temperatureInCelsius);
+    }
+
+    static bool isDeadlineReached(const uint32_t now, const uint32_t deadline) {
+        return static_cast<int32_t>(now - deadline) >= 0;
+    }
+
+    void serviceScheduledOutputs() {
+        const AlarmState requestedState = requestedAlarmState.load(std::memory_order_acquire);
+        const uint32_t now = static_cast<uint32_t>(millis());
+        const bool stateChanged = requestedState != appliedAlarmState || !outputStateInitialized;
+
+        if (stateChanged) {
+            appliedAlarmState = requestedState;
+            outputStateInitialized = true;
+            warningPulseActive = false;
+            warningCycleInitialized = false;
+            if (buzzerIsOn) {
+                alarmBuzzer.handle(Buzzer::TURN_OFF_COMMAND);
+                buzzerIsOn = false;
+            }
+        }
+
+        switch (requestedState) {
+            case AlarmState::Critical:
+                if (!buzzerIsOn) {
+                    alarmBuzzer.handle(Buzzer::TURN_ON_COMMAND);
+                    buzzerIsOn = true;
+                }
+                if (stateChanged) {
+                    Serial.printf("%s OUTPUT=BUZZER_CRITICAL_ON\n",
+                                  PIPE_TEMPERATURE_MONITOR_LOG_PREFIX);
+                }
+                break;
+            case AlarmState::Warning:
+                if (warningPulseActive && isDeadlineReached(now, warningPulseOffAt)) {
+                    alarmBuzzer.handle(Buzzer::TURN_OFF_COMMAND);
+                    warningPulseActive = false;
+                    buzzerIsOn = false;
+                    Serial.printf("%s OUTPUT=WARNING_BEEP_ENDED\n",
+                                  PIPE_TEMPERATURE_MONITOR_LOG_PREFIX);
+                }
+                if (!warningPulseActive &&
+                    (!warningCycleInitialized ||
+                     now - lastWarningBeepAt >= BUZZER_WARNING_INTERVAL_IN_MILLISECONDS)) {
+                    alarmBuzzer.setTone(WARNING_BUZZER_FREQUENCY_IN_HERTZ,
+                                        BUZZER_WARNING_DURATION_IN_MILLISECONDS);
+                    alarmBuzzer.handle(Buzzer::PLAY_TONE_COMMAND);
+                    lastWarningBeepAt = now;
+                    warningPulseOffAt = now + BUZZER_WARNING_DURATION_IN_MILLISECONDS;
+                    warningPulseActive = true;
+                    warningCycleInitialized = true;
+                    buzzerIsOn = true;
+                    Serial.printf("%s OUTPUT=WARNING_BEEP_STARTED\n",
+                                  PIPE_TEMPERATURE_MONITOR_LOG_PREFIX);
+                }
+                break;
+            case AlarmState::Normal:
+            case AlarmState::SensorFault:
+                if (buzzerIsOn) {
+                    alarmBuzzer.handle(Buzzer::TURN_OFF_COMMAND);
+                    buzzerIsOn = false;
+                }
+                warningPulseActive = false;
+                if (stateChanged) {
+                    Serial.printf("%s OUTPUT=BUZZER_OFF\n",
+                                  PIPE_TEMPERATURE_MONITOR_LOG_PREFIX);
+                }
+                break;
         }
     }
 
@@ -141,7 +237,15 @@ public:
           pipeSensor(dataPin, this),
           statusLed(redPin, greenPin, bluePin, false, this),
           alarmBuzzer(buzzerPin, this),
-          alarmActive(false)
+          requestedAlarmState(AlarmState::Normal),
+          lastReportedAlarmState(AlarmState::Normal),
+          appliedAlarmState(AlarmState::Normal),
+          lastWarningBeepAt(0),
+          warningPulseOffAt(0),
+          warningPulseActive(false),
+          warningCycleInitialized(false),
+          buzzerIsOn(false),
+          outputStateInitialized(false)
     {
         // Configure fault detection: 3 consecutive failures triggers fault event
         pipeSensor.setFaultThreshold(3);
@@ -173,10 +277,13 @@ public:
             Serial.printf("%s Sensor fault detected (source: %d)\n",
                           PIPE_TEMPERATURE_MONITOR_LOG_PREFIX,
                           event.sourceId);
-            // Flash red to indicate sensor fault
+            requestedAlarmState.store(AlarmState::SensorFault, std::memory_order_release);
+            lastReportedAlarmState = AlarmState::SensorFault;
+            // Solid red indicates a sensor fault until a valid reading recovers.
             statusLed.setColor(RgbLed::RED);
             statusLed.handle(RgbLed::SET_COLOR_COMMAND);
-            statusLed.handle(RgbLed::TOGGLE_LED_COMMAND);
+            Serial.printf("%s STATE=SENSOR_FAULT; LED=RED; BUZZER=OFF\n",
+                          PIPE_TEMPERATURE_MONITOR_LOG_PREFIX);
         } else if (event.identifier == Sensor::SENSOR_RECOVERED_EVENT_IDENTIFIER) {
             Serial.printf("%s Sensor recovered (source: %d)\n",
                           PIPE_TEMPERATURE_MONITOR_LOG_PREFIX,
@@ -203,6 +310,8 @@ public:
         statusLed.handle(RgbLed::SET_COLOR_COMMAND);
 
         Serial.println((String(PIPE_TEMPERATURE_MONITOR_LOG_PREFIX) + " Pipe freeze monitor online.").c_str());
+        Serial.printf("%s STATE=NORMAL; LED=GREEN; BUZZER=OFF\n",
+                      PIPE_TEMPERATURE_MONITOR_LOG_PREFIX);
         Serial.printf("%s Warning threshold: %.1f°C\n",
                       PIPE_TEMPERATURE_MONITOR_LOG_PREFIX,
                       FREEZE_WARNING_THRESHOLD);
@@ -210,6 +319,11 @@ public:
                       PIPE_TEMPERATURE_MONITOR_LOG_PREFIX,
                       FREEZE_ALARM_THRESHOLD);
         return true;
+    }
+
+    /** @brief Services scheduled buzzer transitions without blocking sensor sampling. */
+    void serviceOutputs() {
+        serviceScheduledOutputs();
     }
 };
 //@} // Application Mediator Implementation
@@ -248,9 +362,10 @@ void setup() {
 }
 
 void loop() {
-    // The master loop is completely clean and empty.
-    // The framework handles all timing, sensor sampling, and alarm control.
-    // vTaskDelay clarifies that this loop yields to FreeRTOS — the device is loopless.
-    vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_DELAY_IN_MILLISECONDS));
+    if (pipeTemperatureApplication != nullptr) {
+        pipeTemperatureApplication->serviceOutputs();
+    }
+    // Sensor sampling stays asynchronous; this short foreground tick only services buzzer deadlines.
+    vTaskDelay(pdMS_TO_TICKS(OUTPUT_SERVICE_INTERVAL_IN_MILLISECONDS));
 }
 //@} // Top-Level Declarative Canvas
