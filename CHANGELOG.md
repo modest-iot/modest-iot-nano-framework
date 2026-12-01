@@ -7,6 +7,7 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 ### Fixed
 - **Gateway and network diagnostics**: BLE send failures no longer claim retryable telemetry was dropped; standard telemetry queue eviction is reported at the eviction point; duplicate MQTT/HTTP serialization-failure summaries were removed in favor of the writer's specific overflow diagnostic; `size_t`/`int32_t` format specifiers are type-correct, and HTTP request logs omit endpoint URLs to avoid leaking query credentials.
 - **Named protocol and timing constants**: Replaced unnamed Wi-Fi reconnect/polling values, HTTP scheme/status bounds, JSON boolean token lengths, telemetry spool suffix length, and BLE newline buffer reservations with descriptive constants.
+- **Host FreeRTOS queue tests**: The fake now models bounded, synchronized FIFO ownership, allowing regressions to verify queued telemetry is destroyed at shutdown and packets are inspected only after dispatch transfers ownership; this closes an AddressSanitizer leak in the host suite.
 
 ### Added
 
