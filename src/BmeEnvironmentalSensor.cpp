@@ -54,8 +54,8 @@ BmeEnvironmentalSensor::BmeEnvironmentalSensor(I2cBus* bus, const int signalGpio
     , i2cAddress(i2cAddress)
     , digT1(0), digT2(0), digT3(0)
     , digP1(0), digP2(0), digP3(0), digP4(0)
-    , digP5(0), digP6(0), digP7(0), digP8(0), digP9(0)
-    , digH1(0), digH2(0), digH3(0), digH4(0), digH5(0), digH6(0)
+    , digP5(0), digP6(0), digP7(0), digP8(0), digP9(0), digP10(0)
+    , digH1(0), digH2(0), digH3(0), digH4(0), digH5(0), digH6(0), digH7(0)
     , tFine(0)
     , cachedTemperatureInCelsius(INITIAL_CACHED_TEMPERATURE_IN_CELSIUS)
     , cachedHumidityInPercentage(INITIAL_CACHED_HUMIDITY_IN_PERCENTAGE)
@@ -190,6 +190,7 @@ bool BmeEnvironmentalSensor::readCalibrationData() {
     digP7 = static_cast<int16_t>(calibration[18] | (static_cast<uint16_t>(calibration[19]) << 8));
     digP8 = static_cast<int16_t>(calibration[20] | (static_cast<uint16_t>(calibration[21]) << 8));
     digP9 = static_cast<int16_t>(calibration[22] | (static_cast<uint16_t>(calibration[23]) << 8));
+    digP10 = 0;
 
     digH1 = calibration[25];
     digH2 = static_cast<int16_t>(humidity[0] | (static_cast<uint16_t>(humidity[1]) << 8));
@@ -202,12 +203,13 @@ bool BmeEnvironmentalSensor::readCalibrationData() {
     digH6 = rawHumidityCoefficientH6 <= 0x7F
                 ? static_cast<int8_t>(rawHumidityCoefficientH6)
                 : static_cast<int8_t>(static_cast<int16_t>(rawHumidityCoefficientH6) - 0x100);
+    digH7 = 0;
 
     return true;
 }
 
 bool BmeEnvironmentalSensor::readRawData(int32_t& rawTemperature, int32_t& rawPressure,
-                                         uint16_t& rawHumidity) const {
+                                         uint16_t& rawHumidity) {
     uint8_t data[BME_RAW_DATA_BYTE_COUNT]{};
     if (readBytes(BME_REGISTER_DATA, data, sizeof(data)).isInvalidOrIncomplete()) {
         return false;
@@ -270,7 +272,10 @@ float BmeEnvironmentalSensor::compensatePressure(const int32_t rawPressure) cons
 
     float temp1 = static_cast<float>(digP9) * pressure * pressure / BME_PRESS_OVERFLOW_PROTECTION;
     float temp2 = pressure * static_cast<float>(digP8) / BME_PRESS_COMPENSATION_SCALE_15;
-    pressure = pressure + (temp1 + temp2 + static_cast<float>(digP7)) / BME_PRESS_DIVISOR_16;
+    const float temp3 = (pressure / BME_PRESS_P10_DIVISOR) * (pressure / BME_PRESS_P10_DIVISOR) *
+                        (pressure / BME_PRESS_P10_DIVISOR) * static_cast<float>(digP10) / BME_PRESS_P10_SCALE;
+    pressure = pressure + (temp1 + temp2 + temp3 +
+                           (static_cast<float>(digP7) * BME_PRESS_P7_SCALE)) / BME_PRESS_DIVISOR_16;
 
     return pressure / BME_PRESS_TO_HECTOPASCALS;
 }

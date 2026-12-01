@@ -85,12 +85,14 @@ protected:
     int16_t digP7;  ///< Pressure calibration coefficient P7.
     int16_t digP8;  ///< Pressure calibration coefficient P8.
     int16_t digP9;  ///< Pressure calibration coefficient P9.
-    uint8_t digH1;  ///< Humidity calibration coefficient H1.
+    uint8_t digP10; ///< BME680 pressure calibration coefficient P10; zero for BME280.
+    uint16_t digH1; ///< Humidity calibration coefficient H1.
     int16_t digH2;  ///< Humidity calibration coefficient H2.
-    uint8_t digH3;  ///< Humidity calibration coefficient H3.
+    int16_t digH3;  ///< Humidity calibration coefficient H3.
     int16_t digH4;  ///< Humidity calibration coefficient H4.
     int16_t digH5;  ///< Humidity calibration coefficient H5.
     uint8_t digH6;  ///< Humidity calibration coefficient H6.
+    int8_t digH7;   ///< BME680 humidity calibration coefficient H7; zero for BME280.
     //@} // BME Factory Calibration Coefficients
 
     int32_t tFine; ///< Internal temperature for compensation (5 Q8 format).
@@ -181,6 +183,9 @@ protected:
     static constexpr float BME_PRESS_OVERFLOW_PROTECTION = 2147483648.0f;
     static constexpr float BME_PRESS_DIVISOR_16 = 16.0f;
     static constexpr float BME_PRESS_TO_HECTOPASCALS = 100.0f;
+    static constexpr float BME_PRESS_P10_SCALE = 131072.0f;
+    static constexpr float BME_PRESS_P10_DIVISOR = 256.0f;
+    static constexpr float BME_PRESS_P7_SCALE = 128.0f;
 
     /// BME humidity compensation constants (identical for BME280 and BME680).
     static constexpr float BME_HUMID_COMPENSATION_OFFSET = 76800.0f;
@@ -209,7 +214,7 @@ protected:
      *          Subclasses that need additional coefficients (e.g., gas) should
      *          extend this method or read them separately.
      */
-    [[nodiscard]] bool readCalibrationData();
+    [[nodiscard]] virtual bool readCalibrationData();
 
     /**
      * @brief Reads raw temperature, pressure, and humidity data.
@@ -218,7 +223,7 @@ protected:
      * @param rawHumidity Output receiving raw humidity (16-bit).
      * @return @c true if all 8 data bytes were read successfully.
      */
-    bool readRawData(int32_t& rawTemperature, int32_t& rawPressure, uint16_t& rawHumidity) const;
+    virtual bool readRawData(int32_t& rawTemperature, int32_t& rawPressure, uint16_t& rawHumidity);
 
     /**
      * @brief Compensates raw temperature reading.
@@ -242,7 +247,7 @@ protected:
      * @return Compensated humidity in percentage.
      * @details Requires tFine to be set by compensateTemperature first.
      */
-    float compensateHumidity(uint16_t rawHumidity) const;
+    virtual float compensateHumidity(uint16_t rawHumidity) const;
 
 public:
     /// Default BME address when SDO is low.
