@@ -10,6 +10,10 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ### Added
 
+#### VibrationMonitor Wokwi Behavioral Coverage
+- **examples/VibrationMonitor/**: Added a controllable MPU6050 circuit and automation scenario for normal, anomaly, and recovery inference paths. Converted all six g-force statistics to the model's documented `g × 1000` feature scale before controller quantization; the scenario reproduced the missing anomaly before this correction and passed afterward.
+- Documented that steady Wokwi controls verify the software path only, and the example's one-second sampling is not suitable for typical machinery-vibration measurement.
+
 #### Concurrent Diagnostics and Version-Metadata Isolation
 - **src/Device.h/.cpp**: Made diagnostic counters, telemetry sequence allocation, and gateway registration safe for concurrent producer, network, and diagnostics access. Direct access to the gateway field is replaced by `setTelemetryGateway()` / `getTelemetryGateway()`; the atomic pointer snapshot does not take ownership or protect object lifetime. Diagnostics use worker-published stack-watermark snapshots rather than querying task handles during shutdown, and report race-free counters without claiming a transactionally consistent multi-counter snapshot.
 - **src/TelemetryPackage.h**: Copies schema and firmware version metadata into package-owned storage so caller buffers may be changed or released after assignment.
