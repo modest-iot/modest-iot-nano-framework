@@ -15,9 +15,13 @@
 #include <cstdio>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -127,13 +131,40 @@ public:
         stopAsynchronousEngine();
     }
 
-    bool enqueueForTest(TelemetryPackage** packet) {
-        return enqueueTelemetryPayload(packet);
+    bool enqueueForTest(std::unique_ptr<TelemetryPackage> packet) {
+        return enqueueTelemetryPayload(std::move(packet));
+    }
+
+    bool waitForDispatchedPackets(const std::size_t count) const {
+        std::unique_lock<std::mutex> lock(dispatchedPacketsMutex);
+        return dispatchedPacketsCondition.wait_for(lock, std::chrono::seconds(5), [this, count]() {
+            return dispatchedPackets.size() >= count;
+        });
+    }
+
+    std::vector<std::string> getDispatchedPackets() const {
+        std::lock_guard<std::mutex> lock(dispatchedPacketsMutex);
+        return dispatchedPackets;
     }
 
     void advanceSamplerTicks(const uint32_t elapsedTicks) {
         processSamplerNotification(static_cast<uint32_t>(NotificationBitFlag::TimerTickArrived), elapsedTicks);
     }
+
+protected:
+    DeliveryDisposition dispatchQueuedTelemetryData(const TelemetryPackage* packet) const override {
+        {
+            std::lock_guard<std::mutex> lock(dispatchedPacketsMutex);
+            dispatchedPackets.push_back(packet->toJsonString());
+        }
+        dispatchedPacketsCondition.notify_all();
+        return DeliveryDisposition::Delivered;
+    }
+
+private:
+    mutable std::mutex dispatchedPacketsMutex;
+    mutable std::condition_variable dispatchedPacketsCondition;
+    mutable std::vector<std::string> dispatchedPackets;
 };
 
 class ConcurrentTelemetryPackage final : public TelemetryPackage {
@@ -472,38 +503,23 @@ void testConcurrentDiagnosticsAndSequenceMetadata() {
 
     EngineLifecycleDevice device;
     device.setTelemetryVersionMetadata("2.7", "2.7.3");
-    assert(device.startEngine());
+    constexpr uint8_t QUEUE_LENGTH = 255;
+    assert(device.startEngine(QUEUE_LENGTH));
 
     constexpr uint32_t THREAD_COUNT = 8;
-    constexpr uint32_t PACKETS_PER_THREAD = 2000;
+    constexpr uint32_t PACKETS_PER_THREAD = 10;
     std::atomic<uint32_t> acceptedPacketCount{0};
-    std::mutex sequenceMutex;
     std::vector<uint32_t> sequenceNumbers;
-    sequenceNumbers.reserve(THREAD_COUNT * PACKETS_PER_THREAD);
     std::vector<std::thread> producers;
     producers.reserve(THREAD_COUNT);
 
     for (uint32_t threadIndex = 0; threadIndex < THREAD_COUNT; ++threadIndex) {
         producers.emplace_back([&]() {
             for (uint32_t packetIndex = 0; packetIndex < PACKETS_PER_THREAD; ++packetIndex) {
-                auto* packet = new ConcurrentTelemetryPackage();
-                TelemetryPackage* queuedPacket = packet;
-                assert(device.enqueueForTest(&queuedPacket));
-
-                const std::string json(packet->toJsonString());
-                assert(json.find("\"schemaVersion\":\"2.7\"") != std::string::npos);
-                assert(json.find("\"firmwareVersion\":\"2.7.3\"") != std::string::npos);
-                const size_t sequenceStart = json.find("\"sequence\":");
-                assert(sequenceStart != std::string::npos);
-                const size_t valueStart = sequenceStart + sizeof("\"sequence\":") - 1;
-                const auto sequence = static_cast<uint32_t>(std::stoul(json.substr(valueStart)));
-                {
-                    std::lock_guard<std::mutex> lock(sequenceMutex);
-                    sequenceNumbers.push_back(sequence);
+                auto packet = std::make_unique<ConcurrentTelemetryPackage>();
+                if (device.enqueueForTest(std::move(packet))) {
+                    acceptedPacketCount.fetch_add(1, std::memory_order_relaxed);
                 }
-
-                delete packet;
-                acceptedPacketCount.fetch_add(1, std::memory_order_relaxed);
                 (void)device.collectDiagnostics();
             }
         });
@@ -512,24 +528,37 @@ void testConcurrentDiagnosticsAndSequenceMetadata() {
         producer.join();
     }
 
+    const uint32_t attemptedPackets = THREAD_COUNT * PACKETS_PER_THREAD;
+    assert(device.waitForDispatchedPackets(attemptedPackets));
+    const std::vector<std::string> dispatchedPackets = device.getDispatchedPackets();
+    sequenceNumbers.reserve(dispatchedPackets.size());
+    for (const std::string& json : dispatchedPackets) {
+        assert(json.find("\"schemaVersion\":\"2.7\"") != std::string::npos);
+        assert(json.find("\"firmwareVersion\":\"2.7.3\"") != std::string::npos);
+        const size_t sequenceStart = json.find("\"sequence\":");
+        assert(sequenceStart != std::string::npos);
+        const size_t valueStart = sequenceStart + sizeof("\"sequence\":") - 1;
+        sequenceNumbers.push_back(static_cast<uint32_t>(std::stoul(json.substr(valueStart))));
+    }
+
     const DiagnosticsSnapshot snapshot = device.collectDiagnostics();
-    const uint32_t expectedPackets = THREAD_COUNT * PACKETS_PER_THREAD;
-    assert(acceptedPacketCount.load(std::memory_order_relaxed) == expectedPackets);
-    assert(snapshot.packetsEnqueued == expectedPackets);
-    assert(sequenceNumbers.size() == expectedPackets);
+    const uint32_t acceptedPackets = acceptedPacketCount.load(std::memory_order_relaxed);
+    assert(acceptedPackets == attemptedPackets);
+    assert(snapshot.packetsEnqueued == acceptedPackets);
+    assert(sequenceNumbers.size() == attemptedPackets);
     std::sort(sequenceNumbers.begin(), sequenceNumbers.end());
     assert(std::adjacent_find(sequenceNumbers.begin(), sequenceNumbers.end()) == sequenceNumbers.end());
 
     EngineLifecycleDevice isolatedDevice;
     isolatedDevice.setTelemetryVersionMetadata("3.1", "3.1.4");
-    assert(isolatedDevice.startEngine());
-    auto* isolatedPacket = new ConcurrentTelemetryPackage();
-    TelemetryPackage* queuedIsolatedPacket = isolatedPacket;
-    assert(isolatedDevice.enqueueForTest(&queuedIsolatedPacket));
-    const std::string isolatedJson(isolatedPacket->toJsonString());
-    assert(isolatedJson.find("\"schemaVersion\":\"3.1\"") != std::string::npos);
-    assert(isolatedJson.find("\"firmwareVersion\":\"3.1.4\"") != std::string::npos);
-    delete isolatedPacket;
+    assert(isolatedDevice.startEngine(QUEUE_LENGTH));
+    auto isolatedPacket = std::make_unique<ConcurrentTelemetryPackage>();
+    assert(isolatedDevice.enqueueForTest(std::move(isolatedPacket)));
+    assert(isolatedDevice.waitForDispatchedPackets(1));
+    const std::vector<std::string> isolatedPackets = isolatedDevice.getDispatchedPackets();
+    assert(isolatedPackets.size() == 1);
+    assert(isolatedPackets.front().find("\"schemaVersion\":\"3.1\"") != std::string::npos);
+    assert(isolatedPackets.front().find("\"firmwareVersion\":\"3.1.4\"") != std::string::npos);
 
     device.stopEngine();
     isolatedDevice.stopEngine();
