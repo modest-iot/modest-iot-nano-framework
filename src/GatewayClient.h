@@ -12,6 +12,37 @@
 
 #include "ConnectivityDriver.h"
 #include "TelemetryPackage.h"
+#include <cstdint>
+
+/**
+ * @brief Result of handing a telemetry packet to a gateway or durable store.
+ * @ingroup gateway_module
+ */
+enum class DeliveryDisposition : uint8_t {
+    Delivered, ///< The remote transport confirmed delivery.
+    Retained, ///< A durable local store accepted responsibility for the packet.
+    RetryableFailure, ///< Delivery failed temporarily; retain and retry the packet.
+    PermanentFailure ///< The packet cannot be delivered and may be explicitly discarded.
+};
+
+constexpr uint32_t GATEWAY_INITIAL_RETRY_DELAY_IN_MILLISECONDS = 1000;
+constexpr uint32_t GATEWAY_MAX_RETRY_DELAY_IN_MILLISECONDS = 30000;
+
+/**
+ * @brief Returns the capped exponential delay for a zero-based retry attempt.
+ * @param retryAttempt Zero for the first retry, one for the second, and so on.
+ */
+constexpr uint32_t getGatewayRetryDelayInMilliseconds(const uint32_t retryAttempt) {
+    uint32_t delay = GATEWAY_INITIAL_RETRY_DELAY_IN_MILLISECONDS;
+    for (uint32_t attempt = 0;
+         attempt < retryAttempt && delay < GATEWAY_MAX_RETRY_DELAY_IN_MILLISECONDS;
+         ++attempt) {
+        delay = delay > GATEWAY_MAX_RETRY_DELAY_IN_MILLISECONDS / 2
+                    ? GATEWAY_MAX_RETRY_DELAY_IN_MILLISECONDS
+                    : delay * 2;
+    }
+    return delay;
+}
 
 /**
  * @brief Send success/failure counters for gateway diagnostics.
@@ -20,6 +51,7 @@
 struct GatewayStatistics {
     uint32_t sendsSucceeded = 0; ///< Successful telemetry transmissions.
     uint32_t sendsFailed = 0; ///< Failed telemetry transmissions.
+    uint32_t commandsRejected = 0; ///< Incoming commands rejected by bounded admission queues.
 };
 
 /**
@@ -49,6 +81,22 @@ public:
      * @runs_on{network}
      */
     virtual bool sendTelemetryRecord(const TelemetryPackage& telemetryPackage) = 0;
+
+    /**
+     * @brief Sends telemetry and reports whether it was delivered, retained, or failed.
+     * @param telemetryPackage The payload to serialize and transmit.
+     * @return Delivery disposition. Legacy gateways map `false` to a retryable failure.
+     *
+     * Subclasses may override this method to identify payloads that are permanently
+     * invalid. A remote acknowledgment may be ambiguous, so retrying can produce duplicates.
+     * @runs_on{network}
+     */
+    virtual DeliveryDisposition sendTelemetryRecordWithDisposition(
+        const TelemetryPackage& telemetryPackage) {
+        return sendTelemetryRecord(telemetryPackage)
+                   ? DeliveryDisposition::Delivered
+                   : DeliveryDisposition::RetryableFailure;
+    }
 
     /**
      * @brief Periodic background upkeep routine for network and session state (e.g. keep-alive ping).
