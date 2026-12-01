@@ -14,6 +14,7 @@
 #include "TelemetryPackage.h"
 #include "Device.h"
 #include <MQTT.h>   // MQTT Things (256dpi/arduino-mqtt), actively maintained replacement for PubSubClient
+#include <atomic>
 
 /**
  * @brief Gateway adapter that publishes `TelemetryPackage` payloads to an MQTT topic
@@ -23,6 +24,8 @@
 class MqttGatewayClient : public GatewayClient {
 private:
     MQTTClient mqttClient; ///< Underlying MQTT client instance (MQTT Things).
+    Client& networkSocket; ///< Non-owning stream used by the MQTT client.
+    uint16_t operationTimeoutMilliseconds = DEFAULT_OPERATION_TIMEOUT_MILLISECONDS;
 
     const char* clientIdentifier; ///< Unique client identifier.
     const char* publishTopic; ///< MQTT topic for publishing telemetry.
@@ -33,6 +36,8 @@ private:
 
     uint32_t sendsSucceededCount; ///< Successful telemetry transmissions.
     uint32_t sendsFailedCount; ///< Failed telemetry transmissions.
+    bool lastTelemetryFailurePermanent; ///< True when the last telemetry packet cannot succeed on retry.
+    std::atomic<uint32_t> commandsRejectedCount; ///< Incoming commands rejected by the target device.
     bool firstFailureLogged; ///< Tracks whether the first failure warning was emitted.
 
     static constexpr size_t MAX_TELEMETRY_PAYLOAD_SIZE = 512; ///< Maximum serialized payload size in bytes.
@@ -44,11 +49,12 @@ private:
     char subscribePayloadBuffer[MAX_SUBSCRIBE_PAYLOAD_SIZE]; ///< Fixed-size buffer for incoming command JSON.
 
     /**
-     * @brief Static callback invoked by MQTTClient when a subscribed message arrives.
+     * @brief Static callback invoked synchronously by MQTTClient::loop().
      *
      * Parses the JSON payload to extract the command identifier and marshals it
      * to the sampler task via Device::enqueueCommand(). Runs in the network task context
-     * when mqttClient.loop() is called.
+     * when mqttClient.loop() is called. The owning gateway is scoped to the task
+     * around each loop call because the MQTT library callback has no context argument.
      *
      * @param topic MQTT topic of the incoming message.
      * @param payload Message payload as a String.
@@ -56,6 +62,7 @@ private:
     static void mqttMessageCallback(String& topic, String& payload);
 
     static constexpr uint16_t DEFAULT_RECONNECT_INTERVAL_MILLISECONDS = 5000; ///< Default cooldown between broker reconnection attempts.
+    static constexpr uint16_t DEFAULT_OPERATION_TIMEOUT_MILLISECONDS = 5000;
 
     uint8_t publishQoS; ///< Quality of Service for MQTT publish (0, 1, or 2).
     uint8_t subscribeQoS; ///< Quality of Service for MQTT subscribe (0, 1, or 2).
@@ -123,6 +130,10 @@ public:
      * @return True if the payload byte stream was successfully accepted and pushed by the broker.
      */
     bool sendTelemetryRecord(const TelemetryPackage& telemetryPackage) override;
+
+    /** @copydoc GatewayClient::sendTelemetryRecordWithDisposition() */
+    DeliveryDisposition sendTelemetryRecordWithDisposition(
+        const TelemetryPackage& telemetryPackage) override;
 
     /**
      * @brief Periodic background upkeep routine for MQTT ping packets and keep-alive handling.
@@ -207,6 +218,18 @@ public:
      * @return Subscribe topic string, or nullptr.
      */
     [[nodiscard]] const char* getSubscribeTopic() const;
+
+    /**
+     * @brief Sets the finite MQTT protocol and network-stream timeout.
+     * @param timeoutMilliseconds Timeout in the range 1–65535 ms.
+     * @return `true` when accepted; zero leaves the current timeout unchanged.
+     * @note TCP connection establishment remains subject to the underlying client's
+     *       connect implementation and is not a hard real-time deadline.
+     */
+    bool setOperationTimeoutMilliseconds(uint16_t timeoutMilliseconds);
+
+    /** @return Configured MQTT operation timeout in milliseconds. */
+    [[nodiscard]] uint16_t getOperationTimeoutMilliseconds() const;
 };
 
 #endif // MQTT_GATEWAY_CLIENT_H

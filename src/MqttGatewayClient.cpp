@@ -10,8 +10,26 @@
 #include "JsonParser.h"
 #include "ModestLog.h"
 
-// Static pointer for callback access (set by constructor)
-static MqttGatewayClient *gActiveMqttClient = nullptr;
+namespace {
+
+thread_local MqttGatewayClient* currentMqttCallbackOwner = nullptr;
+
+class MqttCallbackOwnerScope {
+public:
+    explicit MqttCallbackOwnerScope(MqttGatewayClient* owner)
+        : previousOwner(currentMqttCallbackOwner) {
+        currentMqttCallbackOwner = owner;
+    }
+
+    ~MqttCallbackOwnerScope() {
+        currentMqttCallbackOwner = previousOwner;
+    }
+
+private:
+    MqttGatewayClient* previousOwner;
+};
+
+} // namespace
 
 
 MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client &networkClient,
@@ -23,6 +41,7 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
                                      const bool retainedFlag)
     : GatewayClient(transportDriver, ""), // We don't use serviceEndpointUrl here, so pass ""
       mqttClient(networkClient),
+      networkSocket(networkClient),
       clientIdentifier(deviceId),
       publishTopic(publishT),
       subscribeTopic(subscribeT),
@@ -30,6 +49,8 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
       reconnectIntervalInMilliseconds(DEFAULT_RECONNECT_INTERVAL_MILLISECONDS),
       sendsSucceededCount(0),
       sendsFailedCount(0),
+      lastTelemetryFailurePermanent(false),
+      commandsRejectedCount(0),
       firstFailureLogged(false),
       serializationBuffer{},
       targetDevice(targetDev),
@@ -37,11 +58,12 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
       publishQoS(publishQos),
       subscribeQoS(subscribeQos),
       retained(retainedFlag) {
+    mqttClient.setTimeout(operationTimeoutMilliseconds);
+    networkSocket.setTimeout(operationTimeoutMilliseconds);
     mqttClient.begin(brokerIpAddress, brokerPort, networkClient);
 
     // Register the static callback if subscribe is enabled
     if (subscribeTopic != nullptr) {
-        gActiveMqttClient = this;
         mqttClient.onMessage(mqttMessageCallback);
     }
 }
@@ -52,6 +74,7 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
                                      const uint8_t publishQosLevel, const bool retainedFlag)
     : GatewayClient(transportDriver, ""), // We don't use serviceEndpointUrl here, so pass ""
       mqttClient(networkClient),
+      networkSocket(networkClient),
       clientIdentifier(deviceId),
       publishTopic(topic),
       subscribeTopic(nullptr),
@@ -59,6 +82,8 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
       reconnectIntervalInMilliseconds(DEFAULT_RECONNECT_INTERVAL_MILLISECONDS),
       sendsSucceededCount(0),
       sendsFailedCount(0),
+      lastTelemetryFailurePermanent(false),
+      commandsRejectedCount(0),
       firstFailureLogged(false),
       serializationBuffer{},
       targetDevice(nullptr),
@@ -66,6 +91,8 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
       publishQoS(publishQosLevel),
       subscribeQoS(0),
       retained(retainedFlag) {
+    mqttClient.setTimeout(operationTimeoutMilliseconds);
+    networkSocket.setTimeout(operationTimeoutMilliseconds);
     mqttClient.begin(brokerIpAddress, brokerPort, networkClient);
 }
 
@@ -104,6 +131,7 @@ void MqttGatewayClient::service() {
 
     ensureBrokerSessionConnection();
     if (mqttClient.connected()) {
+        const MqttCallbackOwnerScope callbackOwnerScope(this);
         mqttClient.loop();
     }
 }
@@ -153,6 +181,7 @@ bool MqttGatewayClient::getRetainedFlag() const {
 }
 
 bool MqttGatewayClient::sendTelemetryRecord(const TelemetryPackage &telemetryPackage) {
+    lastTelemetryFailurePermanent = false;
     // Check transport capability before processing
     if (!communicationTransportDriver.canTransmit()) {
         communicationTransportDriver.connect(); // Asynchronously attempt a link recovery
@@ -180,6 +209,7 @@ bool MqttGatewayClient::sendTelemetryRecord(const TelemetryPackage &telemetryPac
         serializationBuffer, MAX_TELEMETRY_PAYLOAD_SIZE); serializedLength == 0) {
         MODEST_LOG_W("MQTT", "Payload too large for serialization buffer (%u bytes)", MAX_TELEMETRY_PAYLOAD_SIZE);
         sendsFailedCount++;
+        lastTelemetryFailurePermanent = true;
         if (!firstFailureLogged) {
             MODEST_LOG_W("MQTT", "First send failure: payload exceeds buffer size");
             firstFailureLogged = true;
@@ -202,20 +232,48 @@ bool MqttGatewayClient::sendTelemetryRecord(const TelemetryPackage &telemetryPac
     }
 
     // Maintain internal background MQTT processing states (pings, heartbeats)
-    mqttClient.loop();
+    {
+        const MqttCallbackOwnerScope callbackOwnerScope(this);
+        mqttClient.loop();
+    }
 
     return publishSuccessStatus;
+}
+
+DeliveryDisposition MqttGatewayClient::sendTelemetryRecordWithDisposition(
+    const TelemetryPackage& telemetryPackage) {
+    if (sendTelemetryRecord(telemetryPackage)) {
+        return DeliveryDisposition::Delivered;
+    }
+    return lastTelemetryFailurePermanent
+               ? DeliveryDisposition::PermanentFailure
+               : DeliveryDisposition::RetryableFailure;
 }
 
 GatewayStatistics MqttGatewayClient::getStatistics() const {
     GatewayStatistics stats;
     stats.sendsSucceeded = sendsSucceededCount;
     stats.sendsFailed = sendsFailedCount;
+    stats.commandsRejected = commandsRejectedCount.load(std::memory_order_relaxed);
     return stats;
 }
 
 const char *MqttGatewayClient::getSubscribeTopic() const {
     return subscribeTopic;
+}
+
+bool MqttGatewayClient::setOperationTimeoutMilliseconds(const uint16_t timeoutMilliseconds) {
+    if (timeoutMilliseconds == 0) {
+        return false;
+    }
+    operationTimeoutMilliseconds = timeoutMilliseconds;
+    mqttClient.setTimeout(timeoutMilliseconds);
+    networkSocket.setTimeout(timeoutMilliseconds);
+    return true;
+}
+
+uint16_t MqttGatewayClient::getOperationTimeoutMilliseconds() const {
+    return operationTimeoutMilliseconds;
 }
 
 /**
@@ -241,12 +299,13 @@ void MqttGatewayClient::subscribeToTopic() {
 // ReSharper disable once CppParameterMayBeConstPtrOrRef
 void MqttGatewayClient::mqttMessageCallback(String &topic, String &payload) {
     (void) topic; // Used only in MODEST_LOG_D, which may be compiled out
-    if (gActiveMqttClient == nullptr || gActiveMqttClient->targetDevice == nullptr) {
+    MqttGatewayClient* const callbackOwner = currentMqttCallbackOwner;
+    if (callbackOwner == nullptr || callbackOwner->targetDevice == nullptr) {
         return;
     }
 
     // Guard: ignore messages that don't match the subscribe topic
-    if (gActiveMqttClient->subscribeTopic == nullptr) {
+    if (callbackOwner->subscribeTopic == nullptr) {
         return;
     }
 
@@ -258,24 +317,27 @@ void MqttGatewayClient::mqttMessageCallback(String &topic, String &payload) {
     }
 
     // Null-terminate the payload for JSON parsing
-    memcpy(gActiveMqttClient->subscribePayloadBuffer, payload.c_str(), length);
-    gActiveMqttClient->subscribePayloadBuffer[length] = '\0';
+    memcpy(callbackOwner->subscribePayloadBuffer, payload.c_str(), length);
+    callbackOwner->subscribePayloadBuffer[length] = '\0';
 
     // Parse JSON to extract command identifier using native parser
     int commandId;
-    if (!JsonParser::parseInt(gActiveMqttClient->subscribePayloadBuffer, JSON_KEY_COMMAND_IDENTIFIER, &commandId)) {
+    if (!JsonParser::parseInt(callbackOwner->subscribePayloadBuffer, JSON_KEY_COMMAND_IDENTIFIER, &commandId)) {
         MODEST_LOG_W("MQTT", "Incoming command missing command identifier field");
         return;
     }
 
     int32_t commandPayload = 0;
-    JsonParser::parseInt32(gActiveMqttClient->subscribePayloadBuffer, JSON_KEY_COMMAND_PAYLOAD, &commandPayload);
+    JsonParser::parseInt32(callbackOwner->subscribePayloadBuffer, JSON_KEY_COMMAND_PAYLOAD, &commandPayload);
     MODEST_LOG_D("MQTT", "Received command %d (payload %ld) on topic: %s", commandId, commandPayload, topic.c_str());
 
     // Marshal the command to the sampler task via Device::enqueueCommand()
     // The Device is both the target handler and the marshaler, ensuring cross-task safety
     const Command command(commandId, commandPayload);
-    gActiveMqttClient->targetDevice->enqueueCommand(gActiveMqttClient->targetDevice, command);
+    if (!callbackOwner->targetDevice->enqueueCommand(callbackOwner->targetDevice, command)) {
+        callbackOwner->commandsRejectedCount.fetch_add(1, std::memory_order_relaxed);
+        MODEST_LOG_W("MQTT", "Device rejected incoming command %d", commandId);
+    }
 }
 
 /** @} */
