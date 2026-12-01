@@ -305,8 +305,21 @@ int main() {
     assert(TelemetryBuffer::getBufferedPacketCount() == 0);
     printf("PASSED\n");
 
-    // Test 27: Stale acknowledgments cannot remove a later packet
-    printf("Test 27: Stale acknowledgment cannot remove later packet... ");
+    // Test 27: Permanent delivery failure requires explicit discard
+    printf("Test 27: Permanent delivery failure is explicitly discarded... ");
+    resetBuffer();
+    assert(TelemetryBuffer::store("{\"seq\":\"permanent-failure\"}"));
+    TelemetryPacketClaim permanentFailure;
+    assert(TelemetryBuffer::claimNext(permanentFailure));
+    assert(TelemetryBuffer::getBufferedPacketCount() == 1);
+    assert(TelemetryBuffer::discard(permanentFailure));
+    assert(TelemetryBuffer::getBufferedPacketCount() == 0);
+    assert(!TelemetryBuffer::discard(permanentFailure));
+    assert(!TelemetryBuffer::acknowledge(permanentFailure));
+    printf("PASSED\n");
+
+    // Test 28: Stale acknowledgments cannot remove a later packet
+    printf("Test 28: Stale acknowledgment cannot remove later packet... ");
     assert(TelemetryBuffer::clear());
     assert(TelemetryBuffer::begin());
     assert(TelemetryBuffer::store("{\"seq\":\"later\"}"));
@@ -318,8 +331,8 @@ int main() {
     assert(TelemetryBuffer::acknowledge(laterClaim));
     printf("PASSED\n");
 
-    // Test 28: Read and remove errors retain a claimed packet for retry
-    printf("Test 28: Read/remove failures retain packet... ");
+    // Test 29: Read and remove errors retain a claimed packet for retry
+    printf("Test 29: Read/remove failures retain packet... ");
     resetBuffer();
     assert(TelemetryBuffer::store("{\"seq\":\"retry\"}"));
     const String retryPath = LittleFS.getFirstStoredFilePath();
@@ -336,8 +349,8 @@ int main() {
     assert(TelemetryBuffer::acknowledge(retryAfterOpenFailure));
     printf("PASSED\n");
 
-    // Test 29: Empty files are discarded, while opaque malformed payloads remain claimed
-    printf("Test 29: Empty and malformed packet files are handled... ");
+    // Test 30: Empty files are discarded, while opaque malformed payloads remain claimed
+    printf("Test 30: Empty and malformed packet files are handled... ");
     resetBuffer();
     LittleFS.addFileForTest("/telemetry_buffer/00001.json", "");
     LittleFS.addFileForTest("/telemetry_buffer/not-a-packet.txt", "ignored");
@@ -364,8 +377,8 @@ int main() {
     assert(LittleFS.getStoredFileCount() == 0);
     printf("PASSED\n");
 
-    // Test 30: Eviction callback can be cleared
-    printf("Test 30: Eviction callback can be cleared... ");
+    // Test 31: Eviction callback can be cleared
+    printf("Test 31: Eviction callback can be cleared... ");
     resetBuffer();
     TelemetryBuffer::begin(2);
     TelemetryBuffer::onEviction(nullptr); // Ensure no callback
@@ -374,14 +387,14 @@ int main() {
     assert(TelemetryBuffer::store("{\"seq\":3}")); // Evicts without callback
     printf("PASSED\n");
 
-    // Test 31: getMaxPacketsCount() remains available after initialization
-    printf("Test 31: getMaxPacketsCount() returns a positive value... ");
+    // Test 32: getMaxPacketsCount() remains available after initialization
+    printf("Test 32: getMaxPacketsCount() returns a positive value... ");
     // After all tests, the buffer is initialized. We can't easily uninit in host mode,
     // but we verified the initialized path in Test 8.
     // This test verifies the getter is available and returns a sensible value.
     assert(TelemetryBuffer::getMaxPacketsCount() > 0);
     printf("PASSED\n");
 
-    printf("\n=== All 31 TelemetryBuffer tests passed ===\n");
+    printf("\n=== All 32 TelemetryBuffer tests passed ===\n");
     return 0;
 }
