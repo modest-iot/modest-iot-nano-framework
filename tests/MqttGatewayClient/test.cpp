@@ -5,12 +5,23 @@
 #include "TelemetryPackage.h"
 #include "Command.h"
 #include "JsonTelemetryWriter.h"
+#include "ModestLog.h"
 #include <cassert>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
+
+std::vector<std::string> capturedLogMessages;
+
+void captureLogMessage(const int, const char*, const char* format, va_list arguments) {
+    char message[256];
+    std::vsnprintf(message, sizeof(message), format, arguments);
+    capturedLogMessages.emplace_back(message);
+}
 
 // Mock Transport Driver for testing gateway behavior in isolation
 class MockConnectivityDriver : public ConnectivityDriver {
@@ -731,6 +742,8 @@ public:
     // Test 22: A telemetry payload too large for serialization is permanent
     {
         MQTTClient::resetMockState();
+        capturedLogMessages.clear();
+        modest_iot::setLogSink(captureLogMessage);
         fakeMillis = 1000;
 
         MockConnectivityDriver mockDriver;
@@ -742,15 +755,39 @@ public:
                DeliveryDisposition::PermanentFailure);
         assert(gateway.getStatistics().sendsFailed == 1);
         assert(MQTTClient::publishCount == 0);
+        assert(capturedLogMessages.size() == 1);
+        assert(capturedLogMessages[0].find("Buffer overflow writing string field: payload") !=
+               std::string::npos);
+        modest_iot::setLogSink(nullptr);
     }
 
-    // Test 23: MQTT protocol and network timeouts are finite and configurable
+    // Test 23: A broker connection failure has one specific warning, not a duplicate summary
+    {
+        MQTTClient::resetMockState();
+        capturedLogMessages.clear();
+        modest_iot::setLogSink(captureLogMessage);
+        MQTTClient::simulateConnectFailure = true;
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", nullptr, nullptr, "Node-24");
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(!gateway.sendTelemetryRecord(package));
+        assert(capturedLogMessages.size() == 1);
+        assert(capturedLogMessages[0].find("Failed to connect to MQTT broker") != std::string::npos);
+        assert(capturedLogMessages[0].find("broker not connected") == std::string::npos);
+        modest_iot::setLogSink(nullptr);
+    }
+
+    // Test 24: MQTT protocol and network timeouts are finite and configurable
     {
         MQTTClient::resetMockState();
         MockConnectivityDriver mockDriver;
         Client fakeSocket;
         MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
-                                  "telemetry/out", nullptr, nullptr, "Node-24");
+                                  "telemetry/out", nullptr, nullptr, "Node-25");
         assert(gateway.getOperationTimeoutMilliseconds() == 5000);
         assert(MQTTClient::lastTimeoutMilliseconds == 5000);
         assert(fakeSocket.getTimeoutMilliseconds() == 5000);
