@@ -195,6 +195,7 @@ Before starting the release process, verify:
 - [ ] `CHANGELOG.md` `[Unreleased]` section is complete
 - [ ] All CI workflows pass on `develop` (host tests, coverage, compile examples, lint)
 - [ ] Run applicable Wokwi scenarios for changed examples when simulator access and models are available; record unsupported or manual paths. Scenario results are simulated evidence, not physical-hardware validation, and an unavailable simulator credential must not block unrelated build checks.
+- [ ] Confirm physical-only validation is tracked for a later hardware-enabled release; do not describe the current software release as physically validated or hardware-ready.
 - [ ] `library.properties` version is updated
 - [ ] `library.json` version is updated
 - [ ] `docs/Doxyfile` `PROJECT_NUMBER` is updated
