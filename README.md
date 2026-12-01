@@ -44,7 +44,7 @@ This repository contains the C++ edition of the framework. A MicroPython edition
 - **Asynchronous Engine**: Two FreeRTOS tasks (sampler and network worker) with configurable stack sizes, priorities, and core pinning via `EngineConfiguration`.
 - **Per-Slot Scheduling**: `SamplingScheduler` supports independent polling intervals per sensor, independent of slot count.
 - **Zero-Cost Logging**: `MODEST_LOG_*` macros with compile-time level filtering; `MIOT_LOG_*` shorthand aliases available.
-- **Runtime Diagnostics**: `DiagnosticsSnapshot` with 16 fields, including coalesced missed ticks and the highest observed synchronous sampler-work duration.
+- **Runtime Diagnostics**: `DiagnosticsSnapshot` with 18 fields, including coalesced missed ticks and the highest observed synchronous sampler-work duration.
 - **Sensor Health**: Read-capable sensors expose sample validity/freshness and an active read-fault state; fault and recovery events (IDs 22/23) use configurable failure thresholds.
 - **Checked Actuation**: Additive command results distinguish driver-confirmed acceptance, failure, and unknown outcomes while preserving legacy `void` handlers.
 - **Telemetry Pipeline**: `unique_ptr` ownership, drop-oldest queue policy, bounded serialization buffer, and envelope metadata (timestamp/sequence).
