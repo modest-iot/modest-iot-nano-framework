@@ -11,6 +11,13 @@
 #include <cstdlib>
 #include <cstring>
 
+namespace {
+constexpr char JSON_TRUE_TOKEN[] = "true";
+constexpr size_t JSON_TRUE_TOKEN_LENGTH = sizeof(JSON_TRUE_TOKEN) - 1;
+constexpr char JSON_FALSE_TOKEN[] = "false";
+constexpr size_t JSON_FALSE_TOKEN_LENGTH = sizeof(JSON_FALSE_TOKEN) - 1;
+}
+
 // --- Private Helpers ---
 
 /**
@@ -104,10 +111,10 @@ bool JsonParser::parseBool(const char* jsonString, const char* key, bool* outVal
         return false;
     }
     // Check for "true" or "false"
-    if (strncmp(valueStart, "true", 4) == 0) {
+    if (strncmp(valueStart, JSON_TRUE_TOKEN, JSON_TRUE_TOKEN_LENGTH) == 0) {
         *outValue = true;
         return true;
-    } else if (strncmp(valueStart, "false", 5) == 0) {
+    } else if (strncmp(valueStart, JSON_FALSE_TOKEN, JSON_FALSE_TOKEN_LENGTH) == 0) {
         *outValue = false;
         return true;
     }
