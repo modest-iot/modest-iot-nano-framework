@@ -64,7 +64,7 @@ This repository contains the C++ edition of the framework. A MicroPython edition
 | `EngineConfiguration` | Configuration struct for FreeRTOS task stack sizes, priorities, core pinning, and queue depth. |
 | `ConfigurationStore` | Persistent key-value configuration using ESP32 NVS with namespace isolation, type-safe access, and schema validation. |
 | `TimeSynchronizationDriver` | NTP-based time synchronization with RTC fallback for deep-sleep devices; replaces `millis()` timestamps with Unix epoch seconds. |
-| `DiagnosticsSnapshot` | 16-field runtime health snapshot (stack, heap, queue, sends, missed ticks, and observed sampler work duration). |
+| `DiagnosticsSnapshot` | 18-field runtime health snapshot (stack, heap, queue, sends, missed ticks, and observed sampler work duration). |
 | `SamplingScheduler` | Per-slot countdown scheduler with phase-aligned re-arming, minimum period enforcement, and one dispatch per due slot when periods are missed. |
 | `TelemetryPackage` | Base class for telemetry payloads with envelope metadata (timestamp, sequence). |
 | `TelemetryBuffer` | Persistent telemetry buffer using LittleFS with monotonic indices for offline storage and FIFO replay — no file shifting overhead. |
