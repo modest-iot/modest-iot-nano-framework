@@ -25,6 +25,8 @@ class NetworkClientSecure;
  */
 class WiFiConnectivityDriver : public ConnectivityDriver {
 private:
+    static constexpr unsigned long DEFAULT_RECONNECT_INTERVAL_MILLISECONDS = 10000UL;
+
     const char* networkSsidIdentifier; ///< SSID of the network.
     const char* networkPasswordCredential; ///< Password for the network.
 

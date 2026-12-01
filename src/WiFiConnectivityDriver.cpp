@@ -13,12 +13,17 @@
 #include "WiFiConnectivityDriver.h"
 #include "ModestLog.h"
 
+namespace {
+[[maybe_unused]] static constexpr char LOG_TAG[] = "WiFi";
+static constexpr unsigned long CONNECTION_POLL_INTERVAL_MILLISECONDS = 100UL;
+}
+
 WiFiConnectivityDriver::WiFiConnectivityDriver(const char* ssid, const char* password)
     : networkSsidIdentifier(ssid),
       networkPasswordCredential(password),
       provisioningRequested(false),
       lastConnectAttemptTimestamp(0),
-      reconnectIntervalMilliseconds(10000),
+      reconnectIntervalMilliseconds(DEFAULT_RECONNECT_INTERVAL_MILLISECONDS),
       hardwareSocket(new WiFiClient()),
       activeNetworkSocket(hardwareSocket)
 #if defined(ARDUINO_ARCH_ESP32)
@@ -49,7 +54,7 @@ void WiFiConnectivityDriver::connect() {
                                                        currentTimestamp - lastConnectAttemptTimestamp >= reconnectIntervalMilliseconds) {
             provisioningRequested = true;
             lastConnectAttemptTimestamp = currentTimestamp;
-            MODEST_LOG_I("WiFi", "Initiating Wi-Fi connection to SSID: %s", networkSsidIdentifier);
+            MODEST_LOG_I(LOG_TAG, "Initiating Wi-Fi connection to SSID: %s", networkSsidIdentifier);
             WiFi.begin(networkSsidIdentifier, networkPasswordCredential);
         }
     }
@@ -117,7 +122,7 @@ bool WiFiConnectivityDriver::waitForConnection(const unsigned long timeoutMillis
         if (isConnected()) {
             return true;
         }
-        delay(100);
+        delay(CONNECTION_POLL_INTERVAL_MILLISECONDS);
     }
     return isConnected();
 }
