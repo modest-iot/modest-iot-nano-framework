@@ -387,6 +387,7 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
     - **Given** a diagnostics command is received, **when** the device serializes the diagnostics snapshot, **then** the JSON output contains all 16 DiagnosticsSnapshot fields (missedTicks, packetsEnqueued, highPriorityEnqueued, sendsSucceeded, freeHeapBytes, etc.).
     - **Given** a diagnostics command is received, **when** the device sends the diagnostics telemetry, **then** it uses `enqueueTelemetryPayload()` (standard queue) to avoid blocking the sampler task.
     - **Given** a diagnostics command is received but no gateway client is registered, **when** the device processes the command, **then** a warning is logged and no telemetry is sent.
+- **Current implementation note**: This v1.2.0 story records the original 16-field acceptance criteria; the v2.0.0 `DiagnosticsSnapshot` and telemetry package contain 18 fields.
 - **Status**: ✓ Implemented (v1.2.0). See `Device.h`, `Device.cpp`, `DiagnosticsTelemetryPackage.h`.
 
 ### TS37: Diagnostics Command Integration with JsonParser
@@ -405,7 +406,7 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
     - **Given** `DiagnosticsTelemetryPackage::write()` is called, **when** a `TelemetryWriter` serializes it, **then** the JSON output contains all 16 fields with correct key names.
     - **Given** a golden test for `DiagnosticsTelemetryPackage`, **when** `toJsonString()` is called, **then** the output matches the expected JSON format with envelope metadata and all 16 data fields.
 - **Status**: ✓ Implemented (v1.2.0). See `DiagnosticsTelemetryPackage.h`, `DiagnosticsTelemetryPackage.cpp`, `tests/TelemetryPackage/test.cpp`.
-- **Current-checkout note**: This v1.2.0 story records the original 16-field acceptance criteria; the current unreleased `DiagnosticsSnapshot` and telemetry package contain 18 fields.
+- **Current implementation note**: This v1.2.0 story records the original 16-field acceptance criteria; the v2.0.0 `DiagnosticsSnapshot` and telemetry package contain 18 fields.
 
 ### TS39: Implement Diagnostics Command Handler in Device
 
@@ -546,7 +547,7 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
     - **Given** a rule contains multiple actions, **when** it matches, **then** each active action is dispatched in registration order, including any command payload.
     - **Given** the fixed rule or action capacity is full, **when** another entry is registered, **then** registration fails without overwriting existing entries.
     - **Given** a rule is removed or all rules are cleaned up, **when** a new rule is added, **then** the available slot can be reused.
-- **Status**: ✓ Implemented (v1.3.0, W29; checked outcomes added in unreleased W49). See `RulesEngine.h`, `tests/RulesEngine/test.cpp`, and `examples/SmartFactoryAlarm/`.
+- **Status**: ✓ Implemented (v1.3.0, W29; checked outcomes added in v2.0.0/W49). See `RulesEngine.h`, `tests/RulesEngine/test.cpp`, and `examples/SmartFactoryAlarm/`.
 
 ### TS52: Support BLE across ESP32 Arduino Core Generations
 
@@ -583,7 +584,7 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
     - **Given** a legacy `void` command handler cannot report driver evidence, **when** checked execution or rule observation is used, **then** the result is `Unknown` without changing the legacy command entry point.
     - **Given** Servo PWM setup or a duty write fails, **when** the outcome/state is inspected, **then** the failure is observable and the driver-accepted angle is not updated as if successful; acceptance does not claim measured physical movement.
     - **Given** synchronous sensor or rule work overruns timer periods, **when** the sampler processes elapsed ticks, **then** missed slots are coalesced once with phase alignment and observed handler work duration is reported without a hard real-time guarantee.
-- **Status**: ✓ Implemented in the current checkout; unreleased W49 work. See `Sensor.h`, `EventAggregator.cpp`, `CommandHandler.h`, `RulesEngine.h`, `ServoMotor.h`, `Device.h`, and the focused host tests.
+- **Status**: ✓ Implemented in v2.0.0. See `Sensor.h`, `EventAggregator.cpp`, `CommandHandler.h`, `RulesEngine.h`, `ServoMotor.h`, `Device.h`, and the focused host tests.
 
 ---
 
@@ -596,7 +597,7 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
     - **Given** a peripheral path cannot be automated or observed in Wokwi, **when** the scenario is documented, **then** its manual or unsupported coverage is stated explicitly.
     - **Given** a scenario passes, **when** its result is reported, **then** it is described as simulator evidence and not as proof of physical wiring, electrical safety, calibration, load-cell accuracy or mounting, display legibility, actuator movement, vibration fidelity, or real flow accuracy.
     - **Given** Wokwi requires a credential, **when** simulation checks are integrated into CI, **then** the credential is protected and simulator availability does not silently block unrelated compilation checks.
-    - **Status**: ✓ Implemented in the current checkout; unreleased validation work. Passing scenarios cover selected paths in `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, `PipeTemperatureMonitor`, `VibrationMonitor`, `WaterFlowMonitor`, `SmartScaleDevice`, and `IndoorAirQualityDisplay`. ColdChainMonitor PIR paths require manual simulator interaction; physical validation is deferred to a later hardware-enabled release and remains necessary before hardware-readiness claims. See their `scenario.yaml` files and [ADR-036](adrs.md#adr-036-selective-wokwi-automation-for-example-behavior).
+    - **Status**: ✓ Implemented in v2.0.0. Passing scenarios cover selected paths in `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, `PipeTemperatureMonitor`, `VibrationMonitor`, `WaterFlowMonitor`, `SmartScaleDevice`, and `IndoorAirQualityDisplay`. ColdChainMonitor PIR paths require manual simulator interaction; physical validation is deferred to a later hardware-enabled release and remains necessary before hardware-readiness claims. See their `scenario.yaml` files and [ADR-036](adrs.md#adr-036-selective-wokwi-automation-for-example-behavior).
 
 ---
 
