@@ -359,7 +359,7 @@ The following statements describe the released v1.3.0 baseline only; v2.0.0 rele
 - **28 examples** in the repository at the v1.3.0 baseline.
 - **ESP32 Arduino core 3.x and 4.x BLE support** through the core-agnostic `BleHal` adapter.
 
-#### v2.0.0 release record (2026-12-01)
+#### v2.0.0 release record (2026-12-02)
 
 These implementation and validation facts describe the v2.0.0 release and are separate from the v1.3.0 resource-estimate baseline:
 

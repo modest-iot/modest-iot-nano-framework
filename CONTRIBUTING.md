@@ -220,7 +220,7 @@ The version is managed in four core files, with five documentation references (i
 **Documentation version references:**
 
 5. **`README.md`**: `**Version**: 1.3.0` — front matter version
-6. **`README.md`**: `**Last updated**: 2026-11-24` — front matter date
+6. **`README.md`**: `**Last updated**: 2026-12-02` — front matter date
 7. **`SECURITY.md`**: Supported Versions table — current version row
 8. **`docs/doxygen-mainpage.md`**: `(v1.3.0)` — API reference version
 9. **`docs/benchmarks.md`**: `**Version**: 1.3.0`, `**Date**`, `**Platform**` — benchmark table header

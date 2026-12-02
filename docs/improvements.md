@@ -6,7 +6,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 >
 > **Internal planning**: A full internal planning document with detailed prioritization, cost/impact analysis, interdependency graphs, and implementation paths is maintained separately for framework maintainers.
 >
-> **v2.0.0 release status** (updated 2026-12-01): This roadmap describes the software-readiness release; tier completion does not mean all platform-readiness or deployment gates are closed. Physical-board validation is deferred to a later hardware-enabled release.
+> **v2.0.0 release status** (updated 2026-12-02): This roadmap describes the software-readiness release; tier completion does not mean all platform-readiness or deployment gates are closed. Physical-board validation is deferred to a later hardware-enabled release.
 
 ## Document Map
 

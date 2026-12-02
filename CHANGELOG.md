@@ -4,7 +4,7 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-01
+## [2.0.0] - 2026-12-02
 
 > This major release includes public API migrations. Review [the migration guide](docs/migration.md) before upgrading from v1.3.0. This software-readiness release does not claim physical-device qualification; see [the release checklist](docs/release.md).
 

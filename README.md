@@ -20,7 +20,7 @@
 **Version**: 2.0.0<br>
 **Author**: Angel Velasquez  
 **Date created**: 2025-03-23  
-**Last updated**: 2026-12-01
+**Last updated**: 2026-12-02
 
 > **Release scope**: v2.0.0 is a software-readiness release. Physical ESP32 qualification is deferred and is not claimed. This major release has API migrations; see the [migration guide](docs/migration.md) before upgrading from v1.3.0.
 

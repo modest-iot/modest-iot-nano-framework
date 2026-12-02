@@ -254,8 +254,8 @@ The release version is managed in four package/build metadata files and several 
 | File | Field | Example |
 |------|-------|---------|
 | `README.md` | `**Version**: 2.0.0` | Front matter version |
-| `README.md` | `**Last updated**: 2026-12-01` | Front matter date |
-| `CHANGELOG.md` | `[2.0.0] - 2026-12-01` | Versioned release notes and fresh `[Unreleased]` heading |
+| `README.md` | `**Last updated**: 2026-12-02` | Front matter date |
+| `CHANGELOG.md` | `[2.0.0] - 2026-12-02` | Versioned release notes and fresh `[Unreleased]` heading |
 | `SECURITY.md` | Supported Versions table | Current version row |
 | `docs/doxygen-mainpage.md` | v2.0.0 release scope | API reference and qualification statement |
 | `docs/migration.md` | v1.3.0 → v2.0.0 | Breaking API and behavior migration |
