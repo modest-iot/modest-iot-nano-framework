@@ -5,9 +5,9 @@ skinparam classFontStyle bold
 skinparam packageStyle rectangle
 skinparam linetype ortho
 skinparam shadowing false
-title Modest IoT Nano Framework — Class Diagram (v1.3.0 baseline; current checkout includes unreleased work)
+title Modest IoT Nano Framework — Class Diagram (v2.0.0 release baseline)
 
-' Includes shared I²C composition and W49 sensor/event/actuator contracts; Wokwi scenarios are test assets, not runtime classes.
+' Includes shared I²C composition and sensor/event/actuator contracts; Wokwi scenarios are test assets, not runtime classes.
 
 ' ─────────────────────────────────────────────
 '  CORE
@@ -88,11 +88,26 @@ package "Core" #FAFAFA {
     +highPriorityQueueHighWaterMark : uint8_t
     +sendsSucceeded : uint32_t
     +sendsFailed : uint32_t
+    +deliveryRetries : uint32_t
+    +deliveryPermanentFailures : uint32_t
     +freeHeapBytes : uint32_t
     +minFreeHeapBytes : uint32_t
     +samplerStackFreeWords : uint16_t
     +networkStackFreeWords : uint16_t
     +uptimeSeconds : uint32_t
+  }
+
+  class DeviceReadinessSnapshot <<struct>> {
+    +asynchronousEngineInitialized : bool
+    +telemetryGatewayRegistered : bool
+    +networkConnected : bool
+  }
+
+  class PendingWorkSnapshot <<struct>> {
+    +standardPriorityPackets : uint32_t
+    +highPriorityPackets : uint32_t
+    +totalPackets() const : uint32_t
+    +hasVolatileWork() const : bool
   }
 
   class DiagnosticsTelemetryPackage {
@@ -315,6 +330,9 @@ package "Core" #FAFAFA {
     +enqueueCommand(targetHandler : CommandHandler*, command : Command) : bool
     +handle(command : Command) : void
     +collectDiagnostics() const : DiagnosticsSnapshot
+    +getReadinessSnapshot() const : DeviceReadinessSnapshot
+    +getPendingWorkSnapshot() const : PendingWorkSnapshot
+    +getTelemetryGateway() const : GatewayClient*
     +setPowerMode(mode : PowerMode) : void
     +getPowerMode() const : PowerMode
     +enterDeepSleep() const : void
@@ -333,8 +351,11 @@ package "Core" #FAFAFA {
     #removeSensorFromTriggeringScheduler(triggerHandle : uint32_t) : void
     #appendToBothSchedulers(targetSensorInstance : Sensor*, requestedEventIdentifier : int, interruptMode : int) : bool
     #processQueuedTelemetryData(rawQueueItemPayload : const TelemetryPackage*) : void
+    #dispatchQueuedTelemetryData(rawQueueItemPayload : const TelemetryPackage*) const : DeliveryDisposition
     #maintainNetworkServices() : void
   }
+  Device ..> DeviceReadinessSnapshot : returns
+  Device ..> PendingWorkSnapshot : returns
 
   abstract class Sensor {
     #pin : int
@@ -1114,26 +1135,43 @@ package "Connectivity" #EDF3FF {
 ' ─────────────────────────────────────────────
 package "Gateway" #FFF8EE {
 
+  enum DeliveryDisposition {
+    Delivered
+    Retained
+    RetryableFailure
+    PermanentFailure
+  }
+
+  class GatewayStatistics <<struct>> {
+    +sendsSucceeded : uint32_t
+    +sendsFailed : uint32_t
+    +commandsRejected : uint32_t
+  }
+
   abstract class GatewayClient {
     #communicationTransportDriver : ConnectivityDriver&
     #serviceEndpointUrl : const char*
     +GatewayClient(transportDriver : ConnectivityDriver&, targetEndpoint : const char*)
     +sendTelemetryRecord(telemetryPackage : const TelemetryPackage&) : bool
+    +sendTelemetryRecordWithDisposition(telemetryPackage : const TelemetryPackage&) : DeliveryDisposition
     +service() : void
     +loop() : void
     +isConnected() : bool
-    +getStatistics() : GatewayStatistics
+    +getStatistics() const : GatewayStatistics
     +setServiceEndpointUrl(targetEndpoint : const char*) : void
   }
 
   class HttpGatewayClient {
     -contentTypeHeader : const char*
-    -authorizationHeader : const char*
-    -httpMethod : const char*
+    -authorizationHeader : char[512] (owned, bounded)
+    -authorizationHeaderConfigured : bool
+    -httpMethod : HttpMethod
     -secureNetworkSocket : const SecureNetworkSocket*
     -lastResponseStatusCode : int
-    -sendsSucceededCount : uint32_t
-    -sendsFailedCount : uint32_t
+    -connectionTimeoutMilliseconds : uint16_t
+    -responseTimeoutMilliseconds : uint16_t
+    -sendsSucceededCount : atomic<uint32_t>
+    -sendsFailedCount : atomic<uint32_t>
     -serializationBuffer : char[512]
     -responseBuffer : char[512]
     -responseBodyLength : size_t
@@ -1146,15 +1184,18 @@ package "Gateway" #FFF8EE {
     +{static} HTTP_HEADER_AUTHORIZATION : const char*
     +HttpGatewayClient(transportDriver : ConnectivityDriver&, targetEndpoint : const char*, method : HttpMethod)
     +HttpGatewayClient(transportDriver : ConnectivityDriver&, secureNetworkSocket : const SecureNetworkSocket&, targetEndpoint : const char*, method : HttpMethod)
-    +setAuthorizationHeader(header : const char*) : void
+    +setAuthorizationHeader(header : const char*) : bool
+    +setOperationTimeouts(connectionTimeoutMilliseconds : uint16_t, responseTimeoutMilliseconds : uint16_t) : bool
     +setHttpMethod(method : HttpMethod) : void
     +getLastResponseStatusCode() : int
     +getResponseBody() : const char*
     +getResponseBodyLength() : size_t
+    +clearResponseBody() : void
     +isConnected() : bool
     +getStatistics() : GatewayStatistics
     +sendRequest(method : HttpMethod, payload : const char*) : bool
     +sendTelemetryRecord(telemetryPackage : const TelemetryPackage&) : bool
+    +sendTelemetryRecordWithDisposition(telemetryPackage : const TelemetryPackage&) : DeliveryDisposition
     -executeHttpRequest(method : HttpMethod, payload : const char*) : bool
   }
 
@@ -1172,29 +1213,34 @@ package "Gateway" #FFF8EE {
 
   class MqttGatewayClient {
     -mqttClient : MQTTClient
+    -operationTimeoutMilliseconds : uint16_t
     -clientIdentifier : const char*
     -publishTopic : const char*
     -subscribeTopic : const char*
     -targetDevice : Device*
+    -commandsRejectedCount : atomic<uint32_t>
     -publishQoS : uint8_t
     -subscribeQoS : uint8_t
     -retained : bool
     +MqttGatewayClient(transportDriver : ConnectivityDriver&, networkClient : Client&, brokerIpAddress : const char*, brokerPort : uint16_t, publishTopic : const char*, subscribeTopic : const char*, targetDevice : Device*, deviceId : const char* = "ModestIotNode")
     +sendTelemetryRecord(telemetryPackage : const TelemetryPackage&) : bool
+    +sendTelemetryRecordWithDisposition(telemetryPackage : const TelemetryPackage&) : DeliveryDisposition
     +service() : void
     +loop() : void
     +isConnected() : bool
     +getClientState() : int
     +setReconnectInterval(intervalMilliseconds : unsigned long) : void
     +getReconnectInterval() const : unsigned long
-    +setPublishQoS(qos : uint8_t) : void
-    +getPublishQoS() const : uint8_t
-    +setSubscribeQoS(qos : uint8_t) : void
-    +getSubscribeQoS() const : uint8_t
-    +setRetained(retain : bool) : void
-    +getRetained() const : bool
+    +setPublishQoSLevel(qos : uint8_t) : void
+    +getPublishQoSLevel() const : uint8_t
+    +setSubscribeQoSLevel(qos : uint8_t) : void
+    +getSubscribeQoSLevel() const : uint8_t
+    +setRetainedFlag(retain : bool) : void
+    +getRetainedFlag() const : bool
     +getStatistics() const : GatewayStatistics
     +getSubscribeTopic() const : const char*
+    +setOperationTimeoutMilliseconds(timeoutMilliseconds : uint16_t) : bool
+    +getOperationTimeoutMilliseconds() const : uint16_t
   }
 }
 
