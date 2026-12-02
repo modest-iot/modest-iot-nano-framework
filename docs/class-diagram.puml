@@ -337,8 +337,8 @@ package "Core" #FAFAFA {
     +TriggerEntry : struct {sensor, eventIdentifier, interruptMode, wasTriggered, slotIndex}
     +CommandEntry : struct {targetHandler, command}
     +triggerTable[MAX_TRIGGERED_SENSORS] : TriggerEntry {sensor, owner, registrationActive, wasTriggered}
-    +commandQueueHandle : QueueHandle_t
-    +highPriorityQueueHandle : QueueHandle_t
+    -highPriorityQueueHandle : QueueHandle_t
+    -telemetryQueueHandle : QueueHandle_t
     +{static} handleSensorTrigger(triggerContext : void*) : void
     +processTriggeredSensors() : void
     +isAsynchronousEngineStarted() const : bool

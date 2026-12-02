@@ -208,24 +208,24 @@ The Modest IoT Nano Framework follows [Semantic Versioning 2.0.0](https://semver
 
 ### Version Management
 
-The version is managed in four core files, with five documentation references (including the README version and date):
+The release version is managed in four core files, with five documentation references (including the README version and date):
 
 **Core version files:**
 
-1. **`library.properties`**: `version=1.3.0` — used by Arduino Library Manager
-2. **`library.json`**: `"version": "1.3.0"` — used by PlatformIO Registry
-3. **`docs/Doxyfile`**: `PROJECT_NUMBER = 1.3.0` — used by Doxygen API reference
-4. **`CMakeLists.txt`**: `VERSION 1.3.0` — used by CMake host test builds
+1. **`library.properties`**: `version=2.0.0` — used by Arduino Library Manager
+2. **`library.json`**: `"version": "2.0.0"` — used by PlatformIO Registry
+3. **`docs/Doxyfile`**: `PROJECT_NUMBER = 2.0.0` — used by Doxygen API reference
+4. **`CMakeLists.txt`**: `VERSION 2.0.0` — used by CMake host test builds
 
 **Documentation version references:**
 
-5. **`README.md`**: `**Version**: 1.3.0` — front matter version
+5. **`README.md`**: `**Version**: 2.0.0` — front matter version
 6. **`README.md`**: `**Last updated**: 2026-12-02` — front matter date
 7. **`SECURITY.md`**: Supported Versions table — current version row
-8. **`docs/doxygen-mainpage.md`**: `(v1.3.0)` — API reference version
-9. **`docs/benchmarks.md`**: `**Version**: 1.3.0`, `**Date**`, `**Platform**` — benchmark table header
+8. **`docs/doxygen-mainpage.md`**: `(v2.0.0 release)` — API reference version
+9. **`docs/benchmarks.md`**: historical v1.3.0 baseline, v2.0.0 release comparison, validation date, and platform — benchmark header
 
-All nine must be updated together when creating a release. Git tags (for example, `v1.3.0`) are created automatically by the Git Flow Helper Plugin during the Release Finish step.
+Update the four core files and applicable release-facing documentation together when creating a release. Keep historical benchmark baselines labeled as historical and identify the current release separately; do not relabel old measurements as new-release data. Git tags (for example, `v2.0.0`) are created automatically by the Git Flow Helper Plugin during the Release Finish step.
 
 **Note**: Other documentation files (e.g., `docs/improvements.md`, `docs/user-stories.md`, `docs/evolution.md`, `docs/quick-start.md`) contain historical version references that should not be updated during a release.
 
