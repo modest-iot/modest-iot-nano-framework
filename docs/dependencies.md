@@ -7,7 +7,7 @@ This document lists all external dependencies of the Modest IoT Nano Framework a
 | Dependency | Type | Version | Monitored By |
 |------------|------|---------|--------------|
 | **MQTT** | Arduino Library | ≥2.5.3 | Automated (weekly status badge) |
-| **ESP32 Arduino Core** | Platform Core | Latest; BLE HAL supports core 3.x and 4.x | Automated (weekly status badge) |
+| **ESP32 Arduino Core** | Platform Core | 3.3.13 and 4.0.0 (CI build matrix) | Automated (weekly status badge) |
 | **GitHub Actions** | CI/CD | Various | Dependabot (automated) |
 
 ### Status Badges
@@ -15,7 +15,7 @@ This document lists all external dependencies of the Modest IoT Nano Framework a
 The README displays two dynamic shields.io badges that are updated weekly by the [Dependency Status](../../.github/workflows/dependency-status.yml) workflow:
 
 - **MQTT badge**: Shows the current minimum version. Turns orange if a newer release is available on GitHub.
-- **ESP32 badge**: Shows the latest ESP32 Arduino core release version. CI always installs the latest, so this is informational.
+- **ESP32 badge**: Shows the latest ESP32 Arduino core release version. The compile workflow tests the explicit 3.3.13 and 4.0.0 matrix; the badge does not change the versions installed by CI.
 
 Badges are stored as JSON files in `.badges/` and updated automatically by the workflow.
 
@@ -65,10 +65,12 @@ GitHub Actions are monitored automatically by Dependabot (`.github/dependabot.ym
 
 | Action | Current Version | Workflows |
 |--------|-----------------|-----------|
-| `actions/checkout` | v4 | All workflows |
-| `actions/upload-artifact` | v4 | host-tests.yml (coverage) |
-| `arduino/arduino-lint-action` | v1 | lint.yml |
-| `arduino/setup-arduino-cli` | v1 | compile-examples.yml |
+| `actions/checkout` | v7 | All workflows |
+| `actions/upload-artifact` | v7 | host-tests.yml (coverage), release.yml |
+| `actions/download-artifact` | v8 | release.yml |
+| `arduino/arduino-lint-action` | v3 | lint.yml |
+| `arduino/setup-arduino-cli` | v2 | compile-examples.yml |
+| `softprops/action-gh-release` | v3 | release.yml |
 
 Dependabot checks for updates monthly. Review the Dependabot PR changelog for breaking changes before merging. CI validates all changes automatically.
 
