@@ -63,7 +63,7 @@ The application still owns the gateway. Keep it alive until the device engine is
 
 #### Signed OTA is required before the listener starts
 
-On ESP32, `OtaUpdateHandler::begin()` now fails closed unless the build enables `UPDATE_SIGN`, a public-key verifier has been registered with `configureSignatureVerification()`, and a device-specific password of at least `OtaUpdateHandler::MINIMUM_PASSWORD_LENGTH_IN_BYTES` (16 bytes) has been configured. Keep the verifier alive for the lifetime of the listener; register callbacks before `begin()` so the first update cannot arrive before handlers are installed. See [`OtaUpdateDevice`](../examples/OtaUpdateDevice/README.md) for key generation, signing, and upload instructions.
+On ESP32, `OtaUpdateHandler::begin()` now fails closed unless the build enables `UPDATE_SIGN`, a public-key verifier has been registered with `configureSignatureVerification()`, and a device-specific password of at least `OtaUpdateHandler::MINIMUM_PASSWORD_LENGTH_IN_BYTES` (16 bytes) has been configured. Keep the verifier alive for the lifetime of the listener; register callbacks before `begin()` so the first update cannot arrive before handlers are installed. See the [OtaUpdateDevice example guide](https://github.com/modest-iot/modest-iot-nano-framework/blob/v2.0.0/examples/OtaUpdateDevice/README.md) for key generation, signing, and upload instructions.
 
 Signed-image verification does not encrypt ArduinoOTA traffic or provide Secure Boot. Confirmation/rollback also depends on the deployed ESP-IDF bootloader and OTA partition configuration; the software release does not claim that these target conditions have been validated.
 

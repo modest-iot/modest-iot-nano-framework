@@ -5,7 +5,6 @@ This document describes the complete release process for the Modest IoT Nano Fra
 ## Table of Contents
 
 - [Overview](#overview)
-- [Release Workflow](#release-workflow)
 - [Git Flow Helper Plugin Process](#git-flow-helper-plugin-process)
 - [Automated Release Workflow](#automated-release-workflow)
 - [Documentation Alignment](#documentation-alignment)
@@ -15,6 +14,7 @@ This document describes the complete release process for the Modest IoT Nano Fra
 - [Post-Release](#post-release)
 
 ## Overview
+<!--! @anchor overview -->
 
 The Modest IoT Nano Framework uses [Git Flow](https://nvie.com/posts/a-successful-git-branching-model/) with the **Git Flow Helper Plugin** in CLion for release management. The release process combines manual Git Flow steps with automated GitHub Actions workflows. Validation runs on the release branch via existing CI workflows, and a tag-triggered workflow generates documentation and creates the GitHub Release.
 
@@ -49,6 +49,7 @@ Git Flow Helper Plugin                    GitHub Actions CI (on release/* push)
 ```
 
 ## Git Flow Helper Plugin Process
+<!--! @anchor git-flow-helper-plugin-process -->
 
 The Git Flow Helper Plugin in CLion provides the following release commands:
 
@@ -104,6 +105,7 @@ The Git Flow Helper Plugin in CLion provides the following release commands:
    - Verify the new version is available on both registries
 
 ## Automated Release Workflow
+<!--! @anchor automated-release-workflow -->
 
 The release process uses two phases of automated checks:
 
@@ -151,6 +153,7 @@ The release workflow creates two artifacts:
 | **coverage-report** | gcov/lcov HTML coverage report | 14 days (workflow artifact) |
 
 ## Documentation Alignment
+<!--! @anchor documentation-alignment -->
 
 Before finalizing the release, review all documentation for effects of the changes being released. A version bump alone is not enough — decisions made during the release (e.g., API migration, dependency removal, new features) may affect other documentation files.
 
@@ -190,6 +193,7 @@ Before finalizing the release, review all documentation for effects of the chang
 5. Ensure all version references are consistent
 
 ## Pre-Release Checklist
+<!--! @anchor pre-release-checklist -->
 
 Before starting the release process, verify:
 
@@ -226,6 +230,7 @@ Before starting the release process, verify:
 **Only proceed to the manual merge step after all CI checks pass on the release branch.**
 
 ## Version Bump
+<!--! @anchor version-bump -->
 
 The release version is managed in four package/build metadata files and several release-facing documents. Keep them synchronized; do not relabel old benchmark measurements as v2.0.0 measurements.
 
@@ -270,6 +275,7 @@ git commit -m "chore(release): prepare v2.0.0 documentation and metadata"
 ```
 
 ## Registry Publishing
+<!--! @anchor registry-publishing -->
 
 After the Release workflow completes (Doxygen + GitHub Release), publish to both registries:
 
@@ -289,6 +295,7 @@ After the Release workflow completes (Doxygen + GitHub Release), publish to both
 **No manual action needed** for updates — the library is already approved since v1.1.2.
 
 ### PlatformIO Registry
+<!--! @anchor platformio-registry -->
 
 **Manual step required.** PlatformIO does not auto-index GitHub tags. You must explicitly publish after the Release workflow completes:
 
@@ -329,6 +336,7 @@ To automate PlatformIO publishing in CI:
 ```
 
 ## Post-Release
+<!--! @anchor post-release -->
 
 After the release is complete:
 

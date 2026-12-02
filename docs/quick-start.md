@@ -41,13 +41,13 @@ The example uses **GPIO 2** by default, which maps to the simulated onboard LED 
    - **What you'll see**: Wokwi compiles the sketch in the cloud. A progress indicator shows "Compiling..." for a few seconds, then the simulation starts. The serial output panel appears at the bottom of the screen.
 2. In the serial output panel, you should see:
 
-```
+   ```
 [StatusIndicator] Loop-less, event-driven command routing active.
 [StatusIndicator] Timer event caught -> LED toggle dispatched.
 [StatusIndicator] Timer event caught -> LED toggle dispatched.
 [StatusIndicator] Timer event caught -> LED toggle dispatched.
 ...
-```
+   ```
 
    - **What this means**: The first line confirms the framework booted successfully — the asynchronous engine is running with background FreeRTOS tasks. Each "Timer event caught" line means the hardware timer fired, the event was dispatched through the framework's event queue, and the LED toggle command was routed to the actuator. These messages repeat every 500ms.
 3. Observe the **LED toggling every 500ms** in the visual circuit view.
@@ -87,9 +87,9 @@ Run the framework on a physical ESP32 board with real sensors, actuators, and ne
 2. Go to **Tools > Manage Libraries...** (or press `Ctrl+Shift+I` / `Cmd+Shift+I`).
    - **What you'll see**: The Library Manager window opens, showing a searchable list of available libraries.
 3. Search for **`Modest-IoT-Nano-Framework`**.
-    - **What you'll see**: The framework appears in the results with its name, version (2.0.0 or later), and a brief description.
+   - **What you'll see**: The framework appears in the results with its name, version (2.0.0 or later), and a brief description.
 4. Click **Install** to install the framework and its dependency (MQTT).
-    - **What you'll see**: A progress bar shows the download and installation. The framework and its dependency are downloaded in order: first MQTT, then Modest-IoT-Nano-Framework. Once complete, the Install button changes to a version number, confirming the library is installed.
+   - **What you'll see**: A progress bar shows the download and installation. The framework and its dependency are downloaded in order: first MQTT, then Modest-IoT-Nano-Framework. Once complete, the Install button changes to a version number, confirming the library is installed.
    - **Verification**: Go to **File > Examples** and scroll to find **Modest-IoT-Nano-Framework** in the list. The `StatusIndicator` example should be available.
 
 #### Option 2: PlatformIO (VS Code or CLion)
@@ -111,7 +111,7 @@ lib_deps = Modest-IoT-Nano-Framework >=2.0.0
 ```
 
 4. PlatformIO will automatically resolve and download the framework and its dependencies.
-    - **What you'll see**: The PlatformIO Output panel at the bottom shows the dependency resolution: "Resolving dependencies...", then downloads each package with progress bars. You'll see messages like "Downloading Modest-IoT-Nano-Framework @ >=2.0.0" followed by MQTT.
+   - **What you'll see**: The PlatformIO Output panel at the bottom shows the dependency resolution: "Resolving dependencies...", then downloads each package with progress bars. You'll see messages like "Downloading Modest-IoT-Nano-Framework @ >=2.0.0" followed by MQTT.
    - **Verification**: Check the `.pio/libdeps/` directory in your project — it contains the downloaded framework and dependency source code.
 
 **CLion:**
@@ -218,13 +218,13 @@ ESP32 GPIO 2 ──[220Ω resistor]── LED(+) ── LED(-) ── GND
    - **What you'll see**: The Serial Monitor connects and may show a brief burst of garbage characters as the board resets. Then the clean output begins.
 2. You should see:
 
-```
+   ```
 [StatusIndicator] Loop-less, event-driven command routing active.
 [StatusIndicator] Timer event caught -> LED toggle dispatched.
 [StatusIndicator] Timer event caught -> LED toggle dispatched.
 [StatusIndicator] Timer event caught -> LED toggle dispatched.
 ...
-```
+   ```
 
    - **What this means**: The first line confirms the framework booted — `setup()` completed, the asynchronous engine is running, and background FreeRTOS tasks are active. Each "Timer event caught" line means: the hardware timer fired (every 500ms), the event was placed in the queue, the background task processed it, and the LED toggle command was routed to the actuator. These messages repeat continuously, proving the event-driven pipeline is working.
 3. Observe the **onboard LED toggling every 500ms** (twice per second).
@@ -241,7 +241,7 @@ Now that your first device is running, explore the following resources:
 - **Full README** — Overview, architecture, and feature list: [README.md](../README.md)
 - **Examples** — 28 examples covering sensors, actuators, MQTT, BLE, on-device ML, and automation: [examples/](../examples/)
 - **Documentation** — ADRs, user stories, evolution history, and API reference: [docs/](../docs/)
-- **Contributing Guide** — How to contribute to the framework: [CONTRIBUTING.md](../CONTRIBUTING.md)
+- **Contributing Guide** — How to contribute to the framework: [CONTRIBUTING.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/v2.0.0/CONTRIBUTING.md)
 - **Improvements Roadmap** — Planned features and comparison tables: [docs/improvements.md](../docs/improvements.md)
 
 ### Recommended Examples to Try Next
