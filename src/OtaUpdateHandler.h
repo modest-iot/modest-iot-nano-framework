@@ -79,33 +79,31 @@ using OtaEndCallback = std::function<void()>;
  *
  * @par Example
  * @code
- * #if defined(ARDUINO_ARCH_ESP32) && defined(UPDATE_SIGN)
+ * #if !defined(ARDUINO_ARCH_ESP32) || !defined(UPDATE_SIGN)
+ * #error "Signed OTA requires ESP32 and UPDATE_SIGN support"
+ * #endif
  * #include <Updater_Signing.h>
  * #include "public_key.h"
  * static UpdaterRSAVerifier signatureVerifier(PUBLIC_KEY, PUBLIC_KEY_LEN, HASH_SHA256);
- * if (!OtaUpdateHandler::configureSignatureVerification(signatureVerifier)) {
- *     return;
- * }
- * #endif
+ * static constexpr char OTA_PASSWORD[] = "replace-with-a-unique-device-password";
  *
- * // Configure a device-specific password before starting the listener.
- * OtaUpdateHandler::setPassword("a-strong-device-specific-password");
- * if (!OtaUpdateHandler::begin("my-device-name")) {
- *     return;
+ * bool configureOtaUpdates() {
+ *     if (!OtaUpdateHandler::configureSignatureVerification(signatureVerifier)) {
+ *         return false;
+ *     }
+ *     OtaUpdateHandler::setPassword(OTA_PASSWORD);
+ *     OtaUpdateHandler::onProgress([](uint32_t bytesWritten, uint32_t totalBytes) {
+ *         const float percent = 100.0f * bytesWritten / totalBytes;
+ *         Serial.printf("OTA Progress: %.1f%% complete", percent);
+ *     });
+ *     return OtaUpdateHandler::begin("my-device-name");
  * }
  *
- * // Optional: track progress
- * OtaUpdateHandler::onProgress([](uint32_t progressInNumberOfBytesWritten, uint32_t totalNumberOfBytes) {
- *     float percent = (float)progressInNumberOfBytesWritten / (float)totalNumberOfBytes * 100.0f;
- *     Serial.printf("OTA Progress: %.1f%%\r", percent);
- * });
- *
- * // In your Device subclass, call service() from maintainNetworkServices()
- * void maintainNetworkServices() const override {
- *     gatewayClient.service();
- *     OtaUpdateHandler::service();
- * }
  * @endcode
+ *
+ * Replace the password placeholder with a unique provisioned secret; do not commit a
+ * production password. Register callbacks and configure the verifier before begin().
+ * Call `OtaUpdateHandler::service()` from your `Device::maintainNetworkServices()` override.
  *
  * @par Threading
  * @runs_on{network} — `service()` should be called from the network dispatcher task
