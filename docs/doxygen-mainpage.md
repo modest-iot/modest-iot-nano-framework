@@ -1,9 +1,9 @@
 # Modest IoT Nano Framework (C++ Edition)
 
 This API reference documents the public abstractions and built-in components in
-`Modest-IoT-Nano-Framework` (latest release: v1.3.0).
+`Modest-IoT-Nano-Framework` (v2.0.0 release).
 
-> **Release status**: Generated API content follows the current checkout and may include unreleased changes. See the `Unreleased` section in `CHANGELOG.md`; those additions are not part of v1.3.0.
+> **Release scope**: v2.0.0 is a software-readiness release. Host tests, example builds, and selected simulator scenarios do not establish physical-device qualification; hardware validation remains deferred.
 
 > **Note**: The repository and directory names use hyphens (`Modest-IoT-Nano-Framework`) as a file system convention. The display name is "Modest IoT Nano Framework" (with spaces).
 
@@ -46,7 +46,7 @@ implementations. Abstract base classes are excluded from these counts.
 - @ref connectivity_module — Wi-Fi and BLE transport drivers
 - @ref gateway_module — MQTT, HTTP, and BLE NUS telemetry gateways
 
-The main architecture snapshot is `docs/class-diagram.puml`. It depicts the v1.3.0 released baseline together with explicitly identified unreleased work in the current checkout.
+The architecture diagram is `docs/class-diagram.puml`. It depicts the v2.0.0 release baseline.
 
 ## Key Features
 
