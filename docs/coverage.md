@@ -1,7 +1,7 @@
 # Modest IoT Nano Framework — Code Coverage
 
-**Version**: 1.3.0<br>
-**Date**: 2026-11-27<br>
+**Release scope**: v2.0.0<br>
+**Recorded coverage run**: 2026-11-30<br>
 **Toolchain**: GCC gcov + lcov/genhtml  
 **Platform**: Ubuntu CI coverage run; host tests also validated on macOS
 
@@ -91,7 +91,7 @@ The default minimum coverage threshold is **80% line coverage**. This threshold:
 - **Fails the build** only when `ENFORCE_COVERAGE=1` is set.
 - Can be adjusted via the `MIN_COVERAGE` environment variable.
 
-The threshold applies to **line coverage only** — function coverage is not measured, as line coverage is the primary indicator of test quality for this framework.
+The threshold applies to **line coverage only**. Function coverage is also reported as an informational metric, but it has no configured threshold.
 
 ## Why gcov and Not Other Tools?
 
