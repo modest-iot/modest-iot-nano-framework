@@ -63,20 +63,30 @@ struct TelemetryPacketClaim {
  *
  * @par Example
  * @code
- * // Initialize the buffer in setup()
- * TelemetryBuffer::begin();
- *
- * // In processQueuedTelemetryData(), if send fails:
- * if (!gatewayClient.sendTelemetryRecord(*packet)) {
- *     TelemetryBuffer::store(packet->toJsonString());
+ * // Initialize in setup() and handle false rather than assuming durable storage.
+ * if (!TelemetryBuffer::begin()) {
+ *     Serial.println("Telemetry persistence unavailable");
  * }
  *
- * // When connectivity is restored, claim, send, then acknowledge:
+ * // Persist a retryable failure when reboot-safe retention is needed.
+ * if (gatewayClient.sendTelemetryRecordWithDisposition(*packet) ==
+ *         DeliveryDisposition::RetryableFailure &&
+ *     !TelemetryBuffer::store(packet->toJsonString())) {
+ *     Serial.println("Could not persist telemetry for retry");
+ * }
+ *
+ * // Application-owned helper sends stored JSON; true means delivery was confirmed.
+ * bool sendBufferedTelemetryJson(const String& json);
  * TelemetryPacketClaim claim;
- * if (TelemetryBuffer::claimNext(claim) && send(claim.payload)) {
- *     TelemetryBuffer::acknowledge(claim);
+ * while (TelemetryBuffer::claimNext(claim)) {
+ *     if (!sendBufferedTelemetryJson(claim.payload)) break;
+ *     if (!TelemetryBuffer::acknowledge(claim)) break;
  * }
  * @endcode
+ *
+ * A failed replay remains in the spool. Use discard(claim) only for an explicit
+ * application decision to drop permanently rejected data; ambiguous remote
+ * acknowledgments can still lead to duplicates on retry.
  */
 class TelemetryBuffer {
 public:
@@ -148,7 +158,8 @@ public:
      * and reported; the packet spool can temporarily exceed its configured cap
      * if the newly written file cannot be removed.
      *
-     * @note Should be called when `sendTelemetryRecord()` returns false.
+     * @note Call when `sendTelemetryRecordWithDisposition()` returns
+     *       `DeliveryDisposition::RetryableFailure` and the application wants reboot-safe retention.
      */
     static bool store(const String& jsonStringTelemetryPacket);
 
