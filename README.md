@@ -17,12 +17,12 @@
 [![MQTT](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/modest-iot/modest-iot-nano-framework/develop/.badges/mqtt.json)](https://github.com/256dpi/arduino-mqtt)
 [![ESP32](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/modest-iot/modest-iot-nano-framework/develop/.badges/esp32.json)](https://github.com/espressif/arduino-esp32)
 
-**Version**: 1.3.0 (latest released version)<br>
+**Version**: 2.0.0<br>
 **Author**: Angel Velasquez  
 **Date created**: 2025-03-23  
-**Last updated**: 2026-11-29
+**Last updated**: 2026-12-01
 
-> Changes in the `CHANGELOG.md` `Unreleased` section are present in this development checkout but are not part of the v1.3.0 release.
+> **Release scope**: v2.0.0 is a software-readiness release. Physical ESP32 qualification is deferred and is not claimed. This major release has API migrations; see the [migration guide](docs/migration.md) before upgrading from v1.3.0.
 
 > **Git Flow**: This project uses Git Flow. `main` holds release versions (tagged `v1.0.0`, etc.), `develop` is the integration branch, and feature branches (e.g., `feature/W27-firmware-version`) merge into `develop`.
 
@@ -659,7 +659,7 @@ void loop() {
 }
 ```
 
-For complete, grounded examples with connectivity, telemetry, and cloud integration, browse the [example sketches](https://github.com/modest-iot/modest-iot-nano-framework/tree/release/v1.3.0/examples) (28 sketches covering MQTT, HTTP, BLE, TLS, deep sleep, battery monitoring, offline buffering, OTA updates, vibration monitoring, and composite-event automation).
+For complete, grounded examples with connectivity, telemetry, and cloud integration, browse the [example sketches](examples/) (28 sketches covering MQTT, HTTP, BLE, TLS, deep sleep, battery monitoring, offline buffering, OTA updates, vibration monitoring, and composite-event automation).
 
 ## Notes
 
@@ -685,8 +685,8 @@ Contributions, improvements, and extensions are welcome under the Apache License
 
 ## Release Highlights and Future Directions
 
-- **v1.3.0**: Adds on-device ML inference, MPU6050 vibration sensing, change-only telemetry, and composite-event automation; BLE supports ESP32 Arduino core 3.x and 4.x.
-- **Benchmark Publication**: See [docs/benchmarks.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/benchmarks.md) for the performance comparison table.
+- **v2.0.0**: Adds shared I²C startup, sensor/readiness and checked-actuator reporting, network delivery/retry policies, signed OTA verification requirements, and selective behavioral validation across ten Wokwi examples. Review [migration guidance](docs/migration.md) for breaking API changes.
+- **Benchmark Publication**: See [docs/benchmarks.md](docs/benchmarks.md) for the historical v1.3.0 benchmark baseline and current software-validation evidence; no new physical performance measurements are claimed.
 - **Edge Framework Phase 1**: Python-based edge server with MQTT broker, device registry, and telemetry ingestion.
 - **Edge Framework Phase 2.5**: Matter Bridge to expose Nano devices via Matter ecosystem.
 - **MicroPython Edition**: A planned port to MicroPython in a separate repository.
