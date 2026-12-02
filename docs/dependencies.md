@@ -6,7 +6,7 @@ This document lists all external dependencies of the Modest IoT Nano Framework a
 
 | Dependency | Type | Version | Monitored By |
 |------------|------|---------|--------------|
-| **MQTT** | Arduino Library | ≥2.5.3 | Automated (weekly status badge) |
+| **MQTT** | Arduino Library | ≥2.6.0 | Automated (weekly status badge) |
 | **ESP32 Arduino Core** | Platform Core | 3.3.13 and 4.0.0 (CI build matrix) | Automated (weekly status badge) |
 | **GitHub Actions** | CI/CD | Various | Dependabot (automated) |
 
@@ -21,13 +21,13 @@ Badges are stored as JSON files in `.badges/` and updated automatically by the w
 
 ## External Arduino Dependencies
 
-### MQTT Library (≥2.5.3)
+### MQTT Library (≥2.6.0)
 
 The only required external Arduino library dependency after W46 (ArduinoJson removal).
 
 - **Repository**: [256dpi/arduino-mqtt](https://github.com/256dpi/arduino-mqtt)
 - **Used in**: `library.properties` (depends field), `library.json` (dependencies), `compile-examples.yml` (CI install)
-- **Minimum version**: 2.5.3
+- **Minimum version**: 2.6.0
 - **Update process**: Manual — check releases page periodically, update all 3 files simultaneously
 
 On-device inference is also available through `EmlearnController`. Generated-model inference uses application-provided C code and does not require an additional package; tree and neural-network model APIs can link emlearn when needed. emlearn is optional and is not a required Arduino Library Manager dependency.

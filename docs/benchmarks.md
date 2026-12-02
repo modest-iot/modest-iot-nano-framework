@@ -19,7 +19,7 @@
 |--------|---------------------|-------------------|-------------------|-------------------|-------------------|-------|
 | **Framework code in isolation** | ~0 KB (no framework) | ~250 KB | ~220-230 KB | ~220-230 KB | Not isolated | Compiled sketch images include only the linked framework code plus the sketch, core, and dependencies |
 | **ArduinoJson dependency** | N/A | ~30-40 KB | **0 KB** | **0 KB** | **0 KB** | Removed in v1.2.0 (W46) and remains absent |
-| **External Arduino library dependencies** | Board package only | MQTT + ArduinoJson | MQTT 2.5.3 | MQTT 2.5.3 | MQTT 2.5.3 | ESP32 Arduino core is a platform package; ArduinoJson is absent |
+| **External Arduino library dependencies** | Board package only | MQTT + ArduinoJson | MQTT 2.5.3 | MQTT 2.5.3 | MQTT ≥2.6.0 | ESP32 Arduino core is a platform package; v2.0.0 build measurements were originally made with MQTT 2.5.3 |
 | **ESP32 Arduino core** | 3.x | 3.x | 3.x | **3.x and 4.x** | **3.x and 4.x build matrix** | The configured v2.0.0 example matrix covers both core generations; this is build evidence, not a size measurement |
 | **Reference sketch flash use** | N/A | ~680 KB | ~650-660 KB | ~650-660 KB | **1,056,793–1,656,812 B** | Three v2.0.0 sketch builds; exact results and build settings below; not framework-only size |
 | **ESP-IDF variant** | N/A | N/A | ~180 KB (projection) | ~180 KB (projection) | Not supported | Native ESP-IDF support is outside the v2.0.0 release scope |

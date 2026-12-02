@@ -87,6 +87,8 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ### Changed
 
+- **MQTT dependency**: Updated the minimum supported Arduino MQTT library version to 2.6.0 and aligned the ESP32 example-build matrix with that version.
+
 #### Event Delivery and Sampler Diagnostics
 - **src/EventAggregator.cpp**: Forwards every input event once before any derived composite and emits a match only when the current source-filtered event contributes to the pattern, preventing unrelated inputs from replaying stale captures.
 - **src/Device.h/.cpp**: Reports measured synchronous sampler work duration and coalesced missed ticks while preserving the scheduler’s phase-aligned, one-dispatch-per-due-slot policy.

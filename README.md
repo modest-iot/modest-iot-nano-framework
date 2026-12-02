@@ -614,7 +614,7 @@ Then open `docs/build/html/index.html` in your browser.
    - Copy the repository to your Arduino libraries directory (e.g., `~/Arduino/libraries/ModestIoT/` on macOS/Linux or `Documents\Arduino\libraries\ModestIoT\` on Windows).
    - Alternatively, in the Arduino IDE: Sketch > Include Library > Add .ZIP Library.
 3. **Install Dependencies**: The framework requires the following Arduino library (install via Library Manager):
-   - `MQTT (>=2.5.3)` (for `MqttGatewayClient`)
+   - `MQTT (>=2.6.0)` (for `MqttGatewayClient`)
 4. **Verify Structure**: The library should be organized as:
    ```plaintext
    Modest-IoT-Nano-Framework/

@@ -23,7 +23,7 @@ This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.
 
 1. **Fork** the repository on GitHub
 2. **Clone** your fork locally
-3. **Install dependencies**: MQTT ≥2.5.3 (the only external Arduino dependency; ArduinoJson was removed in v1.2.0)
+3. **Install dependencies**: MQTT ≥2.6.0 (the only external Arduino dependency; ArduinoJson was removed in v1.2.0)
 4. **Run tests**: `bash tests/run_all.sh` to verify your environment
 5. **Create a branch** for your changes (see [Git Flow Branching Strategy](#git-flow-branching-strategy))
 

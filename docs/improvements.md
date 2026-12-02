@@ -72,7 +72,7 @@ The current release scope does not claim physical-device qualification. When sup
 
 ### ArduinoJson Removal (W46) ✓
 
-**✓ Implemented**: ArduinoJson eliminated via `TelemetryWriter` abstraction and native `snprintf`-based JSON serialization. The flash reduction was historically estimated at ~30–40 KB; treat that as an estimate rather than a measured saving across targets. Serialization avoids ArduinoJson's per-serialization allocation, and MQTT (>=2.5.3) is the framework's only required external library dependency. W46 is complete and is not an active prerequisite for the uncommitted candidates below.
+**✓ Implemented**: ArduinoJson eliminated via `TelemetryWriter` abstraction and native `snprintf`-based JSON serialization. The flash reduction was historically estimated at ~30–40 KB; treat that as an estimate rather than a measured saving across targets. Serialization avoids ArduinoJson's per-serialization allocation, and MQTT (>=2.6.0) is the framework's only required external library dependency. W46 is complete and is not an active prerequisite for the uncommitted candidates below.
 
 ### On-Device ML Inference (W47) ✓ Implemented
 
