@@ -1,6 +1,6 @@
 /**
  * @file VibrationMonitor.ino
- * @brief Industrial vibration monitor with on-device ML anomaly detection.
+ * @brief Vibration monitor with on-device ML anomaly detection.
  *
  * Monitors motor vibration using an MPU6050 accelerometer and runs an emlearn-based
  * anomaly detection model directly on the ESP32. When abnormal vibration is
@@ -51,6 +51,8 @@ static const int BUZZER_GPIO_PIN = 13;
 static const unsigned long VIBRATION_SAMPLE_INTERVAL_IN_MILLISECONDS = 1000;
 /** @brief Delay in the main loop when no work is pending. */
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
+/** @brief Shared I2C bus configuration: board-default pins, 100 kHz, and 50 ms per transfer. */
+static const I2cBusConfiguration VIBRATION_MONITOR_I2C_CONFIGURATION{-1, -1, 100000};
 //@} // Timing Configuration
 
 /** @name Framework Configuration */
@@ -67,6 +69,8 @@ static const unsigned long SERIAL_BAUD_RATE = 115200;
 //@{
 /** @brief Number of features in the vibration model (6-axis accelerometer, quantized). */
 static const int32_t VIBRATION_MODEL_FEATURES = 6;
+/** @brief Model training scale from g-force units to milli-g integers. */
+static constexpr float VIBRATION_MODEL_FEATURE_SCALE = 1000.0F;
 /** @brief ML prediction class index for normal operation. */
 static const int32_t NORMAL_CLASS = 0;
 /** @brief ML prediction class index for anomaly detected. */
@@ -88,14 +92,19 @@ static const char* VIBRATION_MONITOR_LOG_PREFIX = "[VibrationMonitor]";
 //@} // Serial Output Configuration
 
 /**
- * @brief Industrial Vibration Monitor with On-Device ML Anomaly Detection.
+ * @brief Vibration Monitor with On-Device ML Anomaly Detection.
  * Demonstrates EmlearnController wrapping an emlearn-generated model. The
  * device samples vibration data from an MPU6050 accelerometer, extracts
  * time-domain features (RMS and peak-to-peak acceleration), and runs inference
- * through EmlearnController which handles quantization internally.
+ * through EmlearnController after converting g-force features to the model's
+ * milli-g training scale. The controller quantizes the scaled values.
  */
 class VibrationMonitor : public Device {
+public:
+    ~VibrationMonitor() override { stopAsynchronousEngine(); }
+
 private:
+    ArduinoI2cBus i2cBus;
     ImuSensor accelerometer;
     Buzzer alertBuzzer;
     EmlearnController mlController;
@@ -123,22 +132,32 @@ private:
 public:
     VibrationMonitor()
         : Device(VIBRATION_SAMPLE_INTERVAL_IN_MILLISECONDS, DEFAULT_TIMER_CHANNEL)
-        , accelerometer(ACCELEROMETER_I2C_ADDRESS, ImuSensor::DEFAULT_I2C_ADDRESS,
+        , i2cBus()
+        , accelerometer(i2cBus, ACCELEROMETER_I2C_ADDRESS, ImuSensor::DEFAULT_I2C_ADDRESS,
                         ImuSensor::IMU_ACCEL_FS_8G,
                         ImuSensor::IMU_GYRO_FS_2000, this)
         , alertBuzzer(BUZZER_GPIO_PIN, this)
     {
     }
 
-    void start() {
+    bool start() {
         setFirmwareVersion("1.0.0");
 
-        // Initialize the MPU6050 accelerometer
-        if (!accelerometer.initialize()) {
-            Serial.printf("%s ERROR: MPU6050 not found!\n", VIBRATION_MONITOR_LOG_PREFIX);
-        } else {
-            Serial.printf("%s MPU6050 initialized successfully\n", VIBRATION_MONITOR_LOG_PREFIX);
+        const I2cStatus busStatus = i2cBus.start(VIBRATION_MONITOR_I2C_CONFIGURATION);
+        if (busStatus != I2cStatus::Ok) {
+            Serial.printf("%s I2C bus startup failed (status %u).\n",
+                          VIBRATION_MONITOR_LOG_PREFIX, static_cast<unsigned int>(busStatus));
+            return false;
         }
+
+        // Initialize the MPU6050 accelerometer
+        if (!accelerometer.start()) {
+            Serial.printf("%s ERROR: MPU6050 initialization failed (status %u).\n",
+                          VIBRATION_MONITOR_LOG_PREFIX,
+                          static_cast<unsigned int>(accelerometer.getLastI2cResult().status));
+            return false;
+        }
+        Serial.printf("%s MPU6050 initialized successfully\n", VIBRATION_MONITOR_LOG_PREFIX);
 
         // Load the emlearn-generated model into EmlearnController.
         // The generated vibration_predict() function is wrapped behind the
@@ -155,8 +174,6 @@ public:
                       VIBRATION_MONITOR_LOG_PREFIX, BUZZER_GPIO_PIN);
         Serial.printf("%s ML inference ready\n", VIBRATION_MONITOR_LOG_PREFIX);
 
-        initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
-
         // Register MPU6050 accelerometer with the scheduler.
         // The accelerometer samples at 1 Hz (1000 ms interval) for vibration analysis.
         // Cast to EventHandler* to disambiguate the period-based overload from the
@@ -166,20 +183,27 @@ public:
             Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
             VIBRATION_SAMPLE_INTERVAL_IN_MILLISECONDS
         );
+
+        return initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
     }
 
+    /**
+     * @brief Extracts vibration features and evaluates each completed sensor sample.
+     * @param event Event emitted by the accelerometer adapter.
+     * @runs_on{sampler}
+     */
     void on(Event event) override {
         if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
             // Extract time-domain features directly from the accelerometer sensor.
             // The sensor maintains a circular sample buffer and computes
             // windowed statistics (RMS and peak-to-peak) automatically.
             float features[VIBRATION_MODEL_FEATURES];
-            features[0] = accelerometer.getAccelerationXRmsInGForce();
-            features[1] = accelerometer.getAccelerationYRmsInGForce();
-            features[2] = accelerometer.getAccelerationZRmsInGForce();
-            features[3] = accelerometer.getAccelerationXPeakToPeakInGForce();
-            features[4] = accelerometer.getAccelerationYPeakToPeakInGForce();
-            features[5] = accelerometer.getAccelerationZPeakToPeakInGForce();
+            features[0] = accelerometer.getAccelerationXRmsInGForce() * VIBRATION_MODEL_FEATURE_SCALE;
+            features[1] = accelerometer.getAccelerationYRmsInGForce() * VIBRATION_MODEL_FEATURE_SCALE;
+            features[2] = accelerometer.getAccelerationZRmsInGForce() * VIBRATION_MODEL_FEATURE_SCALE;
+            features[3] = accelerometer.getAccelerationXPeakToPeakInGForce() * VIBRATION_MODEL_FEATURE_SCALE;
+            features[4] = accelerometer.getAccelerationYPeakToPeakInGForce() * VIBRATION_MODEL_FEATURE_SCALE;
+            features[5] = accelerometer.getAccelerationZPeakToPeakInGForce() * VIBRATION_MODEL_FEATURE_SCALE;
 
             // Run ML inference through EmlearnController.
             // The controller wraps the generated vibration_predict() function
@@ -200,7 +224,9 @@ VibrationMonitor vibrationMonitor;
 
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
-    vibrationMonitor.start();
+    if (!vibrationMonitor.start()) {
+        Serial.println("[VibrationMonitor] Startup failed; sampling and inference were not started.");
+    }
 }
 
 void loop() {

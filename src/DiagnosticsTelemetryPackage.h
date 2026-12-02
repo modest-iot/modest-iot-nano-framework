@@ -24,6 +24,8 @@
 #define JSON_KEY_HIGH_PRIORITY_Q_HWM      "highPriorityQueueHighWaterMark"
 #define JSON_KEY_SENDS_SUCCEEDED          "sendsSucceeded"
 #define JSON_KEY_SENDS_FAILED             "sendsFailed"
+#define JSON_KEY_DELIVERY_RETRIES         "deliveryRetries"
+#define JSON_KEY_DELIVERY_PERMANENT_FAILURES "deliveryPermanentFailures"
 #define JSON_KEY_FREE_HEAP_BYTES          "freeHeapBytes"
 #define JSON_KEY_MIN_FREE_HEAP_BYTES      "minFreeHeapBytes"
 #define JSON_KEY_SAMPLER_STACK_FREE       "samplerStackFreeWords"
@@ -36,13 +38,13 @@
  *
  * When the cloud sends a diagnostics command (commandId = 300), the device
  * creates this package from Device::collectDiagnostics() and enqueues it via the
- * standard telemetry queue. The JSON output contains all 16 health metrics
+ * standard telemetry queue. The JSON output contains all 18 health metrics
  * plus envelope metadata (timestamp, sequence, schema version, firmware version).
  */
 class DiagnosticsTelemetryPackage : public TelemetryPackage {
 public:
     /** @brief Schema version for this diagnostics telemetry format. */
-    static constexpr const char* SCHEMA_VERSION = "1.0";
+    static constexpr const char* SCHEMA_VERSION = "1.1";
 
 private:
     uint32_t    missedTicks;
@@ -56,6 +58,8 @@ private:
     uint8_t     highPriorityQueueHighWaterMark;
     uint32_t    sendsSucceeded;
     uint32_t    sendsFailed;
+    uint32_t    deliveryRetries;
+    uint32_t    deliveryPermanentFailures;
     uint32_t    freeHeapBytes;
     uint32_t    minFreeHeapBytes;
     uint16_t    samplerStackFreeWords;
@@ -70,7 +74,7 @@ public:
     explicit DiagnosticsTelemetryPackage(const struct DiagnosticsSnapshot& snapshot);
 
     /**
-     * @brief Writes all 16 diagnostics fields to the given TelemetryWriter.
+     * @brief Writes all 18 diagnostics fields to the given TelemetryWriter.
      * @param writer The telemetry writer to write fields to.
      */
     void write(TelemetryWriter& writer) const override;

@@ -12,6 +12,7 @@
 
 #include "GatewayClient.h"
 #include "TelemetryPackage.h"
+#include <atomic>
 
 /**
  * @brief Gateway adapter that sends `TelemetryPackage` payloads over a BLE Nordic UART Service (NUS)
@@ -24,10 +25,13 @@
  */
 class BleGatewayClient : public GatewayClient {
 private:
-    uint32_t sendsSucceededCount; ///< Successful telemetry transmissions.
-    uint32_t sendsFailedCount; ///< Failed telemetry transmissions.
+    std::atomic<uint32_t> sendsSucceededCount; ///< Successful telemetry transmissions.
+    std::atomic<uint32_t> sendsFailedCount; ///< Failed telemetry transmissions.
 
     static constexpr size_t SERIALIZATION_BUFFER_SIZE = 512; ///< Maximum serialized payload size in bytes.
+    static constexpr size_t NEWLINE_TERMINATOR_LENGTH = 1;
+    static constexpr size_t BUFFER_NULL_TERMINATOR_RESERVE = 1;
+    static constexpr char JSON_LINES_TERMINATOR = '\n';
     char serializationBuffer[SERIALIZATION_BUFFER_SIZE]; ///< Fixed-size buffer for JSON serialization.
 
     /**

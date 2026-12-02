@@ -1,0 +1,19 @@
+name: IndoorAirQualityDisplay BME680 and OLED behavior
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[IndoorAirQualityDisplay] Indoor air quality monitor online."
+  - wait-serial: "[IndoorAirQualityDisplay] VOC: 59kOhm, Temp: 31.8C, Hum: 46.4%, Pres: 780.7hPa"
+  - set-control:
+      part-id: bme680
+      name: rawTemperature
+      value: 530000
+  - set-control:
+      part-id: bme680
+      name: rawHumidity
+      value: 36000
+  - set-control:
+      part-id: bme680
+      name: rawGasAdc
+      value: 400
+  - wait-serial: "[IndoorAirQualityDisplay] VOC: 69kOhm, Temp: 35.8C, Hum: 52.4%, Pres: 781.0hPa"

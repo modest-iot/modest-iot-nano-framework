@@ -10,14 +10,26 @@
 #include "BleGatewayClient.h"
 #include "BleConnectivityDriver.h"
 #include "TelemetryPackage.h"
+#include "ModestLog.h"
 #include <Arduino.h>
 #include <BLE.h>
 #include "JsonTelemetryWriter.h"
 #include <cassert>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
+
+std::vector<std::string> capturedLogMessages;
+
+void captureLogMessage(const int, const char*, const char* format, va_list arguments) {
+    char message[256];
+    std::vsnprintf(message, sizeof(message), format, arguments);
+    capturedLogMessages.emplace_back(message);
+}
 
 /**
  * @brief Minimal telemetry payload for testing serialization.
@@ -53,7 +65,13 @@ protected:
         BleGatewayClient gatewayClient(driver);
 
         TestTelemetryPayload payload;
+        capturedLogMessages.clear();
+        modest_iot::setLogSink(captureLogMessage);
         assert(!gatewayClient.sendTelemetryRecord(payload));
+        assert(capturedLogMessages.size() == 1);
+        assert(capturedLogMessages[0] == "BLE peer not connected; send attempt failed");
+        assert(capturedLogMessages[0].find("dropped") == std::string::npos);
+        modest_iot::setLogSink(nullptr);
 
         auto stats = gatewayClient.getStatistics();
         assert(stats.sendsSucceeded == 0);

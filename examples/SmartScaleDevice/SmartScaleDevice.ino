@@ -37,7 +37,14 @@ static const int            LCD_I2C_ADDRESS                 = 0x27;
 static const float          MINIMUM_WEIGHT_IN_GRAMS         = 0.0f;
 static const float          MAXIMUM_WEIGHT_IN_GRAMS         = 50000.0f; // 50 Kg per load cell
 static const long           MINIMUM_RAW_VALUE               = 0;
-static const long           MAXIMUM_RAW_VALUE               = 1000000;
+/** @brief Wokwi raw count at 50 kg; calibrate this cell's value for physical hardware. */
+static const long           FRONT_LEFT_WOKWI_MAXIMUM_RAW_VALUE = 21000;
+/** @brief Wokwi raw count at 50 kg; calibrate this cell's value for physical hardware. */
+static const long           FRONT_RIGHT_WOKWI_MAXIMUM_RAW_VALUE = 21000;
+/** @brief Wokwi raw count at 50 kg; calibrate this cell's value for physical hardware. */
+static const long           REAR_LEFT_WOKWI_MAXIMUM_RAW_VALUE = 21000;
+/** @brief Wokwi raw count at 50 kg; calibrate this cell's value for physical hardware. */
+static const long           REAR_RIGHT_WOKWI_MAXIMUM_RAW_VALUE = 21000;
 static const int            LOAD_CELL_FILTER_DEPTH          = 5;
 
 // LCD dimensions
@@ -52,10 +59,12 @@ static const int            ASYNC_ENGINE_QUEUE_DEPTH        = 16;
 static const unsigned long  SAMPLING_INTERVAL_IN_MILLISECONDS            = 500;
 static const unsigned long  MAIN_LOOP_DELAY_IN_MILLISECONDS              = 60000;
 static const int            TIMER_GROUP_INDEX               = 0;
+/** @brief Shared I2C bus configuration: board-default pins, 100 kHz, and 50 ms per transfer. */
+static const I2cBusConfiguration SMART_SCALE_I2C_CONFIGURATION{-1, -1, 100000};
 
 static const char*          STATUS_DISPLAY_TITLE            = "Smart Scale";
 static const char*          STATUS_DISPLAY_CALIBRATING      = "Calibrating...";
-static const char*          WEIGHT_DISPLAY_FORMAT           = "Weight: %.2f Kg";
+static const char*          WEIGHT_DISPLAY_FORMAT           = "Total: %.2f Kg";
 static const char*          SYSTEM_BOOT_MESSAGE             = "[System Boot] Smart Scale active.";
 
 /**
@@ -63,7 +72,11 @@ static const char*          SYSTEM_BOOT_MESSAGE             = "[System Boot] Sma
  * Coordinates 4 LoadCellAmplifiers to calculate total weight and display it on an LCD.
  */
 class SmartScaleDevice : public Device {
+public:
+    ~SmartScaleDevice() override { stopAsynchronousEngine(); }
+
 private:
+    ArduinoI2cBus i2cBus;
     LoadCellAmplifier frontLeftLoadCell;
     LoadCellAmplifier frontRightLoadCell;
     LoadCellAmplifier rearLeftLoadCell;
@@ -86,8 +99,9 @@ private:
     /**
      * @brief Internal state maintenance and LCD interface update.
      * Updates the status display with the total weight on the scale or calibration status.
+     * @return `true` when the display's I2C update succeeded.
      */
-    void updateStatusDisplay() {
+    bool updateStatusDisplay() {
         char weightBuffer[17];
 
         if (!isCalibrated) {
@@ -95,11 +109,19 @@ private:
             statusDisplay.setLineBuffer(1, STATUS_DISPLAY_CALIBRATING);
         } else {
             snprintf(weightBuffer, sizeof(weightBuffer), WEIGHT_DISPLAY_FORMAT, convertGramsToKilograms(totalWeightInGrams));
-            //snprintf(weightBuffer, sizeof(weightBuffer), WEIGHT_DISPLAY_FORMAT, totalWeightInGrams);
             statusDisplay.setLineBuffer(0, STATUS_DISPLAY_TITLE);
             statusDisplay.setLineBuffer(1, weightBuffer);
         }
         statusDisplay.handle(CharacterLcdDisplay::UPDATE_TEXT_COMMAND);
+        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            Serial.printf("[SmartScale] Display update failed (status %u).\n",
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return false;
+        }
+        if (isCalibrated) {
+            Serial.printf("[SmartScale] Total weight: %.2f kg\n", convertGramsToKilograms(totalWeightInGrams));
+        }
+        return true;
     }
 
 public:
@@ -109,31 +131,51 @@ public:
                         int rearRightDataPin,   int rearRightClockPin,
                         uint8_t lcdI2cAddress)
         : Device(SAMPLING_INTERVAL_IN_MILLISECONDS, TIMER_GROUP_INDEX),
+          i2cBus(),
           frontLeftLoadCell(frontLeftDataPin,   frontLeftClockPin,  MINIMUM_WEIGHT_IN_GRAMS, MAXIMUM_WEIGHT_IN_GRAMS,
-                            MINIMUM_RAW_VALUE,  MAXIMUM_RAW_VALUE, LOAD_CELL_FILTER_DEPTH, this),
+                            MINIMUM_RAW_VALUE,  FRONT_LEFT_WOKWI_MAXIMUM_RAW_VALUE, LOAD_CELL_FILTER_DEPTH, this),
           frontRightLoadCell(frontRightDataPin, frontRightClockPin, MINIMUM_WEIGHT_IN_GRAMS, MAXIMUM_WEIGHT_IN_GRAMS,
-                            MINIMUM_RAW_VALUE, MAXIMUM_RAW_VALUE, LOAD_CELL_FILTER_DEPTH, this),
+                            MINIMUM_RAW_VALUE, FRONT_RIGHT_WOKWI_MAXIMUM_RAW_VALUE, LOAD_CELL_FILTER_DEPTH, this),
           rearLeftLoadCell(rearLeftDataPin,     rearLeftClockPin,   MINIMUM_WEIGHT_IN_GRAMS, MAXIMUM_WEIGHT_IN_GRAMS,
-                            MINIMUM_RAW_VALUE, MAXIMUM_RAW_VALUE, LOAD_CELL_FILTER_DEPTH, this),
+                            MINIMUM_RAW_VALUE, REAR_LEFT_WOKWI_MAXIMUM_RAW_VALUE, LOAD_CELL_FILTER_DEPTH, this),
           rearRightLoadCell(rearRightDataPin,   rearRightClockPin,  MINIMUM_WEIGHT_IN_GRAMS, MAXIMUM_WEIGHT_IN_GRAMS,
-                            MINIMUM_RAW_VALUE, MAXIMUM_RAW_VALUE, LOAD_CELL_FILTER_DEPTH, this),
-          statusDisplay(lcdI2cAddress, LCD_COLUMNS, LCD_ROWS, this),
+                            MINIMUM_RAW_VALUE, REAR_RIGHT_WOKWI_MAXIMUM_RAW_VALUE, LOAD_CELL_FILTER_DEPTH, this),
+          statusDisplay(i2cBus, lcdI2cAddress, LCD_COLUMNS, LCD_ROWS, true, this),
           totalWeightInGrams(0.0f),
           isCalibrated(false)
-    {
+    {}
+
+    bool start() {
+        const I2cStatus busStatus = i2cBus.start(SMART_SCALE_I2C_CONFIGURATION);
+        if (busStatus != I2cStatus::Ok) {
+            Serial.printf("[SmartScale] I2C bus startup failed (status %u).\n",
+                          static_cast<unsigned int>(busStatus));
+            return false;
+        }
+        if (!statusDisplay.start()) {
+            Serial.printf("[SmartScale] LCD startup failed (status %u).\n",
+                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+            return false;
+        }
+
         // Hybrid scheduling: interrupt-driven data-ready detection eliminates the 100 ms busy-wait.
         // Periodic sampling performs the 24-bit read (~1.2 ms) and change detection.
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendToBothSchedulers(&frontLeftLoadCell,     Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
-        appendToBothSchedulers(&frontRightLoadCell,    Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
-        appendToBothSchedulers(&rearLeftLoadCell,      Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
-        appendToBothSchedulers(&rearRightLoadCell,     Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
+        if (!appendToBothSchedulers(&frontLeftLoadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING) ||
+            !appendToBothSchedulers(&frontRightLoadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING) ||
+            !appendToBothSchedulers(&rearLeftLoadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING) ||
+            !appendToBothSchedulers(&rearRightLoadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING)) {
+            Serial.println("[SmartScale] Failed to register all four load cells.");
+            return false;
+        }
 
-        initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
-
-        updateStatusDisplay();
+        if (!updateStatusDisplay()) {
+            return false;
+        }
         calibrate();
+
+        return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
     }
 
     /**
@@ -180,7 +222,11 @@ void setup() {
         REAR_RIGHT_LOAD_CELL_DATA_PIN, REAR_RIGHT_LOAD_CELL_CLOCK_PIN,
         LCD_I2C_ADDRESS
     );
-    Serial.println(SYSTEM_BOOT_MESSAGE);
+    if (smartScaleApplication->start()) {
+        Serial.println(SYSTEM_BOOT_MESSAGE);
+    } else {
+        Serial.println("[SmartScale] Startup failed; weighing engine was not started.");
+    }
 }
 
 void loop() {

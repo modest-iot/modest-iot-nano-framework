@@ -14,6 +14,9 @@
 
 #include <Arduino.h>
 #include <cmath>
+#if defined(ARDUINO_ARCH_ESP32)
+#include <driver/gpio.h>
+#endif
 #include "OneWireTemperatureSensor.h"
 /**
  * @brief Constructs a 1-Wire temperature sensor.
@@ -26,7 +29,12 @@ OneWireTemperatureSensor::OneWireTemperatureSensor(
     : Sensor(dataGpioPin, parentHandler),
       cachedTemperatureInCelsius(INITIAL_CACHED_TEMPERATURE_IN_CELSIUS),
       lastNotifiedTemperatureInCelsius(INITIAL_LAST_NOTIFIED_TEMPERATURE_IN_CELSIUS) {
+#if defined(ARDUINO_ARCH_ESP32) && defined(OPEN_DRAIN) && defined(PULLUP)
+    pinMode(pin, OUTPUT | OPEN_DRAIN | PULLUP);
+    gpio_set_level(static_cast<gpio_num_t>(pin), 1);
+#else
     pinMode(pin, INPUT_PULLUP);
+#endif
 }
 
 /**
@@ -38,22 +46,53 @@ float OneWireTemperatureSensor::getTemperatureInCelsius() const {
 }
 
 /**
+ * @brief Pulls the 1-Wire bus low using open-drain output when available.
+ */
+void OneWireTemperatureSensor::pullBusLow() const {
+#if defined(ARDUINO_ARCH_ESP32) && defined(OPEN_DRAIN) && defined(PULLUP)
+    gpio_set_level(static_cast<gpio_num_t>(pin), 0);
+#else
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+#endif
+}
+
+/**
+ * @brief Releases the 1-Wire bus without driving it high.
+ */
+void OneWireTemperatureSensor::releaseBus() const {
+#if defined(ARDUINO_ARCH_ESP32) && defined(OPEN_DRAIN) && defined(PULLUP)
+    gpio_set_level(static_cast<gpio_num_t>(pin), 1);
+#else
+    pinMode(pin, INPUT_PULLUP);
+#endif
+}
+
+/**
  * @brief Sends a 1-Wire reset pulse and checks for device presence.
  *
  * The master pulls the bus LOW for 480µs, then releases it. A slave device
- * responds by pulling the bus LOW for 60-240µs (presence pulse).
+ * responds by pulling the bus LOW within the presence detection window.
  *
  * @return true if a device responded with a presence pulse, false otherwise.
  * @runs_on{sampler}
  */
 bool OneWireTemperatureSensor::sendResetPulse() const {
-    pinMode(pin, OUTPUT);
-    digitalWrite(pin, LOW);
+    pullBusLow();
     delayMicroseconds(ONE_WIRE_RESET_PULSE_LOW_TIME_IN_MICROSECONDS);
-    digitalWrite(pin, HIGH);
-    pinMode(pin, INPUT_PULLUP);
-    delayMicroseconds(ONE_WIRE_RESET_PULSE_HIGH_TIME_IN_MICROSECONDS);
-    const bool presenceDetected = (digitalRead(pin) == LOW);
+    releaseBus();
+    bool presenceDetected = false;
+    for (uint32_t elapsed = 0;
+         elapsed <= ONE_WIRE_PRESENCE_DETECT_WINDOW_IN_MICROSECONDS;
+         elapsed += ONE_WIRE_PRESENCE_POLL_INTERVAL_IN_MICROSECONDS) {
+        if (digitalRead(pin) == LOW) {
+            presenceDetected = true;
+            break;
+        }
+        if (elapsed < ONE_WIRE_PRESENCE_DETECT_WINDOW_IN_MICROSECONDS) {
+            delayMicroseconds(ONE_WIRE_PRESENCE_POLL_INTERVAL_IN_MICROSECONDS);
+        }
+    }
     delayMicroseconds(ONE_WIRE_PRESENCE_DETECT_TIME_IN_MICROSECONDS);
     return presenceDetected;
 }
@@ -62,23 +101,25 @@ bool OneWireTemperatureSensor::sendResetPulse() const {
  * @brief Writes a single bit on the 1-Wire bus.
  *
  * For bit 0: pull LOW for the full slot duration (60µs).
- * For bit 1: pull LOW for 6µs, then release HIGH.
+ * For bit 1: pull LOW briefly, then release and hold for the remainder of the slot.
  *
  * @param bitValue Bit to write (0 or 1).
  * @runs_on{sampler}
  */
 void OneWireTemperatureSensor::writeBit(const bool bitValue) const {
-    pinMode(pin, OUTPUT);
-    digitalWrite(pin, LOW);
+    pullBusLow();
     if (bitValue) {
         delayMicroseconds(ONE_WIRE_WRITE_1_SLOT_TIME_IN_MICROSECONDS);
-        digitalWrite(pin, HIGH);
     } else {
-        delayMicroseconds(ONE_WIRE_WRITE_0_SLOT_TIME_IN_MICROSECONDS);
-        digitalWrite(pin, HIGH);
+        delayMicroseconds(ONE_WIRE_WRITE_SLOT_TIME_IN_MICROSECONDS);
     }
-    pinMode(pin, INPUT_PULLUP);
-    delayMicroseconds(ONE_WIRE_WRITE_RECOVERY_TIME_IN_MICROSECONDS);
+    releaseBus();
+    const uint32_t releasedSlotTime = bitValue
+                                          ? ONE_WIRE_WRITE_SLOT_TIME_IN_MICROSECONDS -
+                                                ONE_WIRE_WRITE_1_SLOT_TIME_IN_MICROSECONDS +
+                                                ONE_WIRE_WRITE_RECOVERY_TIME_IN_MICROSECONDS
+                                          : ONE_WIRE_WRITE_RECOVERY_TIME_IN_MICROSECONDS;
+    delayMicroseconds(releasedSlotTime);
 }
 
 /**
@@ -91,10 +132,8 @@ void OneWireTemperatureSensor::writeBit(const bool bitValue) const {
  * @runs_on{sampler}
  */
 bool OneWireTemperatureSensor::readBit() const {
-    pinMode(pin, OUTPUT);
-    digitalWrite(pin, LOW);
-    digitalWrite(pin, HIGH);
-    pinMode(pin, INPUT_PULLUP);
+    pullBusLow();
+    releaseBus();
     delayMicroseconds(ONE_WIRE_READ_SAMPLE_TIME_IN_MICROSECONDS);
     const bool bitValue = (digitalRead(pin) == HIGH);
     delayMicroseconds(ONE_WIRE_READ_SLOT_TIME_IN_MICROSECONDS);
@@ -135,11 +174,14 @@ uint8_t OneWireTemperatureSensor::readByte() const {
  *
  * @runs_on{sampler}
  */
-void OneWireTemperatureSensor::startTemperatureConversion() const {
-    (void)sendResetPulse();
+bool OneWireTemperatureSensor::startTemperatureConversion() const {
+    if (!sendResetPulse()) {
+        return false;
+    }
     writeByte(DS18B20_SKIP_ROM_COMMAND);
     writeByte(DS18B20_CONVERT_T_COMMAND);
     delay(DS18B20_CONVERSION_TIME_IN_MILLISECONDS);
+    return true;
 }
 
 /**
@@ -149,11 +191,14 @@ void OneWireTemperatureSensor::startTemperatureConversion() const {
  * (temperature LSB and MSB). Combines them into a 16-bit signed value and
  * converts to Celsius using the 0.0625°C per LSB resolution.
  *
- * @return Temperature in degrees Celsius.
+ * @param temperature Output temperature in degrees Celsius.
+ * @return true if the sensor responds to the scratchpad read.
  * @runs_on{sampler}
  */
-float OneWireTemperatureSensor::readTemperatureFromScratchpad() const {
-    (void)sendResetPulse();
+bool OneWireTemperatureSensor::readTemperatureFromScratchpad(float& temperature) const {
+    if (!sendResetPulse()) {
+        return false;
+    }
     writeByte(DS18B20_SKIP_ROM_COMMAND);
     writeByte(DS18B20_READ_SCRATCHPAD_COMMAND);
     const uint8_t tempLsb = readByte();
@@ -164,7 +209,8 @@ float OneWireTemperatureSensor::readTemperatureFromScratchpad() const {
     }
     // Combine into 16-bit signed integer (two's complement)
     int16_t rawTemperature = (static_cast<int16_t>(tempMsb) << 8) | tempLsb;
-    return static_cast<float>(rawTemperature) * DS18B20_TEMPERATURE_RESOLUTION;
+    temperature = static_cast<float>(rawTemperature) * DS18B20_TEMPERATURE_RESOLUTION;
+    return true;
 }
 
 /**
@@ -177,8 +223,16 @@ float OneWireTemperatureSensor::readTemperatureFromScratchpad() const {
  */
 void OneWireTemperatureSensor::processEvent(Event& event) {
     if (event.identifier == MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) {
-        startTemperatureConversion();
-        cachedTemperatureInCelsius = readTemperatureFromScratchpad();
+        float temperature = INITIAL_CACHED_TEMPERATURE_IN_CELSIUS;
+        if (!startTemperatureConversion() || !readTemperatureFromScratchpad(temperature)) {
+            reportReadFailure(event);
+            if (event.identifier != SENSOR_FAULT_EVENT_IDENTIFIER) {
+                event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+            }
+            return;
+        }
+
+        cachedTemperatureInCelsius = temperature;
         reportReadSuccess(event);
 
         if (std::fabs(cachedTemperatureInCelsius - lastNotifiedTemperatureInCelsius)

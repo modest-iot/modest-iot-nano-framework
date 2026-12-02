@@ -20,6 +20,76 @@ MQTT remains the only required external Arduino library dependency.
 
 ---
 
+## Migrating from v1.3.0 to v2.0.0
+
+v2.0.0 is a major release because it changes public networking and device-composition contracts and tightens OTA startup requirements. Update and rebuild applications before deployment; do not assume binaries or code written for v1.3.0 remain source-compatible.
+
+### Breaking API and setup changes
+
+#### TLS socket ownership and HTTPS construction
+
+Replace the previous caller-owned `WiFiClientSecure`/`createSecureSocket(...)` setup with driver-owned transport configuration. Configure the CA-validated socket before constructing gateways, and keep the `WiFiConnectivityDriver` alive longer than any gateway that uses it:
+
+```cpp
+WiFiConnectivityDriver wifiDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
+if (!wifiDriver.configureSecureSocket(caCertificate)) {
+    return;
+}
+
+const SecureNetworkSocket* secureSocket = wifiDriver.getSecureNetworkSocket();
+if (secureSocket == nullptr) {
+    return;
+}
+
+HttpGatewayClient gateway(
+    wifiDriver,
+    *secureSocket,
+    "https://api.example.com/telemetry"
+);
+```
+
+For MQTT, pass `wifiDriver.getNetworkSocket()` to `MqttGatewayClient`; it returns the driver's currently selected plain or configured TLS transport. A validated HTTPS request requires the driver's secure capability handle. `configureInsecureSocket()` disables server identity validation and is only suitable for isolated development/testing; do not use it for production credentials or traffic.
+
+#### Device telemetry gateway registration
+
+The `Device::telemetryGateway` field is now private. Register and retrieve the non-owning pointer through accessors instead of assigning or reading the field directly:
+
+```cpp
+device.setTelemetryGateway(&gateway);  // before starting the asynchronous engine
+GatewayClient* registeredGateway = device.getTelemetryGateway();
+```
+
+The application still owns the gateway. Keep it alive until the device engine is stopped and no network-service or diagnostics calls can access it.
+
+#### Signed OTA is required before the listener starts
+
+On ESP32, `OtaUpdateHandler::begin()` now fails closed unless the build enables `UPDATE_SIGN`, a public-key verifier has been registered with `configureSignatureVerification()`, and a device-specific password of at least `OtaUpdateHandler::MINIMUM_PASSWORD_LENGTH_IN_BYTES` (16 bytes) has been configured. Keep the verifier alive for the lifetime of the listener; register callbacks before `begin()` so the first update cannot arrive before handlers are installed. See the [OtaUpdateDevice example guide](https://github.com/modest-iot/modest-iot-nano-framework/blob/v2.0.0/examples/OtaUpdateDevice/README.md) for key generation, signing, and upload instructions.
+
+Signed-image verification does not encrypt ArduinoOTA traffic or provide Secure Boot. Confirmation/rollback also depends on the deployed ESP-IDF bootloader and OTA partition configuration; the software release does not claim that these target conditions have been validated.
+
+### Delivery and HTTP behavior to review
+
+- `GatewayClient::sendTelemetryRecord()` remains available. Its default disposition maps `true` to delivered and `false` to retryable failure; transient retries use capped backoff. If a remote acknowledgment is ambiguous, a retry may create a duplicate. Override `sendTelemetryRecordWithDisposition()` only when a gateway can reliably report retained or permanent-failure outcomes.
+- `HttpGatewayClient::setAuthorizationHeader()` copies accepted credentials into bounded owned storage. Invalid/oversized values are rejected, and authorization is not permitted over plain HTTP. Use a CA-validated HTTPS transport for tokens.
+- Network operations now have finite timeouts. Review the configured limits against application needs; they bound transport operations, not all scheduler, callback, or mutex wait time.
+- Before deep sleep, use the pending-work snapshot with an application policy: persist pending work, defer/rearm sleep, or explicitly accept loss. The sampler sleep hook is nonblocking and does not flush the network or persist data for the application.
+
+### Additive APIs and preserved paths
+
+- Existing legacy I²C constructors remain available. The injected `I2cBus` path is recommended when a composed device needs ordered startup and a shared bus.
+- Existing `GatewayClient::sendTelemetryRecord()` implementations remain supported; the explicit `DeliveryDisposition` API allows new gateways to report confirmed delivery, durable retention, retryable failure, or permanent failure.
+- Sensor validity/fault recovery, checked actuator outcomes, and the added diagnostics are additive contracts; they do not prove physical actuator movement or hard real-time behavior.
+
+### v2.0.0 migration checklist
+
+- [ ] Replace removed TLS socket-factory usage with `configureSecureSocket()` and the driver-owned socket accessors.
+- [ ] Replace direct `Device::telemetryGateway` access with `setTelemetryGateway()` / `getTelemetryGateway()` and verify object lifetimes.
+- [ ] Configure signed OTA verification and a unique password of at least 16 bytes before calling `OtaUpdateHandler::begin()`, or remove OTA startup where signed support is unavailable.
+- [ ] Review retry, duplicate-delivery, HTTP authorization, and pending-work/deep-sleep policies.
+- [ ] Rebuild and run host/build validation; validate wiring, calibration, electrical safety, and physical actuator behavior separately on supported hardware.
+
+---
+
 ## Why Migrate?
 
 Traditional Arduino sketches have several limitations:
@@ -72,8 +142,8 @@ public:
     Blinker(int pin, unsigned long intervalMs, uint8_t timerChannel = 0)
     : Device(intervalMs, timerChannel), led(pin, false, this)
     {
-        initializeAsynchronousEngine(5);
         appendSensorToScheduler(this, TIMER_EVENT, intervalMs, 0);
+        initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -158,12 +228,11 @@ public:
     : Device(1000, 0), led(ledPin, false, this), sensor(sensorPin, nullptr)
     {
         sensor.setHandler(this);
-        initializeAsynchronousEngine(5);
-
         // LED blinks every 500ms
         appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
         // Sensor reads every 1000ms
         appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -233,8 +302,8 @@ public:
     : Device(2000, 0), climateSensor(pin, DhtSensor::SENSOR_MODEL_DHT22, nullptr)
     {
         climateSensor.setHandler(this);
-        initializeAsynchronousEngine(5);
         appendSensorToScheduler(&climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -330,11 +399,11 @@ public:
     {
         sensor.setHandler(this);
         button.setHandler(this);
-        initializeAsynchronousEngine(5);
         appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
         appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         appendSensorToTriggeringScheduler(&button,
             Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
+        initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -453,10 +522,12 @@ class SensorDevice : public Device {
     }
 
 protected:
-    void processQueuedTelemetryData(const TelemetryPackage* payload) const override {
-        if (payload != nullptr) {
-            gatewayClient.sendTelemetryRecord(*payload);
+    DeliveryDisposition dispatchQueuedTelemetryData(
+        const TelemetryPackage* payload) const override {
+        if (payload == nullptr) {
+            return DeliveryDisposition::PermanentFailure;
         }
+        return gatewayClient.sendTelemetryRecordWithDisposition(*payload);
     }
 
     void maintainNetworkServices() const override {
@@ -468,8 +539,9 @@ public:
     : Device(intervalMs, 0), sensor(sensorPin, nullptr), gatewayClient(client)
     {
         sensor.setHandler(this);
-        initializeAsynchronousEngine(10);
         appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        setTelemetryGateway(&gatewayClient);
+        if (!initializeAsynchronousEngine(10)) return;
     }
 
     void on(Event event) override {
@@ -497,6 +569,10 @@ void setup() {
     );
 
     app = new SensorDevice(4, *mqttClient, 2000);
+    if (!app->isAsynchronousEngineStarted()) {
+        Serial.println("Device engine startup failed");
+        return;
+    }
 }
 
 void loop() {
@@ -511,6 +587,36 @@ void loop() {
 - No external libraries: `MqttGatewayClient` and `WiFiConnectivityDriver` are framework components.
 
 ---
+
+## Migrating I²C Peripheral Startup
+
+For new I²C compositions, declare one `ArduinoI2cBus` before the peripherals that borrow it, and perform hardware startup explicitly. The injected constructors are configuration-only; start the bus, start every required peripheral, register sensors, and start the asynchronous engine last:
+
+```cpp
+// Members of a concrete Device subclass, in declaration order:
+ArduinoI2cBus i2cBus;
+EnvironmentalGasSensor airQualitySensor;
+OledDisplay statusDisplay;
+
+// In the Device constructor initializer list:
+// i2cBus(),
+// airQualitySensor(i2cBus, sensorSourceId,
+//     EnvironmentalGasSensor::DEFAULT_I2C_ADDRESS, this),
+// statusDisplay(i2cBus, displayAddress, this)
+
+bool start() {
+    const I2cBusConfiguration busConfiguration{-1, -1, 100000};
+    if (i2cBus.start(busConfiguration) != I2cStatus::Ok) return false;
+    if (!airQualitySensor.start() || !statusDisplay.start()) return false;
+
+    if (!appendSensorToScheduler(&airQualitySensor,
+                                 Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) return false;
+    if (!initializeAsynchronousEngine(10)) return false;
+    return true;
+}
+```
+
+Propagate startup failure to the application and do not start the engine after a failed bus or peripheral. Legacy Arduino constructors remain available for existing sketches; see `IndoorAirQualityDisplay` for a complete shared-bus composition.
 
 ## Migration Checklist
 

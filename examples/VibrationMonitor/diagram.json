@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "wokwi-mpu6050", "id": "imu", "top": -15, "left": 265, "attrs": { "accelX": "0", "accelY": "0", "accelZ": "1" } },
+    { "type": "wokwi-buzzer", "id": "buzzer", "top": 225, "left": 265, "attrs": { "volume": "0.3" } }
+  ],
+  "connections": [
+    [ "imu:SDA", "esp:D21", "green", [ "h-40", "v80", "h-160" ] ],
+    [ "imu:SCL", "esp:D22", "blue", [ "h-55", "v100", "h-160" ] ],
+    [ "imu:VCC", "esp:3V3", "red", [ "h-70", "v120", "h-160" ] ],
+    [ "imu:GND", "esp:GND.2", "black", [ "h-85", "v140", "h-160" ] ],
+    [ "buzzer:1", "esp:GND.1", "black", [ "h-100", "v-30", "h-160" ] ],
+    [ "buzzer:2", "esp:D13", "green", [ "h-75", "v-20", "h-160" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

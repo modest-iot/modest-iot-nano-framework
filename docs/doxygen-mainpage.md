@@ -1,7 +1,9 @@
 # Modest IoT Nano Framework (C++ Edition)
 
 This API reference documents the public abstractions and built-in components in
-`Modest-IoT-Nano-Framework` (v1.3.0).
+`Modest-IoT-Nano-Framework` (v2.0.0 release).
+
+> **Release scope**: v2.0.0 is a software-readiness release. Host tests, example builds, and selected simulator scenarios do not establish physical-device qualification; hardware validation remains deferred.
 
 > **Note**: The repository and directory names use hyphens (`Modest-IoT-Nano-Framework`) as a file system convention. The display name is "Modest IoT Nano Framework" (with spaces).
 
@@ -16,8 +18,10 @@ ESP32 microcontrollers:
   across two FreeRTOS tasks (sampler and network).
 - `TelemetryPackage` provides a serialization contract for transport clients.
 - `SamplingScheduler` manages per-slot countdown-based scheduling with tickless sleep support.
+- Successful-read-reporting sensors expose validity, freshness age, and read-fault state; recovery notifications are independent of change-filtered data events.
 - `ModestLog` provides zero-overhead compile-time logging with tag and level filtering.
-- `EventAggregator` recognizes time-windowed composite event patterns, and `RulesEngine` maps matches to actuator commands.
+- `EventAggregator` forwards raw events once and emits composites only when a new matching event contributes; `RulesEngine` maps matches to actuator commands and can observe checked outcomes.
+- Existing `void` command handlers remain compatible; checked execution reports driver-confirmed success/failure or `Unknown` when the implementation cannot confirm acceptance.
 - `ChangeFilter<T>` suppresses insignificant per-sensor telemetry changes without dynamic allocation.
 - `AiMicroModelController` and `EmlearnController` provide optional on-device inference; `ImuSensor` supports MPU6050 vibration sensing.
 
@@ -30,15 +34,19 @@ For sketch-level use, include:
 ```
 
 This umbrella header imports all 62 source headers: core engine contracts, connectivity
-adapters, gateway clients, and 19 built-in sensors plus 7 actuators.
+adapters, gateway clients, and 18 concrete sensor implementations plus 7 concrete actuator
+implementations. Abstract base classes are excluded from these counts.
 
 ## Module Navigation
 
-- @ref core_module — Device, Sensor, Actuator, Event, Command, TelemetryPackage, SamplingScheduler, EventAggregator, RulesEngine, ChangeFilter, and ML inference
-- @ref sensors_module — 19 sensor implementations (environmental, security, biometric, etc.)
-- @ref actuators_module — 7 actuator implementations (LED, display, servo, buzzer, etc.)
+- @ref core_module — Device, Sensor, Actuator, Event, Command, scheduling, rules, filtering, inference, persistence, power, OTA, and time services
+- @ref hardware_io_module — Shared `I2cBus` contract and Arduino-ESP32 `ArduinoI2cBus` backend
+- @ref sensors_module — 18 concrete sensor implementations (environmental, security, biometric, etc.)
+- @ref actuators_module — 7 concrete actuator implementations (LED, display, servo, buzzer, etc.)
 - @ref connectivity_module — Wi-Fi and BLE transport drivers
 - @ref gateway_module — MQTT, HTTP, and BLE NUS telemetry gateways
+
+The architecture diagram is `docs/class-diagram.puml`. It depicts the v2.0.0 release baseline.
 
 ## Key Features
 
@@ -47,10 +55,14 @@ adapters, gateway clients, and 19 built-in sensors plus 7 actuators.
 - **Interrupt-driven sensors**: GPIO triggers are marshaled to the sampler task for safe execution.
 - **Cross-task commands**: `Device::enqueueCommand()` enables cloud-to-device control via MQTT subscribe.
 - **Fault detection**: Configurable consecutive-failure threshold per sensor instance.
-- **Diagnostics**: `Device::collectDiagnostics()` reports 16 stack, heap, queue, send, and timing metrics; `worstCaseWakeMicros` is currently a placeholder emitted as `0` because measurement is not implemented.
+- **Diagnostics**: `Device::collectDiagnostics()` reports 18 stack, heap, queue, send, and timing metrics, including missed/coalesced ticks and the highest observed synchronous sampler-work duration. This observation is not a hard execution bound.
 - **Automation and filtering**: Time-windowed event aggregation, fixed-capacity rules, and per-slot deadband-based telemetry suppression.
 - **On-device sensing and inference**: MPU6050 accelerometer/gyroscope statistics with an optional emlearn-backed inference adapter.
-- **Host testing**: Platform-independent core compiles natively for unit testing (53 test suites).
+- **Host testing**: Platform-independent core compiles natively for unit testing (54 registered CTest cases); `tests/run_all.sh` and `tests/run_coverage.sh` both enumerate all 54 suites, including `I2cBus`.
+
+## Behavioral Validation
+
+Compilation and host tests are complemented by selective Wokwi automation scenarios for `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, `PipeTemperatureMonitor`, `VibrationMonitor`, `WaterFlowMonitor`, `SmartScaleDevice`, and `IndoorAirQualityDisplay`. These scenarios exercise selected, controllable integration paths and keep the sketches' runtime logic the same for simulation and physical hardware. Some paths require manual interaction or are not modeled; scenario results are simulator evidence only and do not certify wiring, electrical safety, calibration, load-cell accuracy or mounting, physical display readability, actuator movement, vibration fidelity, BME680 gas response, real flow accuracy, or network-service behavior. See each example's `README.md` and `scenario.yaml` for coverage and run instructions.
 
 ## Documentation Conventions
 
@@ -58,6 +70,13 @@ adapters, gateway clients, and 19 built-in sensors plus 7 actuators.
 - `@brief`, `@param`, and `@return` are used for stable public behavior.
 - `@runs_on` tags document the FreeRTOS task context for each method.
 - Internal constants are documented only when they affect integration behavior.
+
+## User and Release Guides
+
+- [Quick start](quick-start.md) — run the `StatusIndicator` example in Wokwi or on an ESP32.
+- [Troubleshooting](troubleshooting.md) — diagnose common setup, connectivity, and runtime issues.
+- [Migration guide](migration.md) — review the `v1.3.0` to `v2.0.0` API and setup changes.
+- [Release process](release.md) — follow the validation and documentation checklist for a release.
 
 ## Generating The Docs
 

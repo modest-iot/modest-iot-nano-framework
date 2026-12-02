@@ -5,7 +5,9 @@ skinparam classFontStyle bold
 skinparam packageStyle rectangle
 skinparam linetype ortho
 skinparam shadowing false
-title Modest IoT Nano Framework — Class Diagram (v1.3.0, 62 headers, W29 Rules Engine)
+title Modest IoT Nano Framework — Class Diagram (v2.0.0 release baseline)
+
+' Includes shared I²C composition and sensor/event/actuator contracts; Wokwi scenarios are test assets, not runtime classes.
 
 ' ─────────────────────────────────────────────
 '  CORE
@@ -33,7 +35,22 @@ package "Core" #FAFAFA {
 
   interface CommandHandler {
     +handle(command : Command) : void
+    +handleChecked(command : Command) : CommandExecutionResult
   }
+
+  enum CommandExecutionStatus {
+    Succeeded
+    Failed
+    Unknown
+  }
+
+  class CommandExecutionResult <<struct>> {
+    +status : CommandExecutionStatus = Unknown
+    +succeeded() : CommandExecutionResult
+    +failed() : CommandExecutionResult
+    +unknown() : CommandExecutionResult
+  }
+  CommandExecutionResult ..> CommandExecutionStatus
 
   class SamplingScheduler {
     +{static} MAXIMUM_SLOTS : uint8_t = 8
@@ -61,7 +78,7 @@ package "Core" #FAFAFA {
 
   class DiagnosticsSnapshot <<struct>> {
     +missedTicks : uint32_t
-    +worstCaseWakeMicros : uint32_t
+    +worstCaseWakeMicros : uint32_t — maximum observed synchronous sampler work
     +packetsEnqueued : uint32_t
     +packetsDropped : uint32_t
     +packetsDroppedOldest : uint32_t
@@ -71,11 +88,26 @@ package "Core" #FAFAFA {
     +highPriorityQueueHighWaterMark : uint8_t
     +sendsSucceeded : uint32_t
     +sendsFailed : uint32_t
+    +deliveryRetries : uint32_t
+    +deliveryPermanentFailures : uint32_t
     +freeHeapBytes : uint32_t
     +minFreeHeapBytes : uint32_t
     +samplerStackFreeWords : uint16_t
     +networkStackFreeWords : uint16_t
     +uptimeSeconds : uint32_t
+  }
+
+  class DeviceReadinessSnapshot <<struct>> {
+    +asynchronousEngineInitialized : bool
+    +telemetryGatewayRegistered : bool
+    +networkConnected : bool
+  }
+
+  class PendingWorkSnapshot <<struct>> {
+    +standardPriorityPackets : uint32_t
+    +highPriorityPackets : uint32_t
+    +totalPackets() const : uint32_t
+    +hasVolatileWork() const : bool
   }
 
   class DiagnosticsTelemetryPackage {
@@ -91,7 +123,7 @@ package "Core" #FAFAFA {
     +{static} EVENT_AGGREGATOR_MAX_PATTERNS : uint8_t = 4
     +{static} ANY_SOURCE : int = -1
     +{static} DEVICE_SOURCE_ID : int = 0
-    +PatternCondition : type alias (bool (*)(int compositeEventId))
+    +PatternCondition : type alias (bool (*)(int compositeEventId)) — synchronous event context
     +PatternLogic : enum {And, Or}
     +EventPattern : struct {identifiers, sourceIds, compositeEventId, timeWindowSeconds, condition, logic}
     +CapturedEvent : struct {identifier, sourceId, timestampSeconds}
@@ -107,7 +139,7 @@ package "Core" #FAFAFA {
   }
   EventHandler <|.. EventAggregator : implements
   EventAggregator ..> Event : captures and emits
-  EventAggregator --> EventHandler : emits composite events
+  EventAggregator --> EventHandler : forwards raw once, then composites
 
   class RuleAction {
     +target : CommandHandler*
@@ -132,12 +164,15 @@ package "Core" #FAFAFA {
     +addActionToRule(compositeEventId : int, target : CommandHandler*, commandId : int, payload : int32_t) : bool
     +removeRule(compositeEventId : int) : bool
     +cleanupRules() : void
+    +RuleActionResultObserver : type alias (callback with CommandExecutionResult)
+    +setActionResultObserver(observer : RuleActionResultObserver, context : void*) : void
     +on(event : Event) : void
   }
   EventHandler <|.. RulesEngine : implements
   RulesEngine ..> CommandHandler : dispatches commands
   RulesEngine ..> Rule : contains
   RulesEngine ..> RuleAction : contains
+  RulesEngine ..> CommandExecutionResult : reports synchronously
 
   class ChangeFilter <<template<typename T>>> {
     +{static} MAXIMUM_SLOTS : uint8_t = 8
@@ -227,19 +262,34 @@ package "Core" #FAFAFA {
     +{static} getMaxVoltageInMillivolts() : uint32_t
   }
 
-  class TelemetryBuffer {
-    +{static} DEFAULT_MAX_BUFFERED_PACKETS : int = 50
-    +{static} TELEMETRY_BUFFER_DIRECTORY : const char*
-    +begin(maxBufferedPacketsCount : int) : bool
-    +isInitialized() : bool
-    +store(jsonStringTelemetryPacket : const String&) : bool
-    +retrieveNext(outJsonBufferedPacket : String&) : bool
-    +getBufferedPacketCount() : int
-    +getMaxPacketsCount() : int
-    +hasBufferedPackets() : bool
-    +clear() : bool
-    +onEviction(callback : EvictionCallback) : void
+  class TelemetryPacketClaim <<struct>> {
+    +packetId : uint32_t = 0
+    +payload : String
+    +valid : bool = false
   }
+
+  class TelemetryBuffer {
+    +EvictionCallback : type alias
+    +{static} begin(maxBufferedPacketsCount : int = DEFAULT_MAX_BUFFERED_PACKETS) : bool
+    +{static} isInitialized() : bool
+    +{static} store(jsonStringTelemetryPacket : const String&) : bool
+    +{static} claimNext(outClaim : TelemetryPacketClaim&) : bool
+    +{static} acknowledge(claim : const TelemetryPacketClaim&) : bool
+    +{static} discard(claim : const TelemetryPacketClaim&) : bool
+    +{static} retrieveNext(outJsonBufferedPacket : String&) : bool
+    +{static} getBufferedPacketCount() : int
+    +{static} getMaxPacketsCount() : int
+    +{static} hasBufferedPackets() : bool
+    +{static} clear() : bool
+    +{static} onEviction(callback : EvictionCallback) : void
+  }
+  TelemetryBuffer ..> TelemetryPacketClaim : claims / acknowledges / discards
+
+  note right of TelemetryBuffer
+    File-scope constants:
+    DEFAULT_MAX_BUFFERED_PACKETS : constexpr int = 50
+    TELEMETRY_BUFFER_DIRECTORY : constexpr const char* = "/telemetry_buffer"
+  end note
 
   enum OtaUpdateStatus {
     Idle
@@ -249,23 +299,34 @@ package "Core" #FAFAFA {
     Error
   }
 
+  enum OtaBootValidationResult {
+    NotPendingVerification
+    Confirmed
+    RollbackRequested
+    Unsupported
+    Failed
+  }
+
   class OtaUpdateHandler {
+    +{static} MINIMUM_PASSWORD_LENGTH_IN_BYTES : size_t = 16
     +OtaProgressCallback : type alias
     +OtaErrorCallback : type alias
     +OtaStartCallback : type alias
     +OtaEndCallback : type alias
-    +begin(hostname : const char*) : bool
-    +isInitialized() : bool
-    +service() : void
-    +getStatus() : OtaUpdateStatus
-    +getLastError() : int
-    +getProgressInPercentage() : float
-    +getHostname() : const char*
-    +setPassword(password : const char*) : void
-    +onStart(callback : OtaStartCallback) : void
-    +onProgress(callback : OtaProgressCallback) : void
-    +onError(callback : OtaErrorCallback) : void
-    +onEnd(callback : OtaEndCallback) : void
+    +{static} begin(hostname : const char* = "modest-iot") : bool
+    +{static} configureSignatureVerification(verifier : UpdaterVerifyClass&) : bool
+    +{static} validateRunningFirmware(applicationHealthChecksPassed : bool) : OtaBootValidationResult
+    +{static} isInitialized() : bool
+    +{static} service() : void
+    +{static} getStatus() : OtaUpdateStatus
+    +{static} getLastError() : int
+    +{static} getProgressInPercentage() : float
+    +{static} getHostname() : const char*
+    +{static} setPassword(password : const char*) : void
+    +{static} onStart(callback : OtaStartCallback) : void
+    +{static} onProgress(callback : OtaProgressCallback) : void
+    +{static} onError(callback : OtaErrorCallback) : void
+    +{static} onEnd(callback : OtaEndCallback) : void
   }
 
   class Device {
@@ -275,25 +336,27 @@ package "Core" #FAFAFA {
     +PowerMode : enum {Periodic, Tickless, DeepSleep}
     +TriggerEntry : struct {sensor, eventIdentifier, interruptMode, wasTriggered, slotIndex}
     +CommandEntry : struct {targetHandler, command}
-    +activeDevice : Device*
-    +triggerTable[MAX_TRIGGERED_SENSORS] : TriggerEntry
-    +commandQueueHandle : QueueHandle_t
-    +highPriorityQueueHandle : QueueHandle_t
-    +onSensorTrigger(handle : uint32_t) : void
-    +onSensorTriggerWrapper() : void
+    +triggerTable[MAX_TRIGGERED_SENSORS] : TriggerEntry {sensor, owner, registrationActive, wasTriggered}
+    -highPriorityQueueHandle : QueueHandle_t
+    -telemetryQueueHandle : QueueHandle_t
+    +{static} handleSensorTrigger(triggerContext : void*) : void
     +processTriggeredSensors() : void
+    +isAsynchronousEngineStarted() const : bool
     +processPendingCommands() : void
     +enqueueCommand(targetHandler : CommandHandler*, command : Command) : bool
     +handle(command : Command) : void
     +collectDiagnostics() const : DiagnosticsSnapshot
+    +getReadinessSnapshot() const : DeviceReadinessSnapshot
+    +getPendingWorkSnapshot() const : PendingWorkSnapshot
+    +getTelemetryGateway() const : GatewayClient*
     +setPowerMode(mode : PowerMode) : void
     +getPowerMode() const : PowerMode
     +enterDeepSleep() const : void
     +{static} reportWakeReason() : void
     +stopAsynchronousEngine() : void
     +setTelemetryGateway(gateway : GatewayClient*) : void
-    #initializeAsynchronousEngine(maximumQueueLength : uint8_t = 10) : void
-    #initializeAsynchronousEngine(engineConfiguration : const EngineConfiguration&) : void
+    #initializeAsynchronousEngine(maximumQueueLength : uint8_t = 10) : bool
+    #initializeAsynchronousEngine(engineConfiguration : const EngineConfiguration&) : bool
     #enqueueTelemetryPayload(telemetryPackagePointerAddress : TelemetryPackage**) : bool
     #enqueueTelemetryPayload(telemetryPackageStandardUniquePointer : unique_ptr<TelemetryPackage>) : bool
     #enqueueHighPriorityPayload(highPriorityPayload : unique_ptr<TelemetryPackage>) : bool
@@ -304,8 +367,11 @@ package "Core" #FAFAFA {
     #removeSensorFromTriggeringScheduler(triggerHandle : uint32_t) : void
     #appendToBothSchedulers(targetSensorInstance : Sensor*, requestedEventIdentifier : int, interruptMode : int) : bool
     #processQueuedTelemetryData(rawQueueItemPayload : const TelemetryPackage*) : void
+    #dispatchQueuedTelemetryData(rawQueueItemPayload : const TelemetryPackage*) const : DeliveryDisposition
     #maintainNetworkServices() : void
   }
+  Device ..> DeviceReadinessSnapshot : returns
+  Device ..> PendingWorkSnapshot : returns
 
   abstract class Sensor {
     #pin : int
@@ -324,6 +390,11 @@ package "Core" #FAFAFA {
     +setMinimalSamplingIntervalInMilliseconds(interval : uint32_t) : void
     +getMinimalSamplingIntervalInMilliseconds() const : uint32_t
     +setFaultThreshold(threshold : uint8_t) : void
+    +hasValidReading() const : bool
+    +getLastSuccessfulReadAgeInMilliseconds() const : uint32_t
+    +getDataValidity(maximumAgeInMilliseconds : uint32_t) const : DataValidity
+    +isReadFaultActive() const : bool
+    +DataValidity : enum {NoValidSample, Fresh, Stale}
     #processEvent(event : Event&) : void
   }
 
@@ -332,8 +403,10 @@ package "Core" #FAFAFA {
     #commandHandler : CommandHandler*
     +Actuator(signalGpioPin : int, parentHandler : CommandHandler* = nullptr)
     +handle(command : Command) : void
+    +handleChecked(command : Command) : CommandExecutionResult
     +setHandler(parentHandler : CommandHandler*) : void
     #executeCommand(command : Command) : void
+    #executeCommandChecked(command : Command) : CommandExecutionResult
   }
 
   interface TelemetryWriter {
@@ -369,6 +442,57 @@ package "Core" #FAFAFA {
     +markAsHighPriority() : void
     +isHighPriority() const : bool
   }
+}
+
+' ─────────────────────────────────────────────
+'  I2C TRANSPORT
+' ─────────────────────────────────────────────
+package "I2C Transport" #F4F4F4 {
+
+  class I2cBusConfiguration <<struct>> {
+    +sdaPin : int
+    +sclPin : int
+    +frequencyInHertz : uint32_t
+    +timeoutInMilliseconds : uint16_t = 50
+  }
+
+  enum I2cStatus {
+    Ok
+    NotStarted
+    InvalidArgument
+    AddressNack
+    DataNack
+    Timeout
+    BusError
+    ShortRead
+  }
+
+  class I2cResult <<struct>> {
+    +status : I2cStatus
+    +transferred : size_t
+    +expectedTransferred : size_t
+    +ok() const : bool
+    +isInvalidOrIncomplete() const : bool
+  }
+
+  interface I2cBus {
+    +start(configuration : const I2cBusConfiguration&) : I2cStatus
+    +isReady() const : bool
+    +write(address : uint8_t, bytes : const uint8_t*, length : size_t) : I2cResult
+    +writeRead(address : uint8_t, txBytes : const uint8_t*, txLength : size_t, rxBytes : uint8_t*, rxLength : size_t) : I2cResult
+  }
+
+  class ArduinoI2cBus {
+    -wire : TwoWire&
+    -transactionMutex : mutex
+    +ArduinoI2cBus(wire : TwoWire& = Wire)
+    +start(configuration : const I2cBusConfiguration&) : I2cStatus
+    +isReady() const : bool
+    +write(address : uint8_t, bytes : const uint8_t*, length : size_t) : I2cResult
+    +writeRead(address : uint8_t, txBytes : const uint8_t*, txLength : size_t, rxBytes : uint8_t*, rxLength : size_t) : I2cResult
+  }
+
+  ArduinoI2cBus ..|> I2cBus : implements
 }
 
 ' ─────────────────────────────────────────────
@@ -449,31 +573,35 @@ package "Sensors" #EEF6EE {
   }
 
   abstract class BmeEnvironmentalSensor {
-    -i2cAddress : uint8_t
-    -cachedTemperatureInCelsius : float
-    -cachedHumidityInPercentage : float
-    -cachedPressureInHectopascals : float
-    -lastNotifiedTemperatureInCelsius : float
-    -lastNotifiedHumidityInPercentage : float
-    -lastNotifiedPressureInHectopascals : float
-    -initialized : bool
-    -calibration coefficients
+    #bus : I2cBus* (non-owning; null selects legacy Wire)
+    #i2cAddress : uint8_t
+    #cachedTemperatureInCelsius : float
+    #cachedHumidityInPercentage : float
+    #cachedPressureInHectopascals : float
+    #lastNotifiedTemperatureInCelsius : float
+    #lastNotifiedHumidityInPercentage : float
+    #lastNotifiedPressureInHectopascals : float
+    #initialized : bool
+    #calibration coefficients
     +isInitialized() const : bool
     +getTemperatureInCelsius() const : float
     +getHumidityInPercentage() const : float
     +getPressureInHectopascals() const : float
     +getAltitudeInMeters(seaLevelPressureInHectopascals : float) const : float
+    +getLastI2cResult() const : I2cResult
     #readRegister16(registerAddress : uint8_t) const : int16_t
     #readCalibrationData() : bool
-    #readRawData(rawTemperature, rawPressure, rawHumidity) const : bool
+    #readRawData(rawTemperature, rawPressure, rawHumidity) : bool
     #compensateTemperature(rawTemperature) : float
     #compensatePressure(rawPressure) const : float
     #compensateHumidity(rawHumidity) const : float
   }
 
   class PthSensor {
-    +PthSensor(signalGpioPin : int, i2cAddress : uint8_t, parentHandler : EventHandler* = nullptr)
+    +PthSensor(signalGpioPin : int, i2cAddress : uint8_t = DEFAULT_I2C_ADDRESS, parentHandler : EventHandler* = nullptr)
+    +PthSensor(bus : I2cBus&, signalGpioPin : int, i2cAddress : uint8_t = DEFAULT_I2C_ADDRESS, parentHandler : EventHandler* = nullptr)
     +initialize() : bool
+    +start() : bool
     #processEvent(event : Event&) : void
   }
 
@@ -512,8 +640,10 @@ package "Sensors" #EEF6EE {
     -cachedGasResistanceInKOhms : float
     -lastNotifiedGasResistanceInKOhms : float
     -gas calibration coefficients
-    +EnvironmentalGasSensor(signalGpioPin : int, i2cAddress : uint8_t, parentHandler : EventHandler* = nullptr)
+    +EnvironmentalGasSensor(signalGpioPin : int, i2cAddress : uint8_t = DEFAULT_I2C_ADDRESS, parentHandler : EventHandler* = nullptr)
+    +EnvironmentalGasSensor(bus : I2cBus&, signalGpioPin : int, i2cAddress : uint8_t = DEFAULT_I2C_ADDRESS, parentHandler : EventHandler* = nullptr)
     +initialize() : bool
+    +start() : bool
     +getGasResistanceInKOhms() const : float
     #processEvent(event : Event&) : void
   }
@@ -521,6 +651,7 @@ package "Sensors" #EEF6EE {
   BmeEnvironmentalSensor <|-- EnvironmentalGasSensor
 
   class ImuSensor {
+    -bus : I2cBus* (non-owning; null selects legacy Wire)
     -i2cAddress : uint8_t
     -accelerationOffsetX : int16_t
     -accelerationOffsetY : int16_t
@@ -555,9 +686,12 @@ package "Sensors" #EEF6EE {
     +{static} IMU_GYRO_FS_500 : uint8_t
     +{static} IMU_GYRO_FS_1000 : uint8_t
     +{static} IMU_GYRO_FS_2000 : uint8_t
-    +ImuSensor(signalGpioPin : int, i2cAddress : uint8_t, accelerationFullScale : uint8_t, gyroscopeFullScale : uint8_t, parentHandler : EventHandler* = nullptr)
+    +ImuSensor(signalGpioPin : int, i2cAddress : uint8_t = DEFAULT_I2C_ADDRESS, accelerationFullScale : uint8_t = IMU_ACCEL_FS_2G, gyroscopeFullScale : uint8_t = IMU_GYRO_FS_250, parentHandler : EventHandler* = nullptr)
+    +ImuSensor(bus : I2cBus&, signalGpioPin : int, i2cAddress : uint8_t = DEFAULT_I2C_ADDRESS, accelerationFullScale : uint8_t = IMU_ACCEL_FS_2G, gyroscopeFullScale : uint8_t = IMU_GYRO_FS_250, parentHandler : EventHandler* = nullptr)
     +initialize() : bool
+    +start() : bool
     +isInitialized() const : bool
+    +getLastI2cResult() const : I2cResult
     +getAccelerationXInGForce() const : float
     +getAccelerationYInGForce() const : float
     +getAccelerationZInGForce() const : float
@@ -599,16 +733,21 @@ package "Sensors" #EEF6EE {
   }
 
   class DigitalLightIntensitySensor {
+    -bus : I2cBus* (non-owning; null selects legacy Wire)
     -i2cAddress : uint8_t
+    -lightDetectedThresholdInLux : float
     -cachedIlluminanceInLux : float
     -lastState : bool
     +{static} DEFAULT_I2C_ADDRESS : uint8_t = 0x23
     +{static} ALTERNATE_I2C_ADDRESS : uint8_t = 0x5C
     +{static} LIGHT_DETECTED_EVENT_IDENTIFIER : int = 50
     +{static} LIGHT_ABSENT_EVENT_IDENTIFIER : int = 51
-    +DigitalLightIntensitySensor(signalGpioPin : int, i2cAddress : uint8_t = DEFAULT_I2C_ADDRESS, parentHandler : EventHandler* = nullptr)
+    +DigitalLightIntensitySensor(signalGpioPin : int, i2cAddress : uint8_t = DEFAULT_I2C_ADDRESS, lightDetectedThresholdInLux : float = DEFAULT_LIGHT_DETECTED_THRESHOLD_IN_LUX, parentHandler : EventHandler* = nullptr)
+    +DigitalLightIntensitySensor(bus : I2cBus&, signalGpioPin : int, i2cAddress : uint8_t = DEFAULT_I2C_ADDRESS, lightDetectedThresholdInLux : float = DEFAULT_LIGHT_DETECTED_THRESHOLD_IN_LUX, parentHandler : EventHandler* = nullptr)
     +initialize() : bool
+    +start() : bool
     +isInitialized() const : bool
+    +getLastI2cResult() const : I2cResult
     +hasValidSample() const : bool
     +isLightDetected() const : bool
     +getIlluminanceInLux() const : float
@@ -779,14 +918,18 @@ package "Actuators" #EEF0FF {
   }
 
   class Hd44780Driver {
+    -bus : I2cBus* (non-owning; null selects legacy Wire)
     -i2cAddress : uint8_t
     -backlightEnabled : bool
+    +Hd44780Driver(bus : I2cBus&, i2cAddress : uint8_t, backlightInitialState : bool = true)
     +Hd44780Driver(i2cAddress : uint8_t, backlightInitialState : bool = true)
+    +start() : bool
     +initialize() : void
     +sendCommand(command : uint8_t) : void
     +sendData(data : uint8_t) : void
     +setBacklight(enable : bool) : void
     +isBacklightOn() const : bool
+    +getLastI2cResult() const : I2cResult
   }
 
   class CharacterLcdDisplay {
@@ -798,6 +941,9 @@ package "Actuators" #EEF0FF {
     +{static} TURN_BACKLIGHT_ON_COMMAND_IDENTIFIER : int = 201
     +{static} TURN_BACKLIGHT_OFF_COMMAND_IDENTIFIER : int = 202
     +CharacterLcdDisplay(i2cAddress : uint8_t, columnCount : uint8_t, rowCount : uint8_t, backlightInitialState : bool = true, parentHandler : CommandHandler* = nullptr)
+    +CharacterLcdDisplay(bus : I2cBus&, i2cAddress : uint8_t, columnCount : uint8_t, rowCount : uint8_t, backlightInitialState : bool = true, parentHandler : CommandHandler* = nullptr)
+    +start() : bool
+    +getLastI2cResult() const : I2cResult
     +setLineBuffer(rowIndex : uint8_t, nullTerminatedString : const char*) : void
     +isBacklightOn() const : bool
     #executeCommand(command : Command) : void
@@ -805,17 +951,24 @@ package "Actuators" #EEF0FF {
 
   class ServoMotor {
     -signalGpioPin : int
-    -currentActiveAngleInDegrees : int
+    -currentActiveAngleInDegrees : int (last driver-accepted target, -1 if unknown)
     -bufferedTargetAngleInDegrees : int
+    -requestedTargetAngleInDegrees : int
+    -pwmAttached : bool
+    -initializationResult : CommandExecutionResult
     +{static} LOCK_TO_MINIMUM_LIMIT_COMMAND_IDENTIFIER : int = 150
     +{static} LOCK_TO_MAXIMUM_LIMIT_COMMAND_IDENTIFIER : int = 151
     +{static} DRIVE_TO_BUFFERED_ANGLE_COMMAND_IDENTIFIER : int = 152
     +{static} DRIVE_TO_ANGLE_COMMAND_IDENTIFIER : int = 153
     +ServoMotor(signalGpioPin : int, initialAngleInDegrees : int = 0, parentHandler : CommandHandler* = nullptr)
+    +isInitialized() const : bool
+    +getInitializationResult() const : CommandExecutionResult
     +setTargetAngleBufferInDegrees(targetAngleInDegrees : int) : void
     +getCurrentActiveAngleInDegrees() const : int
+    +getRequestedTargetAngleInDegrees() const : int
     +{static} validateOrAdjustPhysicalAngle(physicalAngle : int) : int
     #executeCommand(command : Command) : void
+    #executeCommandChecked(command : Command) : CommandExecutionResult
   }
 
   class Buzzer {
@@ -833,22 +986,29 @@ package "Actuators" #EEF0FF {
   }
 
   class Ssd1306Driver {
+    -bus : I2cBus* (non-owning; null selects legacy Wire)
     -i2cAddress : uint8_t
     -displayWidth : uint8_t
     -displayHeight : uint8_t
-    +Ssd1306Driver(i2cAddress : uint8_t, displayWidth : uint8_t, displayHeight : uint8_t)
+    +Ssd1306Driver(bus : I2cBus&, i2cAddress : uint8_t = 0x3C, width : uint8_t = 128, height : uint8_t = 64)
+    +Ssd1306Driver(i2cAddress : uint8_t = 0x3C, width : uint8_t = 128, height : uint8_t = 64)
+    +start() : bool
     +initialize() : void
     +sendCommand(command : uint8_t) : void
     +sendData(data : const uint8_t*, length : size_t) : void
     +setContrast(contrast : uint8_t) : void
     +setInvert(invert : bool) : void
     +setBacklight(enable : bool) : void
+    +getLastI2cResult() const : I2cResult
   }
 
   class OledDisplay {
     -driver : Ssd1306Driver
     -frameBuffer[1024] : uint8_t
     +OledDisplay(i2cAddress : uint8_t, parentHandler : CommandHandler* = nullptr)
+    +OledDisplay(bus : I2cBus&, i2cAddress : uint8_t = 0x3C, parentHandler : CommandHandler* = nullptr)
+    +start() : bool
+    +getLastI2cResult() const : I2cResult
     +setText(text : const char*, x : uint8_t, y : uint8_t) : void
     +clear() : void
     +setBacklight(enable : bool) : void
@@ -891,12 +1051,17 @@ package "Connectivity" #EDF3FF {
     -networkPasswordCredential : const char*
     -provisioningRequested : volatile bool
     -hardwareSocket : WiFiClient*
+    -activeNetworkSocket : NetworkClient*
+    -secureSocket : NetworkClientSecure*
+    -secureNetworkSocket : SecureNetworkSocket
     +WiFiConnectivityDriver(ssid : const char*, password : const char*)
     +connect() : void
     +isConnected() : bool
     +canTransmit() : bool
-    +getNetworkSocket() : Client&
-    +{static} createSecureSocket(caCert : const char*, insecure : bool) : WiFiClientSecure*
+    +getNetworkSocket() const : NetworkClient&
+    +configureSecureSocket(caCertificate : const char*) : bool
+    +configureInsecureSocket() : bool
+    +getSecureNetworkSocket() const : const SecureNetworkSocket*
     +getWiFiStatus() : wl_status_t
     +disconnect() : void
     +getLocalIpAddress() : IPAddress
@@ -904,6 +1069,13 @@ package "Connectivity" #EDF3FF {
     +waitForConnection(timeoutMilliseconds : unsigned long) : bool
     +setReconnectInterval(intervalMilliseconds : unsigned long) : void
     +getReconnectInterval() : unsigned long
+  }
+
+  class SecureNetworkSocket {
+    -networkSocket : NetworkClient*
+    -certificateValidationEnabled : bool
+    +isConfigured() const : bool
+    +isCertificateValidationEnabled() const : bool
   }
 
   class BleHalCharacteristic {
@@ -979,25 +1151,43 @@ package "Connectivity" #EDF3FF {
 ' ─────────────────────────────────────────────
 package "Gateway" #FFF8EE {
 
+  enum DeliveryDisposition {
+    Delivered
+    Retained
+    RetryableFailure
+    PermanentFailure
+  }
+
+  class GatewayStatistics <<struct>> {
+    +sendsSucceeded : uint32_t
+    +sendsFailed : uint32_t
+    +commandsRejected : uint32_t
+  }
+
   abstract class GatewayClient {
     #communicationTransportDriver : ConnectivityDriver&
     #serviceEndpointUrl : const char*
     +GatewayClient(transportDriver : ConnectivityDriver&, targetEndpoint : const char*)
     +sendTelemetryRecord(telemetryPackage : const TelemetryPackage&) : bool
+    +sendTelemetryRecordWithDisposition(telemetryPackage : const TelemetryPackage&) : DeliveryDisposition
     +service() : void
     +loop() : void
     +isConnected() : bool
-    +getStatistics() : GatewayStatistics
+    +getStatistics() const : GatewayStatistics
     +setServiceEndpointUrl(targetEndpoint : const char*) : void
   }
 
   class HttpGatewayClient {
     -contentTypeHeader : const char*
-    -authorizationHeader : const char*
-    -httpMethod : const char*
+    -authorizationHeader : char[512] (owned, bounded)
+    -authorizationHeaderConfigured : bool
+    -httpMethod : HttpMethod
+    -secureNetworkSocket : const SecureNetworkSocket*
     -lastResponseStatusCode : int
-    -sendsSucceededCount : uint32_t
-    -sendsFailedCount : uint32_t
+    -connectionTimeoutMilliseconds : uint16_t
+    -responseTimeoutMilliseconds : uint16_t
+    -sendsSucceededCount : atomic<uint32_t>
+    -sendsFailedCount : atomic<uint32_t>
     -serializationBuffer : char[512]
     -responseBuffer : char[512]
     -responseBodyLength : size_t
@@ -1009,15 +1199,19 @@ package "Gateway" #FFF8EE {
     +{static} HTTP_HEADER_CONTENT_TYPE : const char*
     +{static} HTTP_HEADER_AUTHORIZATION : const char*
     +HttpGatewayClient(transportDriver : ConnectivityDriver&, targetEndpoint : const char*, method : HttpMethod)
-    +setAuthorizationHeader(header : const char*) : void
+    +HttpGatewayClient(transportDriver : ConnectivityDriver&, secureNetworkSocket : const SecureNetworkSocket&, targetEndpoint : const char*, method : HttpMethod)
+    +setAuthorizationHeader(header : const char*) : bool
+    +setOperationTimeouts(connectionTimeoutMilliseconds : uint16_t, responseTimeoutMilliseconds : uint16_t) : bool
     +setHttpMethod(method : HttpMethod) : void
     +getLastResponseStatusCode() : int
     +getResponseBody() : const char*
     +getResponseBodyLength() : size_t
+    +clearResponseBody() : void
     +isConnected() : bool
     +getStatistics() : GatewayStatistics
     +sendRequest(method : HttpMethod, payload : const char*) : bool
     +sendTelemetryRecord(telemetryPackage : const TelemetryPackage&) : bool
+    +sendTelemetryRecordWithDisposition(telemetryPackage : const TelemetryPackage&) : DeliveryDisposition
     -executeHttpRequest(method : HttpMethod, payload : const char*) : bool
   }
 
@@ -1035,29 +1229,34 @@ package "Gateway" #FFF8EE {
 
   class MqttGatewayClient {
     -mqttClient : MQTTClient
+    -operationTimeoutMilliseconds : uint16_t
     -clientIdentifier : const char*
     -publishTopic : const char*
     -subscribeTopic : const char*
     -targetDevice : Device*
+    -commandsRejectedCount : atomic<uint32_t>
     -publishQoS : uint8_t
     -subscribeQoS : uint8_t
     -retained : bool
     +MqttGatewayClient(transportDriver : ConnectivityDriver&, networkClient : Client&, brokerIpAddress : const char*, brokerPort : uint16_t, publishTopic : const char*, subscribeTopic : const char*, targetDevice : Device*, deviceId : const char* = "ModestIotNode")
     +sendTelemetryRecord(telemetryPackage : const TelemetryPackage&) : bool
+    +sendTelemetryRecordWithDisposition(telemetryPackage : const TelemetryPackage&) : DeliveryDisposition
     +service() : void
     +loop() : void
     +isConnected() : bool
     +getClientState() : int
     +setReconnectInterval(intervalMilliseconds : unsigned long) : void
     +getReconnectInterval() const : unsigned long
-    +setPublishQoS(qos : uint8_t) : void
-    +getPublishQoS() const : uint8_t
-    +setSubscribeQoS(qos : uint8_t) : void
-    +getSubscribeQoS() const : uint8_t
-    +setRetained(retain : bool) : void
-    +getRetained() const : bool
+    +setPublishQoSLevel(qos : uint8_t) : void
+    +getPublishQoSLevel() const : uint8_t
+    +setSubscribeQoSLevel(qos : uint8_t) : void
+    +getSubscribeQoSLevel() const : uint8_t
+    +setRetainedFlag(retain : bool) : void
+    +getRetainedFlag() const : bool
     +getStatistics() const : GatewayStatistics
     +getSubscribeTopic() const : const char*
+    +setOperationTimeoutMilliseconds(timeoutMilliseconds : uint16_t) : bool
+    +getOperationTimeoutMilliseconds() const : uint16_t
   }
 }
 
@@ -1070,6 +1269,13 @@ package "User Application (Sketch)" #FFFDF3 {
     +on(event : Event) : void
     +handle(command : Command) : void
     #processQueuedTelemetryData(rawQueueItemPayload : const TelemetryPackage*) : void
+  }
+
+  class IndoorAirQualityDisplay <<example Device>> {
+    -i2cBus : ArduinoI2cBus
+    -airQualitySensor : EnvironmentalGasSensor
+    -statusDisplay : OledDisplay
+    +start() : bool
   }
 }
 
@@ -1088,11 +1294,10 @@ Sensor <|-- PulseSensor
 Sensor <|-- LoadCellAmplifier
 Sensor <|-- SoilMoistureSensor
 Sensor <|-- WaterFlowSensor
-Sensor <|-- PthSensor
 Sensor <|-- WaterLeakSensor
 Sensor <|-- DoorWindowSensor
 Sensor <|-- OneWireTemperatureSensor
-Sensor <|-- EnvironmentalGasSensor
+Sensor <|-- BmeEnvironmentalSensor
 Sensor <|-- ImuSensor
 Sensor <|-- PassiveInfraredSensor
 Sensor <|-- DigitalLightIntensitySensor
@@ -1119,6 +1324,7 @@ GatewayClient <|-- MqttGatewayClient
 GatewayClient <|-- BleGatewayClient
 
 Device <|-- CustomDevice
+Device <|-- IndoorAirQualityDisplay
 
 ' ─────────────────────────────────────────────
 '  ASSOCIATIONS
@@ -1127,6 +1333,22 @@ Sensor   "0..1" o--> EventHandler   : eventHandler
 Actuator "0..1" o--> CommandHandler : commandHandler
 Device   *-- "1" SamplingScheduler : owns scheduler
 Device   "0..4" o--> Sensor : triggerTable
+Device   o--> GatewayClient : telemetryGateway (optional, non-owning)
+
+IndoorAirQualityDisplay *-- "1" ArduinoI2cBus : owns; starts before peripherals
+IndoorAirQualityDisplay *-- EnvironmentalGasSensor : owns
+IndoorAirQualityDisplay *-- OledDisplay : owns
+BmeEnvironmentalSensor ..> I2cBus : borrows on injected path
+ImuSensor ..> I2cBus : borrows on injected path
+DigitalLightIntensitySensor ..> I2cBus : borrows on injected path
+Hd44780Driver ..> I2cBus : borrows on injected path
+Ssd1306Driver ..> I2cBus : borrows on injected path
+IndoorAirQualityDisplay ..> I2cBus : injects same instance
+
+note right of IndoorAirQualityDisplay
+  Injected constructors perform no hardware I/O.
+  start(): bus, peripherals, registrations, then asynchronous engine.
+end note
 
 GatewayClient     --> ConnectivityDriver : uses
 GatewayClient     ..> TelemetryPackage   : serializes
@@ -1138,9 +1360,9 @@ MqttGatewayClient --> Client       : uses socket
 MqttGatewayClient --> Device       : enqueueCommand
 MqttGatewayClient ..> JsonParser   : parses commands
 
-WiFiConnectivityDriver ..> WiFiClient : allocates
-WiFiConnectivityDriver ..> Client     : exposes
-WiFiConnectivityDriver ..> WiFiClientSecure : creates
+WiFiConnectivityDriver *-- SecureNetworkSocket : owns configured handle
+WiFiConnectivityDriver ..> NetworkClient : exposes selected socket
+HttpGatewayClient ..> SecureNetworkSocket : requires for HTTPS
 
 BleConnectivityDriver *-- BleHalServer : owns
 BleConnectivityDriver *-- BleHalService : owns

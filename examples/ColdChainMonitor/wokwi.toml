@@ -1,0 +1,8 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/ColdChainMonitor.ino.bin"
+elf = "build/wokwi/ColdChainMonitor.ino.elf"
+
+[[chip]]
+name = "door-window-sensor"
+binary = "chips/door-window-sensor.chip.wasm"

@@ -48,26 +48,58 @@ int main() {
         std::printf("  [PASS] Constructor initializes state correctly\n");
     }
 
-    // Test 2: Flow rate calculation from pulse count
+    // Test 2: Per-instance rising-edge interrupts count calibrated YF-S201 pulses
+    {
+        TestableWaterFlowSensor sensor(4);
+        TestableWaterFlowSensor secondSensor(5);
+        assert(fakeInterruptHandlersArg[4] != nullptr);
+        assert(fakeInterruptHandlersArg[5] != nullptr);
+        assert(fakeInterruptModes[4] == RISING);
+        assert(fakeInterruptModes[5] == RISING);
+
+        for (int pulse = 0; pulse < 75; ++pulse) {
+            fakeInterruptHandlersArg[4](fakeInterruptArgs[4]);
+        }
+        for (int pulse = 0; pulse < 150; ++pulse) {
+            fakeInterruptHandlersArg[5](fakeInterruptArgs[5]);
+        }
+
+        Event event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        sensor.processEvent(event);
+        Event secondEvent(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        secondSensor.processEvent(secondEvent);
+
+        assert(event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
+        assert(secondEvent.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
+        const float actual = sensor.getFlowRateInLitersPerMinute();
+        const float secondActual = secondSensor.getFlowRateInLitersPerMinute();
+        assert(actual > 9.99f && actual < 10.01f);
+        assert(secondActual > 19.99f && secondActual < 20.01f);
+        std::printf("  [PASS] Per-instance rising-edge interrupts count calibrated YF-S201 pulses\n");
+    }
+    assert(fakeInterruptHandlersArg[4] == nullptr);
+    assert(fakeInterruptHandlersArg[5] == nullptr);
+
+    // Test 3: Flow rate calculation from pulse count
     {
         TestableWaterFlowSensor sensor(4);
 
-        // Simulate 70 pulses in 1 second (70 pulses / 7 pulses/ml = 10 ml/s = 0.6 L/min)
-        sensor.pulseCount = 70;
+        // Simulate 75 pulses in 1 second (75 pulses/s * 60 / 450 pulses/L = 10 L/min).
+        sensor.pulseCount = 75;
 
         Event event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         sensor.processEvent(event);
 
         assert(event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
         assert(event.sourceId == 4); // sourceId should be the pin number
-        // 70 pulses / 7 pulses/ml / 1000 ml/L / 1s * 60s/min = 0.6 L/min
-        float expected = 0.6f;
-        float actual = sensor.getFlowRateInLitersPerMinute();
+        // 75 pulses / 1s * 60s/min / 450 pulses/L = 10 L/min.
+        const float expected = 10.0f;
+        const float actual = sensor.getFlowRateInLitersPerMinute();
         assert(actual > expected - 0.01f && actual < expected + 0.01f);
         std::printf("  [PASS] Flow rate calculation from pulse count\n");
     }
 
-    // Test 3: Zero flow rate when no pulses
+    // Test 4: Zero flow rate when no pulses
     {
         TestableWaterFlowSensor sensor(4);
         sensor.pulseCount = 0;
@@ -80,31 +112,31 @@ int main() {
         std::printf("  [PASS] Zero flow rate when no pulses\n");
     }
 
-    // Test 4: Delta pulse calculation
+    // Test 5: Delta pulse calculation
     {
         TestableWaterFlowSensor sensor(4);
-        sensor.pulseCount = 100;  // Initial count
+        sensor.pulseCount = 150;  // Initial count: 20 L/min
 
         Event event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         sensor.processEvent(event);
-        // First call: delta = 100 - 0 = 100 pulses -> non-zero flow rate, emits event
+        // First call: delta = 150 pulses -> non-zero flow rate, emits event
         assert(event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
         assert(sensor.getFlowRateInLitersPerMinute() > 0.0f);
 
-        // Now add 70 more pulses (170 - 100 = 70 delta)
-        sensor.pulseCount = 170;
+        // Now add 75 more pulses (225 - 150 = 75 delta).
+        sensor.pulseCount = 225;
 
         event = Event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         sensor.processEvent(event);
 
         assert(event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
-        float expected = 0.6f;
-        float actual = sensor.getFlowRateInLitersPerMinute();
+        const float expected = 10.0f;
+        const float actual = sensor.getFlowRateInLitersPerMinute();
         assert(actual > expected - 0.01f && actual < expected + 0.01f);
         std::printf("  [PASS] Delta pulse calculation\n");
     }
 
-    // Test 5: Reset pulse count
+    // Test 6: Reset pulse count
     {
         TestableWaterFlowSensor sensor(4);
         sensor.pulseCount = 50;
@@ -116,10 +148,10 @@ int main() {
         std::printf("  [PASS] Reset pulse count\n");
     }
 
-    // Test 6: Emits standard DATA_READ_EVENT like other data-reading sensors
+    // Test 7: Emits standard DATA_READ_EVENT like other data-reading sensors
     {
         TestableWaterFlowSensor sensor(4);
-        sensor.pulseCount = 70;
+        sensor.pulseCount = 75;
 
         Event event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         sensor.processEvent(event);
@@ -129,14 +161,14 @@ int main() {
         std::printf("  [PASS] Emits standard DATA_READ_EVENT like other data-reading sensors\n");
     }
 
-    // Test 7: Suppresses propagation when flow rate hasn't changed
+    // Test 8: Suppresses propagation when flow rate hasn't changed
     {
         TestableWaterFlowSensor sensor(4);
-        sensor.pulseCount = 70;
+        sensor.pulseCount = 75;
 
         Event event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         sensor.processEvent(event);
-        // First read: value changes from -1.0 to 0.6 → emits event
+        // First read: value changes from -1.0 to 10.0 → emits event
         assert(event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
 
         // Second read with same pulse count → delta is 0, flow rate is 0
@@ -152,10 +184,10 @@ int main() {
         std::printf("  [PASS] Suppresses propagation when flow rate hasn't changed\n");
     }
 
-    // Test 8: Reset clears lastNotifiedFlowRateInLitersPerMinute
+    // Test 9: Reset clears lastNotifiedFlowRateInLitersPerMinute
     {
         TestableWaterFlowSensor sensor(4);
-        sensor.pulseCount = 70;
+        sensor.pulseCount = 75;
 
         Event event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         sensor.processEvent(event);

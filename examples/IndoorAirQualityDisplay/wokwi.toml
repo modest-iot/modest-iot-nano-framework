@@ -1,0 +1,8 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/IndoorAirQualityDisplay.ino.bin"
+elf = "build/wokwi/IndoorAirQualityDisplay.ino.elf"
+
+[[chip]]
+name = "bme680-simulator"
+binary = "chips/bme680-simulator.chip.wasm"

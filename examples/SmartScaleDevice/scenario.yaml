@@ -1,0 +1,44 @@
+name: SmartScaleDevice four-cell aggregation
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[System Boot] Smart Scale active."
+  - set-control:
+      part-id: front-left
+      name: load
+      value: 1.0
+  - set-control:
+      part-id: front-right
+      name: load
+      value: 1.0
+  - set-control:
+      part-id: rear-left
+      name: load
+      value: 1.0
+  - set-control:
+      part-id: rear-right
+      name: load
+      value: 1.0
+  - wait-serial: "[SmartScale] Total weight: 4.00 kg"
+  - set-control:
+      part-id: front-right
+      name: load
+      value: 19.3
+  - wait-serial: "[SmartScale] Total weight: 22.30 kg"
+  - set-control:
+      part-id: front-left
+      name: load
+      value: 0
+  - set-control:
+      part-id: front-right
+      name: load
+      value: 0
+  - set-control:
+      part-id: rear-left
+      name: load
+      value: 0
+  - set-control:
+      part-id: rear-right
+      name: load
+      value: 0
+  - wait-serial: "[SmartScale] Total weight: 0.00 kg"

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 35, "left": 0, "attrs": {} },
+    { "type": "chip-neo-6m", "id": "gps", "top": -125, "left": 245, "attrs": {} },
+    { "type": "wokwi-hc-sr04", "id": "front", "top": -40, "left": 235, "attrs": { "distance": "42" } },
+    { "type": "wokwi-hc-sr04", "id": "rear", "top": 75, "left": 235, "attrs": { "distance": "68" } },
+    { "type": "wokwi-lcd1602", "id": "lcd", "top": 190, "left": 225, "attrs": { "pins": "i2c", "i2cAddress": "0x27" } }
+  ],
+  "connections": [
+    [ "gps:TX", "esp:RX2", "purple", [ "h-16", "", "h20" ] ],
+    [ "esp:TX2", "gps:RX", "purple", [] ],
+    [ "gps:VCC", "esp:3V3", "red", [ "", "h200", "v-190", "h-20" ] ],
+    [ "gps:GND", "esp:GND.2", "black", [ "h-16", "", "h20" ] ],
+    [ "front:TRIG", "esp:D23", "green", [ "v12", "h-70", "", "h20" ] ],
+    [ "front:ECHO", "esp:D34", "blue", [ "v12", "h-70", "v340", "h-230", "", "h-20" ] ],
+    [ "front:VCC", "esp:VIN", "red", [ "v20", "h-70", "", "h200", "v40", "h-20" ] ],
+    [ "front:GND", "esp:GND.2", "black", [ "v28", "h-70", "", "h20" ] ],
+    [ "rear:TRIG", "esp:D18", "green", [ "v12", "h-70", "", "h20" ] ],
+    [ "rear:ECHO", "esp:D19", "blue", [ "v20", "h-70", "", "h20" ] ],
+    [ "rear:VCC", "esp:VIN", "red", [ "v28", "h-70", "", "h200", "v40", "h-20" ] ],
+    [ "rear:GND", "esp:GND.2", "black", [ "v36", "h-70", "", "h20" ] ],
+    [ "lcd:SDA", "esp:D21", "green", [ "v12", "h-25", "", "h20" ] ],
+    [ "lcd:SCL", "esp:D22", "blue", [ "v20", "h-25", "", "h20" ] ],
+    [ "lcd:VCC", "esp:VIN", "red", [ "v28", "h-25", "", "h200", "v40", "h-20" ] ],
+    [ "lcd:GND", "esp:GND.2", "black", [ "v36", "h-25", "", "h20" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

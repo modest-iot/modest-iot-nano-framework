@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "chip-soil-moisture-sensor", "id": "soil", "top": -80, "left": -245, "attrs": { "outputVoltage": "2.5" } },
+    { "type": "wokwi-dht22", "id": "dht", "top": 105, "left": -245, "attrs": { "temperature": "27", "humidity": "55" } },
+    { "type": "wokwi-relay-module", "id": "pump", "top": -55, "left": 255, "attrs": { "transistor": "npn" } },
+    { "type": "wokwi-servo", "id": "vent", "top": 155, "left": 255, "attrs": {} }
+  ],
+  "connections": [
+    [ "soil:AO", "esp:D34", "orange", [ "h120", "v45", "h85" ] ],
+    [ "soil:VCC", "esp:3V3", "red", [ "h145", "v25", "h90" ] ],
+    [ "soil:GND", "esp:GND.1", "black", [ "h170", "v5", "h75" ] ],
+    [ "dht:SDA", "esp:D27", "green", [ "h110", "v-35", "h85" ] ],
+    [ "dht:VCC", "esp:3V3", "red", [ "h130", "v-55", "h70" ] ],
+    [ "dht:GND", "esp:GND.2", "black", [ "h150", "v-75", "h60" ] ],
+    [ "pump:IN", "esp:D26", "green", [ "h-35", "v-30", "h-90" ] ],
+    [ "pump:VCC", "esp:VIN", "red", [ "h-45", "v-45", "h-90" ] ],
+    [ "pump:GND", "esp:GND.1", "black", [ "h-55", "v-60", "h-90" ] ],
+    [ "vent:PWM", "esp:D13", "green", [ "h-35", "v-35", "h-115" ] ],
+    [ "vent:V+", "esp:VIN", "red", [ "h-45", "v-55", "h-115" ] ],
+    [ "vent:GND", "esp:GND.2", "black", [ "h-55", "v-75", "h-115" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

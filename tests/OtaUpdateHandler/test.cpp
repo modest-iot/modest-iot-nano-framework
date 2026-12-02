@@ -8,10 +8,14 @@
  */
 
 #include "Arduino.h"
+#include "ArduinoOTA.h"
 #include "OtaUpdateHandler.h"
+#include <esp_ota_ops.h>
 #include <cassert>
 #include <cstdio>
 #include <cmath>
+
+class FakeSignatureVerifier : public UpdaterVerifyClass {};
 
 int main() {
     std::printf("Running OtaUpdateHandler tests...\n");
@@ -25,11 +29,31 @@ int main() {
     }
 
     // =========================================================================
-    // Test 2: begin() initializes OtaUpdateHandler
+    // Test 2: begin() refuses to start without a password
     // =========================================================================
     {
+        assert(OtaUpdateHandler::begin("test-device") == false);
+        assert(OtaUpdateHandler::isInitialized() == false);
+        OtaUpdateHandler::setPassword("short-password");
+        assert(OtaUpdateHandler::begin("test-device") == false);
+        assert(OtaUpdateHandler::isInitialized() == false);
+        OtaUpdateHandler::setPassword("test-device-specific-password");
+        assert(OtaUpdateHandler::begin("test-device") == false);
+        assert(OtaUpdateHandler::isInitialized() == false);
+        static FakeSignatureVerifier signatureVerifier;
+        assert(OtaUpdateHandler::configureSignatureVerification(signatureVerifier));
+        bool startCallbackInvoked = false;
+        OtaUpdateHandler::onStart([&startCallbackInvoked]() {
+            startCallbackInvoked = true;
+        });
+        ArduinoOTA.invokeStartCallbackDuringBegin = true;
         assert(OtaUpdateHandler::begin("test-device") == true);
+        ArduinoOTA.invokeStartCallbackDuringBegin = false;
+        OtaUpdateHandler::onStart({});
         assert(OtaUpdateHandler::isInitialized() == true);
+        assert(ArduinoOTA.signatureVerifier == &signatureVerifier);
+        assert(!OtaUpdateHandler::configureSignatureVerification(signatureVerifier));
+        assert(startCallbackInvoked);
         std::printf("  [PASS] begin() initializes OtaUpdateHandler\n");
     }
 
@@ -235,8 +259,7 @@ int main() {
     // Test 19: setPassword() before begin() is safe
     // =========================================================================
     {
-        // Per KDoc, setPassword() can be called before or after begin()
-        // This test verifies the order works without crash
+        // A non-empty password can be configured before initialization.
         OtaUpdateHandler::setPassword("pre-begin-password");
         OtaUpdateHandler::begin("ordered-device");
         assert(OtaUpdateHandler::isInitialized() == true);
@@ -263,6 +286,50 @@ int main() {
         assert(OtaUpdateHandler::getStatus() == OtaUpdateStatus::Idle);
         assert(OtaUpdateHandler::getLastError() == 0);
         std::printf("  [PASS] Status and error are reset after re-initialization\n");
+    }
+
+    // =========================================================================
+    // Test 22: Boot validation confirms or rejects pending OTA images
+    // =========================================================================
+    {
+        FakeOtaOperations::reset();
+        assert(OtaUpdateHandler::validateRunningFirmware(true) ==
+               OtaBootValidationResult::NotPendingVerification);
+        assert(FakeOtaOperations::markValidCalls == 0);
+
+        FakeOtaOperations::imageState = ESP_OTA_IMG_PENDING_VERIFY;
+        assert(OtaUpdateHandler::validateRunningFirmware(true) == OtaBootValidationResult::Confirmed);
+        assert(FakeOtaOperations::markValidCalls == 1);
+
+        FakeOtaOperations::imageState = ESP_OTA_IMG_PENDING_VERIFY;
+        assert(OtaUpdateHandler::validateRunningFirmware(false) == OtaBootValidationResult::RollbackRequested);
+        assert(FakeOtaOperations::markInvalidCalls == 1);
+        std::printf("  [PASS] Boot validation confirms healthy images and requests rollback for unhealthy images\n");
+    }
+
+    // =========================================================================
+    // Test 23: Boot validation surfaces ESP-IDF state and confirmation errors
+    // =========================================================================
+    {
+        FakeOtaOperations::reset();
+        FakeOtaOperations::stateResult = ESP_ERR_NOT_FOUND;
+        assert(OtaUpdateHandler::validateRunningFirmware(true) ==
+               OtaBootValidationResult::NotPendingVerification);
+
+        FakeOtaOperations::reset();
+        FakeOtaOperations::stateResult = ESP_FAIL;
+        assert(OtaUpdateHandler::validateRunningFirmware(true) == OtaBootValidationResult::Failed);
+
+        FakeOtaOperations::reset();
+        FakeOtaOperations::imageState = ESP_OTA_IMG_PENDING_VERIFY;
+        FakeOtaOperations::markValidResult = ESP_FAIL;
+        assert(OtaUpdateHandler::validateRunningFirmware(true) == OtaBootValidationResult::Failed);
+
+        FakeOtaOperations::reset();
+        FakeOtaOperations::imageState = ESP_OTA_IMG_PENDING_VERIFY;
+        FakeOtaOperations::markInvalidResult = ESP_FAIL;
+        assert(OtaUpdateHandler::validateRunningFirmware(false) == OtaBootValidationResult::Failed);
+        std::printf("  [PASS] Boot validation reports ESP-IDF errors\n");
     }
 
     std::printf("All OtaUpdateHandler tests passed!\n");

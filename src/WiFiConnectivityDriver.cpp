@@ -13,21 +13,33 @@
 #include "WiFiConnectivityDriver.h"
 #include "ModestLog.h"
 
+namespace {
+[[maybe_unused]] static constexpr char LOG_TAG[] = "WiFi";
+static constexpr unsigned long CONNECTION_POLL_INTERVAL_MILLISECONDS = 100UL;
+}
+
 WiFiConnectivityDriver::WiFiConnectivityDriver(const char* ssid, const char* password)
     : networkSsidIdentifier(ssid),
       networkPasswordCredential(password),
       provisioningRequested(false),
       lastConnectAttemptTimestamp(0),
-      reconnectIntervalMilliseconds(10000)
+      reconnectIntervalMilliseconds(DEFAULT_RECONNECT_INTERVAL_MILLISECONDS),
+      hardwareSocket(new WiFiClient()),
+      activeNetworkSocket(hardwareSocket)
+#if defined(ARDUINO_ARCH_ESP32)
+      , secureSocket(nullptr)
+#endif // ARDUINO_ARCH_ESP32
 {
-    // Concrete allocation happens safely hidden away within the transport domain constructor
-    hardwareSocket = new WiFiClient();
     // Prevents the underlying Espressif SDK from writing Wi-Fi credentials to the physical NVS flash sector
     // during every connection loop.
     WiFi.persistent(false);
 }
 
 WiFiConnectivityDriver::~WiFiConnectivityDriver() {
+#if defined(ARDUINO_ARCH_ESP32)
+    delete secureSocket;
+    secureSocket = nullptr;
+#endif // ARDUINO_ARCH_ESP32
     if (hardwareSocket != nullptr) {
         delete hardwareSocket;
         hardwareSocket = nullptr;
@@ -42,7 +54,7 @@ void WiFiConnectivityDriver::connect() {
                                                        currentTimestamp - lastConnectAttemptTimestamp >= reconnectIntervalMilliseconds) {
             provisioningRequested = true;
             lastConnectAttemptTimestamp = currentTimestamp;
-            MODEST_LOG_I("WiFi", "Initiating Wi-Fi connection to SSID: %s", networkSsidIdentifier);
+            MODEST_LOG_I(LOG_TAG, "Initiating Wi-Fi connection to SSID: %s", networkSsidIdentifier);
             WiFi.begin(networkSsidIdentifier, networkPasswordCredential);
         }
     }
@@ -68,10 +80,8 @@ bool WiFiConnectivityDriver::transmit(const char* target, const char* data) {
     return false;
 }
 
-Client& WiFiConnectivityDriver::getNetworkSocket() const {
-    // Returns the concrete reference upcasted implicitly to a generic Client reference interface.
-    // Application layer components interact with it polymorphically without ever seeing <WiFi.h>.
-    return *hardwareSocket;
+NetworkClient& WiFiConnectivityDriver::getNetworkSocket() const {
+    return *activeNetworkSocket;
 }
 
 void WiFiConnectivityDriver::setReconnectInterval(const unsigned long intervalInMilliseconds) {
@@ -112,19 +122,37 @@ bool WiFiConnectivityDriver::waitForConnection(const unsigned long timeoutMillis
         if (isConnected()) {
             return true;
         }
-        delay(100);
+        delay(CONNECTION_POLL_INTERVAL_MILLISECONDS);
     }
     return isConnected();
 }
 
 #if defined(ARDUINO_ARCH_ESP32)
-WiFiClientSecure* WiFiConnectivityDriver::createSecureSocket(const char* caCert, const bool insecure) {
-    auto* socket = new WiFiClientSecure();
-    if (insecure) {
-        socket->setInsecure();
-    } else if (caCert != nullptr) {
-        socket->setCACert(caCert);
+bool WiFiConnectivityDriver::configureSecureSocket(const char* caCertificate) {
+    if (caCertificate == nullptr || caCertificate[0] == '\0') {
+        return false;
     }
-    return socket;
+
+    if (secureSocket == nullptr) {
+        secureSocket = new NetworkClientSecure();
+    }
+    secureSocket->setCACert(caCertificate);
+    activeNetworkSocket = secureSocket;
+    secureNetworkSocket.configure(*secureSocket, true);
+    return true;
+}
+
+const SecureNetworkSocket* WiFiConnectivityDriver::getSecureNetworkSocket() const {
+    return secureNetworkSocket.isConfigured() ? &secureNetworkSocket : nullptr;
+}
+
+bool WiFiConnectivityDriver::configureInsecureSocket() {
+    if (secureSocket == nullptr) {
+        secureSocket = new NetworkClientSecure();
+    }
+    secureSocket->setInsecure();
+    activeNetworkSocket = secureSocket;
+    secureNetworkSocket.configure(*secureSocket, false);
+    return true;
 }
 #endif // ARDUINO_ARCH_ESP32

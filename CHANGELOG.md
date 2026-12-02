@@ -2,6 +2,107 @@
 
 All notable changes to the Modest IoT Nano Framework will be documented in this file.
 
+## [Unreleased]
+
+## [2.0.0] - 2026-12-02
+
+> This major release includes public API migrations. Review [the migration guide](docs/migration.md) before upgrading from v1.3.0. This software-readiness release does not claim physical-device qualification; see [the release checklist](docs/release.md).
+
+### Fixed
+- **Gateway and network diagnostics**: BLE send failures no longer claim retryable telemetry was dropped; standard telemetry queue eviction is reported at the eviction point; duplicate MQTT/HTTP serialization-failure summaries were removed in favor of the writer's specific overflow diagnostic; `size_t`/`int32_t` format specifiers are type-correct, and HTTP request logs omit endpoint URLs to avoid leaking query credentials.
+- **Named protocol and timing constants**: Replaced unnamed Wi-Fi reconnect/polling values, HTTP scheme/status bounds, JSON boolean token lengths, telemetry spool suffix length, and BLE newline buffer reservations with descriptive constants.
+- **Host FreeRTOS queue tests**: The fake now models bounded, synchronized FIFO ownership, allowing regressions to verify queued telemetry is destroyed at shutdown and packets are inspected only after dispatch transfers ownership; this closes an AddressSanitizer leak in the host suite.
+
+### Added
+
+#### VibrationMonitor Wokwi Behavioral Coverage
+- **examples/VibrationMonitor/**: Added a controllable MPU6050 circuit and automation scenario for normal, anomaly, and recovery inference paths. Converted all six g-force statistics to the model's documented `g × 1000` feature scale before controller quantization; the scenario reproduced the missing anomaly before this correction and passed afterward.
+- Documented that steady Wokwi controls verify the software path only, and the example's one-second sampling is not suitable for typical machinery-vibration measurement.
+
+#### WaterFlowMonitor Pulse Capture and Wokwi Validation
+- **src/WaterFlowSensor.h/.cpp**: Count YF-S201 rising edges with an instance-owned ISR and cross-context critical section; calculate flow using the nominal 450 pulses/L calibration instead of 7 pulses/mL. Host regression coverage verifies edge capture, calibration, and isolation between two sensor instances.
+- **examples/WaterFlowMonitor/**: Added the controllable pulse-generator custom chip, Wokwi circuit, and automation scenario for zero flow, 20 Hz flow, and return to zero. Documented that physical sensors require installation-specific calibration and voltage-safe wiring.
+
+#### SmartScaleDevice Wokwi Behavioral Coverage
+- **examples/SmartScaleDevice/**: Added a four-HX711 Wokwi circuit and automation scenario for four-cell aggregation, a changed corner load, and return to zero. The initial scenario exposed the incorrect 1,000,000-count scale (4 kg of simulated load reported as 0.08 kg); aligned the example's default with the Wokwi model's 21,000-count full scale.
+- Added total-weight Serial diagnostics only after successful LCD I²C updates, checked all four scheduler registrations, and documented that physical load cells need channel-specific calibration and voltage-safe wiring.
+
+#### IndoorAirQualityDisplay BME680 Validation
+- **src/BmeEnvironmentalSensor.h/.cpp** and **src/EnvironmentalGasSensor.h/.cpp**: Added the BME680-specific calibration and 17-byte field-read path, forced-measurement/heater setup, variant and gas/heater-validity checks, P7/P10 pressure terms, and BME680 humidity/gas compensation. BME280/PTH calibration extraction, zero P10/H7 defaults, and raw-data path remain unchanged; shared pressure compensation now applies the required P7 scale.
+- **examples/IndoorAirQualityDisplay/**: Added a documented BME680 register-level Wokwi model with raw ADC controls, an OLED circuit, and a scenario asserting changed compensated readings after controls change. Display telemetry logs only after successful OLED I²C writes; the simulator does not model gas chemistry or validate a production IAQ index.
+
+#### Concurrent Diagnostics and Version-Metadata Isolation
+- **src/Device.h/.cpp**: Made diagnostic counters, telemetry sequence allocation, and gateway registration safe for concurrent producer, network, and diagnostics access. Direct access to the gateway field is replaced by `setTelemetryGateway()` / `getTelemetryGateway()`; the atomic pointer snapshot does not take ownership or protect object lifetime. Diagnostics use worker-published stack-watermark snapshots rather than querying task handles during shutdown, and report race-free counters without claiming a transactionally consistent multi-counter snapshot.
+- **src/TelemetryPackage.h**: Copies schema and firmware version metadata into package-owned storage so caller buffers may be changed or released after assignment.
+- **src/Device.h/.cpp**: Added a thread-safe per-device telemetry-version override while retaining static firmware-wide defaults. Version getters now return owned `String` snapshots; callers requiring a C string should keep the returned `String` alive while using its `c_str()`.
+- **src/HttpGatewayClient.cpp**, **src/MqttGatewayClient.cpp**, and **src/BleGatewayClient.cpp**: Made gateway send counters safe to read while transmissions update them.
+
+#### Shared I²C Bus Backend
+- **src/I2cBus.h** and **src/ArduinoI2cBus.h/.cpp**: Added a shared I²C transaction contract and Arduino `Wire` backend with a configurable per-transfer timeout (50 ms default), whole-transaction serialization, combined register reads, and observable transfer results. The timeout does not bound time waiting for the transaction lock; incomplete reads report `ShortRead`, and the backend does not automatically retry or recover a physically stuck bus.
+
+#### Validated Battery Measurements and Sleep Preparation
+- **src/PowerManager.h/.cpp**: Added validity-bearing battery measurements, validation for ADC scale/divider/full-scale inputs and battery thresholds, and configured raw-range rejection. Legacy millivolt/percentage accessors remain; unavailable samples cannot be treated as low battery. Static configuration is startup-only and is not synchronized for concurrent reconfiguration.
+- **examples/WeatherStation/**: Explicitly configures 12-bit ADC resolution, 11 dB attenuation, a provisional 3100 mV linear full-scale conversion, battery limits, and low/recovery hysteresis. The ADC scale remains uncalibrated hardware evidence and must be checked against a meter on each deployed board.
+- **src/Device.h/.cpp**: Added an overridable sampler-context pre-deep-sleep decision hook. `Defer` rearms sampling for the next cycle; the default proceeds as before. Applications own pending-work disposition; the hook itself does not persist or deliver work and has no framework-enforced execution-time bound.
+
+#### Persistence and Offline Replay Reliability
+- **src/ConfigurationStore.cpp**: Typed writes now succeed only when the Preferences backend reports the expected byte count. Empty strings are rejected because a zero-byte return is ambiguous with write failure; failure injection tests preserve known-good values and cover reopen/readback.
+- **src/TelemetryBuffer.h/.cpp**: LittleFS mounts without implicit formatting; packet files are enumerated/read as regular files, writes precede capacity eviction, and `claimNext()` retains records until exact-payload `acknowledge()` succeeds. Empty files are discarded with a warning; opaque nonempty payloads remain for retry or explicit clearing. Legacy `retrieveNext()` remains destructive.
+- **examples/ClimateDataUploader/**: Configures authentication and the telemetry endpoint before replay, acknowledges only after a successful 2xx response, and retries retained records no more than once per packet per 30-second replay pass. Ambiguous remote acknowledgments may still produce duplicates; bounded local capacity can evict the oldest packet with observable logging/callbacks.
+- **Host validation**: Added Preferences failure injection, a filesystem fake, and deep-sleep decision tests. Host tests do not establish ADC accuracy, flash power-loss durability, physical sleep/wake behavior, or delivery across ambiguous remote acknowledgments.
+
+#### Network Telemetry Delivery Outcomes
+- **src/GatewayClient.h**: Added `DeliveryDisposition` for delivered, durably retained, retryable, and permanent outcomes, with a legacy boolean-send adapter and capped exponential retry timing (1–30 seconds).
+- **src/Device.cpp**: The network worker retains retryable packets separately by priority, retries with bounded backoff, and exposes retry/permanent-failure counts; queue admission remains nonblocking. Existing overflow policy drops the oldest standard-priority packet, while high-priority admission failures are counted and reported without replacing queued urgent packets.
+- **src/HttpGatewayClient.cpp** and **src/MqttGatewayClient.cpp**: Report serialization overflow as permanent; treat transport failures as retryable. HTTP client errors are permanent except timeout/too-early/rate-limit responses (`408`, `425`, `429`), while server and connection failures are retryable.
+- **examples/ClimateDataUploader/**: Persists transient in-memory send failures before releasing the queue packet, retains buffered claims on retryable replay errors, acknowledges only confirmed 2xx delivery, and explicitly discards permanently rejected records. Remote acknowledgment ambiguity can still result in duplicates.
+- **Bounded operations and credential ownership**: HTTP gateways own and validate bounded Authorization header values; both HTTP socket waits and MQTT protocol/stream operations use configurable finite timeouts. DNS resolution and underlying TCP connection establishment are not claimed as hard real-time bounds.
+- **Deep-sleep coordination**: `Device::getPendingWorkSnapshot()` provides nonblocking counts of queued and retry-held volatile telemetry. Applications combine it with their durable-store state to persist before sleep, defer and recheck, or explicitly accept loss; the framework does not flush the network from the sampler hook.
+
+#### Sensor Read Validity and Recovery
+- **src/Sensor.h/.cpp**: Added additive successful-read validity, age-based `Fresh`/`Stale` classification, and active fault state. Fault and recovery events are delivered independently from mutable or suppressed data events; failed reads retain the last valid cached reading.
+- **src/OneWireTemperatureSensor.cpp** and **src/LoadCellAmplifier.cpp**: Missing-device and not-ready conditions no longer refresh sensor validity or replace cached values.
+- **src/OneWireTemperatureSensor.cpp**: Uses ESP32 open-drain GPIO edges, complete 1-Wire write slots, and presence-window polling to reliably communicate with DS18B20 devices.
+
+#### Checked Actuator Outcomes
+- **src/CommandHandler.h**, **src/Actuator.h/.cpp**, and **src/RulesEngine.h/.cpp**: Added a backward-compatible checked command result path and optional rule-action result observer. Legacy `void` handlers report `Unknown` unless a backend provides verifiable evidence.
+- **src/ServoMotor.h/.cpp**: Reports PWM setup and write outcomes, separates requested from driver-accepted angles, and leaves the applied angle unchanged when a write fails. Driver acceptance does not prove physical movement.
+
+#### Wokwi Example Validation
+- **examples/AirConditioningDevice/**, **examples/DriverAssistantDevice/**, **examples/ColdChainMonitor/**, **examples/SmartGreenhouseDevice/**, **examples/WeatherStation/**, and **examples/PipeTemperatureMonitor/**: Added Wokwi circuits and automation scenarios to exercise representative sensor, event-routing, display, and actuator behavior. The PipeTemperatureMonitor scenario covers DS18B20 normal/warning/critical/recovery transitions and scheduled warning pulses. Scenarios validate simulated behavior only; physical wiring, calibration, electrical safety, and actual actuator movement still require hardware testing. ColdChainMonitor's PIR-triggered paths require manual interaction in Wokwi.
+
+#### Network Security
+- **src/HttpGatewayClient.h/.cpp**: HTTPS gateways require a driver-issued TLS capability handle, preventing accidental plaintext fallback while keeping the concrete TLS socket type private to the connectivity driver.
+- **src/WiFiConnectivityDriver.h/.cpp** and **src/SecureNetworkSocket.h**: Replaced caller-owned TLS socket factories with driver-owned plain/TLS sockets, generic transport access, and explicit `configureSecureSocket()` / `configureInsecureSocket()` methods. Certificate-validating configuration requires a non-empty CA; insecure mode remains an explicit development-only choice.
+- **src/HttpGatewayClient.cpp** and **src/SecureNetworkSocket.h**: HTTPS now requires a TLS capability configured for peer-certificate validation; Authorization headers are rejected for non-HTTPS endpoints.
+- **src/OtaUpdateHandler.h/.cpp** and **examples/OtaUpdateDevice/**: Require an ESP32 Arduino `UPDATE_SIGN` verifier before the OTA listener starts; demonstrate RSA-PSS/SHA-256 verification and signing/uploading the firmware artifact. Password-only or unsigned OTA is rejected; signature verification does not encrypt OTA traffic or replace hardware Secure Boot.
+- **src/OtaUpdateHandler.h/.cpp**: The reusable OTA handler now rejects passwords shorter than 16 bytes, matching the example's minimum.
+- **src/OtaUpdateHandler.h/.cpp** and **examples/OtaUpdateDevice**: Added first-boot OTA image health validation using ESP-IDF rollback support; the example waits for a valid initial DHT22 reading before enabling OTA and confirming a pending image, registers callbacks before listener startup, and synchronizes handler state shared with the network task. Documented that signed-image verification does not encrypt ArduinoOTA traffic or replace hardware Secure Boot.
+- **SECURITY.md** and **src/ConfigurationStore.h**: Replaced public vulnerability-reporting instructions with GitHub private reporting guidance and clarified that NVS namespace separation does not encrypt stored data.
+- **Plaintext MQTT demonstrations**: Added explicit isolated-network warnings to AirQualityMonitor, CropMonitoringStation, and SmartFactoryAlarm; six MQTT examples are now identified as plaintext, unauthenticated demonstrations in the security policy.
+- **src/OtaUpdateHandler.h/.cpp**: Refuse to start OTA without a configured password of at least 16 bytes; the example credentials now live in ignored local configuration files.
+- **examples/MqttTlsDevice/** and **examples/ClimateDataUploader/**: Require certificate validation, use HTTPS for API token and telemetry requests, remove embedded Wi-Fi credentials, and avoid logging bearer-token material or buffered telemetry payloads. The Climate uploader also rejects unsafe token characters before constructing the Authorization header.
+- **examples/OtaUpdateDevice/**: Removed embedded credentials, requires a unique 16-character-or-longer OTA password, and now requires RSA-PSS/SHA-256 image verification when built with `UPDATE_SIGN`. ArduinoOTA traffic remains unencrypted; application rollback still depends on ESP-IDF bootloader and partition configuration.
+- **examples/HomeSecurityDevice/**, **examples/RemoteLedController/**, and **examples/SmartBandMqtt/**: Moved Wi-Fi credentials to ignored local configuration and fail closed until configured. Their port-1883 MQTT transport remains plaintext and is explicitly limited to trusted, isolated demonstration networks.
+
+### Changed
+
+- **MQTT dependency**: Updated the minimum supported Arduino MQTT library version to 2.6.0 and aligned the ESP32 example-build matrix with that version.
+
+#### Event Delivery and Sampler Diagnostics
+- **src/EventAggregator.cpp**: Forwards every input event once before any derived composite and emits a match only when the current source-filtered event contributes to the pattern, preventing unrelated inputs from replaying stale captures.
+- **src/Device.h/.cpp**: Reports measured synchronous sampler work duration and coalesced missed ticks while preserving the scheduler’s phase-aligned, one-dispatch-per-due-slot policy.
+- **tests/run_coverage.sh**: Added the composed sensor/event/rule/actuator source dependencies so the coverage runner builds the same integration regression as the host test runner.
+
+#### I²C Peripheral Startup and Example Compositions
+- **I²C sensor and display drivers**: Added bus-injected, configuration-only construction for the BME-family, BH1750, MPU6050, HD44780, and SSD1306 paths. Hardware initialization now occurs through explicit startup, while legacy Arduino constructor overloads remain available.
+- **Example compositions**: Migrated all twelve I²C examples to a device-owned shared bus and ordered startup, initializing the bus and required peripherals before sampling registration and asynchronous-engine startup.
+- **I²C failure handling**: Sensor reads reject failed or incomplete transfers without replacing the last completed readings; display operations retain their transfer result for the owning composition to query.
+
+#### JSON Telemetry Serialization
+- **src/JsonTelemetryWriter.cpp**: Escape quotes, backslashes, and control characters in JSON field names and string values; escaped output remains bounded by the fixed serialization buffer.
+- **tests/TelemetryPackage/test.cpp**: Added regressions for exact escaping and overflow caused by escape expansion.
+
 ## [1.3.0] - 2026-11-24
 
 ### Added
@@ -37,8 +138,8 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ### Changed
 
-#### Host Test Runner Alignment
-- **CMakeLists.txt**: Registered `JsonParserTest` with CTest and the `run_tests` target, and added `src/BleHal.cpp` to the BLE host-test targets. The CMake/CTest path now covers the same 53 host suites as `tests/run_all.sh` and `tests/run_coverage.sh`.
+#### CTest Registration and Runner Inventory
+- **CMakeLists.txt**, **tests/run_all.sh**, and **tests/run_coverage.sh**: Added the `I2cBus` suite to both shell runners, aligning their 54 test entries with the 54 CTest registrations. All 54 coverage runners passed; the updated filtered report measures 90.9% line and 84.1% function coverage.
 
 #### Release Documentation Alignment
 - **docs/release.md**: Expanded the pre-release checklist to verify ADR coverage, class-diagram and Doxygen alignment, public API keywords, user-story acceptance criteria, benchmark evidence, and consistent test-runner coverage.

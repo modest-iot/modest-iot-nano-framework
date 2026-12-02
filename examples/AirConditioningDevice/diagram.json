@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht", "top": -35, "left": -235, "attrs": { "temperature": "24", "humidity": "48" } },
+    { "type": "wokwi-pushbutton", "id": "up", "top": 55, "left": -250, "attrs": { "color": "green", "label": "Target +", "key": "U" } },
+    { "type": "wokwi-pushbutton", "id": "down", "top": 120, "left": -250, "attrs": { "color": "red", "label": "Target -", "key": "D" } },
+    { "type": "wokwi-lcd1602", "id": "lcd", "top": 205, "left": 205, "attrs": { "pins": "i2c", "i2cAddress": "0x27" } },
+    { "type": "wokwi-servo", "id": "servo", "top": 250, "left": -145, "attrs": {} }
+  ],
+  "connections": [
+    [ "esp:D27", "dht:SDA", "green", [ "h-18", "", "h16", "v12" ] ],
+    [ "esp:3V3", "dht:VCC", "red", [ "h-18", "", "h16", "v20" ] ],
+    [ "esp:GND.1", "dht:GND", "black", [ "h-18", "", "h16", "v28" ] ],
+    [ "up:1.l", "esp:D25", "green", [ "v-28", "h40", "", "h-18" ] ],
+    [ "up:2.r", "esp:GND.1", "black", [ "h12", "", "h-18" ] ],
+    [ "down:1.l", "esp:D26", "green", [ "v-28", "h40", "", "h-18" ] ],
+    [ "down:2.r", "esp:GND.1", "black", [ "h12", "", "h-18" ] ],
+    [ "lcd:SDA", "esp:D21", "green", [ "v16", "h-25", "", "h20" ] ],
+    [ "lcd:SCL", "esp:D22", "blue", [ "v24", "h-25", "", "h20" ] ],
+    [ "lcd:VCC", "esp:VIN", "red", [ "v32", "h-25", "", "h200", "v40", "h-18" ] ],
+    [ "lcd:GND", "esp:GND.2", "black", [ "v40", "h-25", "", "h20" ] ],
+    [ "servo:PWM", "esp:D13", "green", [ "v12", "h20", "", "h-18" ] ],
+    [ "servo:V+", "esp:VIN", "red", [ "v20", "h20", "", "h-18" ] ],
+    [ "servo:GND", "esp:GND.1", "black", [ "v28", "h20", "", "h-18" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

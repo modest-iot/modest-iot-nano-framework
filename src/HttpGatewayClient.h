@@ -13,6 +13,10 @@
 #include "GatewayClient.h"
 #include "TelemetryPackage.h"
 #include <HTTPClient.h>
+#include <atomic>
+#if defined(ARDUINO_ARCH_ESP32)
+class SecureNetworkSocket;
+#endif
 
 /**
  * @brief Gateway adapter that sends `TelemetryPackage` payloads to an HTTP endpoint
@@ -33,23 +37,35 @@ public:
     };
 
 private:
+    static constexpr size_t SERIALIZATION_BUFFER_SIZE = 512; ///< Maximum serialized payload size in bytes.
+    static constexpr size_t MAX_AUTHORIZATION_HEADER_LENGTH = 512; ///< Maximum authorization value length including null terminator.
+    static constexpr size_t RESPONSE_BUFFER_SIZE = 512; ///< Maximum response body size in bytes.
+    static constexpr uint16_t DEFAULT_CONNECTION_TIMEOUT_MILLISECONDS = 5000;
+    static constexpr uint16_t DEFAULT_RESPONSE_TIMEOUT_MILLISECONDS = 5000;
+
     const char* contentTypeHeader; ///< Content-Type header for the HTTP request.
-    const char* authorizationHeader; ///< Optional Authorization header (e.g., "Bearer <token>").
+    char authorizationHeader[MAX_AUTHORIZATION_HEADER_LENGTH]{}; ///< Owned, bounded Authorization header value.
+    bool authorizationHeaderConfigured = false; ///< Indicates a validated Authorization header is stored.
     HttpMethod httpMethod; ///< HTTP method for requests (GET, POST, PUT, PATCH, DELETE).
     int lastResponseStatusCode; ///< Last HTTP response status code from the server.
-    uint32_t sendsSucceededCount; ///< Successful telemetry transmissions.
-    uint32_t sendsFailedCount; ///< Failed telemetry transmissions.
+    std::atomic<uint32_t> sendsSucceededCount; ///< Successful telemetry transmissions.
+    std::atomic<uint32_t> sendsFailedCount; ///< Failed telemetry transmissions.
+    bool lastTelemetryFailurePermanent = false; ///< True when the last telemetry packet cannot succeed on retry.
+    uint16_t connectionTimeoutMilliseconds = DEFAULT_CONNECTION_TIMEOUT_MILLISECONDS;
+    uint16_t responseTimeoutMilliseconds = DEFAULT_RESPONSE_TIMEOUT_MILLISECONDS;
     HTTPClient httpClientEndpoint; ///< HTTP client instance for sending requests.
+#if defined(ARDUINO_ARCH_ESP32)
+    const SecureNetworkSocket* secureNetworkSocket; ///< Non-owning TLS capability for HTTPS endpoints.
+#endif
 
-    static constexpr size_t SERIALIZATION_BUFFER_SIZE = 512; ///< Maximum serialized payload size in bytes.
     char serializationBuffer[SERIALIZATION_BUFFER_SIZE]; ///< Fixed-size buffer for JSON serialization.
-    static constexpr size_t RESPONSE_BUFFER_SIZE = 512; ///< Maximum response body size in bytes.
     char responseBuffer[RESPONSE_BUFFER_SIZE]; ///< Fixed-size buffer for HTTP response bodies.
     size_t responseBodyLength; ///< Length of the last response body received.
 
     static constexpr auto HTTP_HEADER_CONTENT_TYPE = "Content-Type"; ///< HTTP Content-Type header name.
     static constexpr auto HTTP_HEADER_AUTHORIZATION = "Authorization"; ///< HTTP Authorization header name.
     static constexpr auto DEFAULT_CONTENT_TYPE = "application/json"; ///< Default Content-Type for JSON payloads.
+    void clearAuthorizationHeader();
 
     /**
      * @brief Executes an HTTP request with the specified method and payload.
@@ -67,14 +83,41 @@ public:
      */
     HttpGatewayClient(ConnectivityDriver& transportDriver, const char* targetEndpoint,
                       HttpMethod method = HttpMethod::Post);
-    ~HttpGatewayClient() override = default;
+#if defined(ARDUINO_ARCH_ESP32)
+    /**
+     * @brief Constructs an HTTPS gateway using a driver-configured TLS socket capability.
+     * @param transportDriver Abstract reference handling physical link status.
+     * @param secureNetworkSocket Handle returned after the driver configures TLS.
+     * @param targetEndpoint HTTPS REST API URL destination.
+     * @param method HTTP method for requests. Default: Post.
+     */
+    HttpGatewayClient(ConnectivityDriver& transportDriver, const SecureNetworkSocket& secureNetworkSocket,
+                      const char* targetEndpoint, HttpMethod method = HttpMethod::Post);
+#endif
+    ~HttpGatewayClient() override;
 
     /**
      * @brief Sets the Authorization header for subsequent HTTP requests.
      * @param authorizationHeaderValue Authorization header value (e.g., "Bearer <token>" or "ApiKey <key>").
      *        Pass nullptr to remove the authorization header.
+     * @return `true` when removed or copied successfully; `false` for empty, oversized, or
+     *         control-character-containing values (the previously stored value is cleared).
+     * @note Requests containing an Authorization header are rejected unless the endpoint uses HTTPS
+     *       with a certificate-validating TLS socket.
      */
-    void setAuthorizationHeader(const char* authorizationHeaderValue);
+    bool setAuthorizationHeader(const char* authorizationHeaderValue);
+
+    /**
+     * @brief Configures finite HTTP connect and response-operation timeouts.
+     * @param connectionTimeoutMilliseconds Maximum socket connection wait in milliseconds.
+     * @param responseTimeoutMilliseconds Maximum response/read wait in milliseconds.
+     * @return `true` when both non-zero timeout values are accepted; otherwise leaves the
+     *         previous settings unchanged.
+     * @note These settings bound the ESP32 HTTP client's socket connect/read waits, but do
+     *       not make DNS resolution or all SDK scheduling behavior hard real-time.
+     */
+    bool setOperationTimeouts(uint16_t connectionTimeoutMilliseconds,
+                              uint16_t responseTimeoutMilliseconds);
 
     /**
      * @brief Sets the HTTP method for subsequent requests.
@@ -100,6 +143,11 @@ public:
      * @return Response body length in bytes, or 0 if no response was received.
      */
     [[nodiscard]] size_t getResponseBodyLength() const;
+
+    /**
+     * @brief Clears the stored response body, including sensitive authentication data.
+     */
+    void clearResponseBody();
 
     /**
      * @brief Inquires whether the underlying transport driver is connected.
@@ -135,6 +183,10 @@ public:
      * @return True if the server responded with a valid success status code (2xx).
      */
     bool sendTelemetryRecord(const TelemetryPackage& telemetryPackage) override;
+
+    /** @copydoc GatewayClient::sendTelemetryRecordWithDisposition() */
+    DeliveryDisposition sendTelemetryRecordWithDisposition(
+        const TelemetryPackage& telemetryPackage) override;
 };
 
 #endif // HTTP_GATEWAY_CLIENT_H

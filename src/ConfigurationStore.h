@@ -15,7 +15,7 @@
 
 /**
  * @brief Maximum length for a configuration key name.
- * 
+ *
  * ESP32 NVS key names are limited to 15 bytes. This constant enforces
  * the limit at compile time to prevent silent truncation.
  */
@@ -23,7 +23,7 @@ constexpr size_t MAX_CONFIGURATION_KEY_LENGTH = 15;
 
 /**
  * @brief Maximum length for a string configuration value.
- * 
+ *
  * Limits string values to prevent excessive NVS partition usage.
  */
 constexpr size_t MAX_CONFIGURATION_STRING_VALUE_LENGTH = 256;
@@ -31,30 +31,33 @@ constexpr size_t MAX_CONFIGURATION_STRING_VALUE_LENGTH = 256;
 /**
  * @brief Persistent configuration store backed by ESP32 NVS (Non-Volatile Storage).
  * @ingroup core_module
- * 
+ *
  * Provides type-safe access to persistent key-value pairs with namespace-based
- * isolation. Each namespace (e.g., "wifi", "mqtt", "device") is stored in a
- * separate NVS partition, preventing key name collisions across subsystems.
- * 
+ * isolation. Each namespace (e.g., "wifi", "mqtt", "device") logically groups
+ * keys within NVS and prevents key name collisions across subsystems; namespaces
+ * are not separate physical partitions and do not encrypt stored values.
+ *
+ * @warning This class does not protect secrets at rest. ESP32 NVS data is not
+ * encrypted by this framework; configure and verify the target's supported NVS/
+ * flash encryption and secure-boot protections before persisting credentials.
+ *
  * All read operations support default fallback values, allowing graceful
  * degradation when configuration keys are missing (first boot scenario).
- * 
+ *
  * @par Thread Safety
  * The Preferences API is thread-safe for read operations. Write operations
  * should be performed on a single task context to avoid corruption.
- * 
+ *
  * @par Example
  * @code
  * ConfigurationStore store;
  * store.begin("wifi", true);  // Read-only namespace
- * 
+ *
  * const char* ssid = store.getString("ssid", "DefaultNetwork");
- * const char* password = store.getString("password", "");
- * 
+ *
  * // Write mode
  * store.begin("wifi", false);
  * store.setString("ssid", "MyNetwork");
- * store.setString("password", "secret123");
  * store.end();
  * @endcode
  */
@@ -96,7 +99,7 @@ private:
 public:
     /**
      * @brief Constructs an uninitialized ConfigurationStore.
-     * 
+     *
      * Call begin() before any read or write operations.
      */
     ConfigurationStore();
@@ -111,10 +114,10 @@ public:
      * @param namespaceName Logical group name (e.g., "wifi", "mqtt", "device").
      * @param readOnly If `true`, opens the namespace in read-only mode.
      * @return `true` if the namespace was opened successfully, `false` otherwise.
-     * 
+     *
      * Must be called before any read or write operations. The namespace name
      * is limited to 15 characters per ESP32 NVS constraints.
-     * 
+     *
      * @note Calling begin() on an already-open store will close the current
      * namespace first, then open the new one.
      */
@@ -122,7 +125,7 @@ public:
 
     /**
      * @brief Closes the currently open namespace and releases NVS resources.
-     * 
+     *
      * Should be called after all write operations to ensure data is flushed
      * to non-volatile memory. Safe to call on an uninitialized store.
      */
@@ -153,7 +156,7 @@ public:
      * @param key The configuration key.
      * @param defaultValue Fallback value if the key doesn't exist.
      * @return The stored string value, or `defaultValue` if not found.
-     * 
+     *
      * The returned pointer is valid until the next begin()/end() call or
      * until the store is destroyed. For persistent storage, copy the value.
      */
@@ -164,9 +167,11 @@ public:
      * @param key The configuration key.
      * @param value The string value to store.
      * @return `true` if the value was written successfully, `false` otherwise.
-     * 
+     *
      * @note Returns `false` if the store is in read-only mode, not initialized,
-     * or the key/value exceeds NVS limits.
+     * the key/value exceeds NVS limits, or the value is empty. The ESP32
+     * Preferences API reports a zero byte count for an empty string, which is
+     * indistinguishable from a failed write; use removeKey() to clear a value.
      */
     bool setString(const char* key, const char* value) const;
 
@@ -295,7 +300,7 @@ public:
      * @brief Checks if a key exists in the current namespace.
      * @param key The configuration key to check.
      * @return `true` if the key exists, `false` otherwise.
-     * 
+     *
      * Useful for schema validation: verify expected keys are present
      * before reading their values.
      */
@@ -311,7 +316,7 @@ public:
     /**
      * @brief Removes all keys in the current namespace.
      * @return `true` if the namespace was cleared, `false` if read-only.
-     * 
+     *
      * @warning This operation is irreversible. Use with caution.
      */
     bool clearNamespace() const;

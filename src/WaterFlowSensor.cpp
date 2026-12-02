@@ -1,13 +1,12 @@
 /**
  * @file WaterFlowSensor.cpp
- * @brief Implements water flow rate measurement via hybrid interrupt + periodic scheduling.
+ * @brief Implements ISR pulse counting and periodic water flow rate measurement.
  * @copyright (c) 2025-2026 Angel Velasquez
  * @date 2026-11-09
  * @version 1.0
  */
 
 #include "WaterFlowSensor.h"
-#include <Arduino.h>
 #include <cmath>
 
 WaterFlowSensor::WaterFlowSensor(const int signalGpioPin, EventHandler* parentHandler)
@@ -15,27 +14,39 @@ WaterFlowSensor::WaterFlowSensor(const int signalGpioPin, EventHandler* parentHa
       pulseCount(0),
       cachedFlowRateInLitersPerMinute(INITIAL_CACHED_FLOW_RATE_IN_LITERS_PER_MINUTE),
       lastNotifiedFlowRateInLitersPerMinute(INITIAL_LAST_NOTIFIED_FLOW_RATE_IN_LITERS_PER_MINUTE),
-      lastPulseCount(0)
-{
+      lastPulseCount(0) {
     pinMode(pin, INPUT_PULLUP);
+    attachInterruptArg(static_cast<uint8_t>(pin), handlePulseInterrupt, this, RISING);
+}
+
+WaterFlowSensor::~WaterFlowSensor() {
+    detachInterrupt(static_cast<uint8_t>(pin));
+}
+
+void IRAM_ATTR WaterFlowSensor::handlePulseInterrupt(void* sensorContext) {
+    if (sensorContext == nullptr) {
+        return;
+    }
+
+    auto* const sensor = static_cast<WaterFlowSensor*>(sensorContext);
+    portENTER_CRITICAL_ISR(&sensor->pulseCountMux);
+    ++sensor->pulseCount;
+    portEXIT_CRITICAL_ISR(&sensor->pulseCountMux);
 }
 
 void WaterFlowSensor::processEvent(Event& event) {
     if (event.identifier == MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) {
-        // Read the current pulse count (volatile, but safe in sampler task context)
+        uint32_t deltaPulses;
+        portENTER_CRITICAL(&pulseCountMux);
         const uint32_t currentPulseCount = pulseCount;
-
-        // Calculate pulses since last sample
-        const uint32_t deltaPulses = currentPulseCount - lastPulseCount;
+        deltaPulses = currentPulseCount - lastPulseCount;
         lastPulseCount = currentPulseCount;
+        portEXIT_CRITICAL(&pulseCountMux);
 
-        // Convert to liters per minute:
-        // Flow rate (L/min) = (pulses / pulses_per_ml) / sampling_interval_s * 60
-        // With 7 pulses/ml and 1 second sampling interval:
-        // Flow rate = (deltaPulses / 7.0) * 60.0
+        // Convert to liters per minute using the nominal YF-S201 calibration.
         const float samplingIntervalSeconds = static_cast<float>(getDefaultSamplingIntervalInMilliseconds()) / MILLISECONDS_PER_SECOND;
-        cachedFlowRateInLitersPerMinute = (static_cast<float>(deltaPulses) / PULSES_PER_MILLILITER / MILLILITERS_PER_LITER)
-                                          / samplingIntervalSeconds * SECONDS_PER_MINUTE;
+        cachedFlowRateInLitersPerMinute = static_cast<float>(deltaPulses) / samplingIntervalSeconds
+                                          * SECONDS_PER_MINUTE / YF_S201_PULSES_PER_LITER;
 
         if (std::fabs(cachedFlowRateInLitersPerMinute - lastNotifiedFlowRateInLitersPerMinute) > FLOW_RATE_CHANGE_EPSILON) {
             lastNotifiedFlowRateInLitersPerMinute = cachedFlowRateInLitersPerMinute;
@@ -62,8 +73,10 @@ float WaterFlowSensor::getFlowRateInLitersPerMinute() const {
 }
 
 void WaterFlowSensor::resetPulseCount() {
+    portENTER_CRITICAL(&pulseCountMux);
     pulseCount = 0;
     lastPulseCount = 0;
+    portEXIT_CRITICAL(&pulseCountMux);
     cachedFlowRateInLitersPerMinute = INITIAL_CACHED_FLOW_RATE_IN_LITERS_PER_MINUTE;
     lastNotifiedFlowRateInLitersPerMinute = INITIAL_LAST_NOTIFIED_FLOW_RATE_IN_LITERS_PER_MINUTE;
 }

@@ -1,0 +1,16 @@
+name: WaterFlowMonitor pulse counting and flow-rate behavior
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[System Boot] Water Flow Monitor active."
+  - wait-serial: "Flow rate: 0.00 L/min"
+  - set-control:
+      part-id: pulse
+      name: frequencyHz
+      value: 20
+  - wait-serial: "Flow rate: 2.67 L/min"
+  - set-control:
+      part-id: pulse
+      name: frequencyHz
+      value: 0
+  - wait-serial: "Flow rate: 0.00 L/min"

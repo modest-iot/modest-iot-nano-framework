@@ -35,7 +35,7 @@ jobs:
 
       - name: Install library dependencies
         run: |
-          arduino-cli lib install "MQTT@2.5.3"
+          arduino-cli lib install "MQTT@2.6.0"
 
       - name: Compile examples for ${{ matrix.board }}
         run: |
@@ -74,7 +74,7 @@ jobs:
 
       - name: Install library dependencies
         run: |
-          arduino-cli lib install "MQTT@2.5.3"
+          arduino-cli lib install "MQTT@2.6.0"
 
       - name: Compile examples for ${{ matrix.board }}
         run: |

@@ -15,9 +15,10 @@
 /**
  * @brief Sensor adapter for HX711-based load cell amplifiers.
  *
- * Uses hybrid scheduling: interrupt-driven data-ready detection via CHANGE edge
- * on the data pin eliminates the 100 ms busy-wait. Periodic sampling performs the
- * 24-bit read protocol (~1.2 ms) and change detection. Register via
+ * Uses hybrid scheduling: the data-ready edge wakes the sampler, while periodic
+ * sampling checks the active-low DOUT level and performs the 24-bit read protocol
+ * (~1.2 ms) and change detection. Checking the pin level also handles a conversion
+ * that was already ready before the sampler attached its interrupt. Register via
  * appendToBothSchedulers() for this behavior.
  * @ingroup sensors_module
  */
@@ -32,9 +33,6 @@ private:
     long    maxRawValue; ///< Maximum raw ADC value for calibration.
     long    tareOffsetRaw; ///< Offset for taring the sensor.
     int     gainPulses; ///< Number of pulses for gain/channel selection.
-
-    // Data-ready state (interrupt-driven, replaces busy-wait)
-    volatile bool dataReady; ///< True when HX711 data pin goes LOW (new conversion ready).
 
     static constexpr int    PROPAGATION_SUPPRESSION_IDENTIFIER  = -1; ///< Identifier used to suppress error events.
     static constexpr float  WEIGHT_CHANGE_EPSILON               = 0.1f; ///< Epsilon for weight change detection.
@@ -64,7 +62,7 @@ private:
     /**
      * @brief Performs the HX711 bit-banging protocol to read the 24-bit raw value.
      * @return The 24-bit raw value read from the HX711.
-     * @note Assumes data is ready (dataReady is true). Does not busy-wait.
+     * @note Assumes DOUT is low, indicating that data is ready. Does not busy-wait.
      */
     [[nodiscard]] long readRawValue() const;
 
@@ -145,9 +143,9 @@ public:
      * @param maxRawValue The raw ADC reading corresponding to maxWeightInGrams.
      * @param filterDepth Depth of the moving average filter (default: 5).
      * @param parentHandler Pointer to the parent handler that manages device events.
-     * @note Uses hybrid scheduling: interrupt-driven data-ready detection via
-     * CHANGE edge on the data pin. Register via appendToBothSchedulers() for
-     * this behavior to eliminate the 100 ms busy-wait.
+     * @note Uses hybrid scheduling: a data-ready edge wakes the sampler, and
+     *       sampling reads only while DOUT is low. Register via
+     *       appendToBothSchedulers() to avoid a readiness busy-wait.
      */
     LoadCellAmplifier(int dataGpioPin, int clockGpioPin, float minWeightInGrams, float maxWeightInGrams, long minRawValue, long maxRawValue, int filterDepth = 5, EventHandler* parentHandler = nullptr);
     ~LoadCellAmplifier() override = default;

@@ -16,7 +16,13 @@ typedef enum {
     WL_DISCONNECTED = 6
 } wl_status_t;
 
-class WiFiClient : public Client {
+class NetworkClient : public Client {
+public:
+    NetworkClient() = default;
+    ~NetworkClient() override = default;
+};
+
+class WiFiClient : public NetworkClient {
 public:
     WiFiClient() = default;
     ~WiFiClient() override = default;

@@ -13,12 +13,25 @@
 
 namespace {
 
+class TestTelemetryPackage : public TelemetryPackage {
+public:
+    inline static uint32_t destructionCount = 0;
+
+    ~TestTelemetryPackage() override { ++destructionCount; }
+
+protected:
+    void write(TelemetryWriter& writer) const override {
+        writer.field("value", static_cast<int32_t>(1));
+    }
+};
+
 // =========================================================================
 // Test fixture: minimal Device subclass for deep sleep tests
 // =========================================================================
 
 class TestDevice : public Device {
 public:
+    using Decision = DeepSleepDecision;
     TestDevice() : Device(1000, 0) {}
 
     void on(Event) override {}
@@ -32,6 +45,44 @@ public:
     // Expose protected methods for testing
     using Device::setPowerMode;
     using Device::getPowerMode;
+    using Device::processSamplerNotification;
+
+    bool startEngine() { return initializeAsynchronousEngine(); }
+    void stopEngine() { stopAsynchronousEngine(); }
+    void runSamplerTick() { processSamplerNotification(1U, 1U); }
+
+    DeepSleepDecision decision = DeepSleepDecision::Proceed;
+    bool useFrameworkDefault = false;
+    bool applyPendingWorkPolicy = false;
+    bool acceptPendingLoss = false;
+    uint32_t durablePacketCount = 0;
+    uint32_t preparationCalls = 0;
+    mutable uint32_t deepSleepCalls = 0;
+    uint32_t hookDurationMicros = 80;
+
+    bool enqueueTelemetryForTest() {
+        return enqueueTelemetryPayload(std::make_unique<TestTelemetryPackage>());
+    }
+
+protected:
+    DeepSleepDecision prepareForDeepSleep() override {
+        ++preparationCalls;
+        fakeMicros += hookDurationMicros;
+        if (useFrameworkDefault) {
+            return Device::prepareForDeepSleep();
+        }
+        if (applyPendingWorkPolicy) {
+            const PendingWorkSnapshot pending = getPendingWorkSnapshot();
+            if (pending.hasVolatileWork() && durablePacketCount < pending.totalPackets() &&
+                !acceptPendingLoss) {
+                return DeepSleepDecision::Defer;
+            }
+        }
+        return decision;
+    }
+
+private:
+    void enterDeepSleep() const override { ++deepSleepCalls; }
 };
 
 } // namespace
@@ -128,6 +179,61 @@ int main() {
     {
         esp_sleep_enable_timer_wakeup(300000000ULL); // 5 minutes in microseconds
         std::printf("  [PASS] esp_sleep_enable_timer_wakeup is callable\n");
+    }
+
+    // =========================================================================
+    // Test 11: Deferred sleep remains awake and rearms the next sampler event
+    // =========================================================================
+    {
+        resetFakeFreeRtosState();
+        TestTelemetryPackage::destructionCount = 0;
+        TestDevice device;
+        assert(device.startEngine());
+        device.setPowerMode(Device::PowerMode::DeepSleep);
+        device.applyPendingWorkPolicy = true;
+        fakeFreeRtosState.allowQueueSends = true;
+        assert(device.enqueueTelemetryForTest());
+        const PendingWorkSnapshot queuedWork = device.getPendingWorkSnapshot();
+        assert(queuedWork.standardPriorityPackets == 1);
+        assert(queuedWork.highPriorityPackets == 0);
+        assert(queuedWork.totalPackets() == 1);
+        const int alarmsBeforeDefer = fakeFreeRtosState.timerAlarmCalls;
+        device.runSamplerTick();
+        assert(device.preparationCalls == 1);
+        assert(device.deepSleepCalls == 0);
+        assert(device.getPowerMode() == Device::PowerMode::DeepSleep);
+        assert(fakeFreeRtosState.timerAlarmCalls == alarmsBeforeDefer + 1);
+        assert(!fakeFreeRtosState.lastTimerAlarmAutoReload);
+        assert(device.collectDiagnostics().worstCaseWakeMicros >= device.hookDurationMicros);
+
+        // The default hook proceeds, preserving backward-compatible behavior.
+        device.useFrameworkDefault = true;
+        device.runSamplerTick();
+        assert(device.preparationCalls == 2);
+        assert(device.deepSleepCalls == 1);
+
+        // A durable copy of every volatile packet permits sleep.
+        device.useFrameworkDefault = false;
+        device.durablePacketCount = 1;
+        device.runSamplerTick();
+        assert(device.preparationCalls == 3);
+        assert(device.deepSleepCalls == 2);
+
+        // Loss is also allowed only when the application explicitly accepts it.
+        device.durablePacketCount = 0;
+        device.acceptPendingLoss = true;
+        device.runSamplerTick();
+        assert(device.preparationCalls == 4);
+        assert(device.deepSleepCalls == 3);
+
+        // Returning to Periodic after a deep-sleep cycle restores an autoreload alarm.
+        device.setPowerMode(Device::PowerMode::Periodic);
+        assert(fakeFreeRtosState.lastTimerAlarmAutoReload);
+        device.stopEngine();
+        assert(!device.getPendingWorkSnapshot().hasVolatileWork());
+        assert(TestTelemetryPackage::destructionCount == 1);
+        resetFakeFreeRtosState();
+        std::printf("  [PASS] Deep-sleep defer rearms sampling; default proceeds and periodic mode resumes\n");
     }
 
     std::printf("All DeepSleep tests passed successfully!\n");

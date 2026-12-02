@@ -1,0 +1,8 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/SmartGreenhouseDevice.ino.bin"
+elf = "build/wokwi/SmartGreenhouseDevice.ino.elf"
+
+[[chip]]
+name = "soil-moisture-sensor"
+binary = "chips/soil-moisture-sensor.chip.wasm"

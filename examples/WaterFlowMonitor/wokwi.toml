@@ -1,0 +1,8 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/WaterFlowMonitor.ino.bin"
+elf = "build/wokwi/WaterFlowMonitor.ino.elf"
+
+[[chip]]
+name = "yf-s201-flow-sensor"
+binary = "chips/yf-s201-flow-sensor.chip.wasm"

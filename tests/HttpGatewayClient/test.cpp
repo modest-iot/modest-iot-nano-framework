@@ -13,11 +13,23 @@
 #include <Arduino.h>
 #include <HTTPClient.h>
 #include "JsonTelemetryWriter.h"
+#include "ModestLog.h"
 #include <cassert>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
+
+std::vector<std::string> capturedLogMessages;
+
+void captureLogMessage(const int, const char*, const char* format, va_list arguments) {
+    char message[256];
+    std::vsnprintf(message, sizeof(message), format, arguments);
+    capturedLogMessages.emplace_back(message);
+}
 
 /**
  * @brief Minimal telemetry payload for testing serialization.
@@ -27,6 +39,21 @@ protected:
     void write(TelemetryWriter& writer) const override {
         writer.field("temperature", 24.5f);
         writer.field("humidity", 65.0f);
+    }
+};
+
+class OversizedTelemetryPayload : public TelemetryPackage {
+private:
+    char payload[600];
+
+public:
+    OversizedTelemetryPayload() {
+        std::memset(payload, 'x', sizeof(payload) - 1);
+        payload[sizeof(payload) - 1] = '\0';
+    }
+
+    void write(TelemetryWriter& writer) const override {
+        writer.field("payload", payload);
     }
 };
 
@@ -53,7 +80,8 @@ protected:
         HttpGatewayClient gatewayClient(driver, "http://example.com/api");
 
         TestTelemetryPayload payload;
-        assert(!gatewayClient.sendTelemetryRecord(payload));
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::RetryableFailure);
 
         auto stats = gatewayClient.getStatistics();
         assert(stats.sendsSucceeded == 0);
@@ -132,11 +160,11 @@ protected:
     {
         WiFiConnectivityDriver driver("test_ssid", "test_password");
         HttpGatewayClient gatewayClient(driver, "http://example.com/api");
-        gatewayClient.setAuthorizationHeader("Bearer test_token_123");
+        assert(gatewayClient.setAuthorizationHeader("Bearer test_token_123"));
         // Auth header is stored internally; verify it doesn't crash
     }
 
-    // 7. Failed HTTP response increments failure count
+    // 7. Unauthorized HTTP response is a permanent delivery failure
     {
         HTTPClient::resetMockState();
         WiFiConnectivityDriver driver("test_ssid", "test_password");
@@ -147,7 +175,8 @@ protected:
         HttpGatewayClient gatewayClient(driver, "http://example.com/api");
 
         TestTelemetryPayload payload;
-        assert(!gatewayClient.sendTelemetryRecord(payload));
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::PermanentFailure);
 
         auto stats = gatewayClient.getStatistics();
         assert(stats.sendsSucceeded == 0);
@@ -170,6 +199,180 @@ protected:
         assert(body != nullptr);
         assert(std::string(body).find("\"message\"") != std::string::npos);
         assert(gatewayClient.getResponseBodyLength() > 0);
+    }
+
+    // 9. HTTPS fails closed unless the driver has configured a TLS socket
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+
+        HttpGatewayClient gatewayClient(driver, "https://example.com/api");
+        assert(!gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::beginCount == 0);
+        assert(HTTPClient::beginWithNetworkClientCount == 0);
+    }
+
+    // 10. HTTPS uses the driver-owned socket exposed through its TLS capability handle
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        const char caCertificate[] = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----";
+        assert(driver.configureSecureSocket(caCertificate));
+        const auto* secureNetworkSocket = driver.getSecureNetworkSocket();
+        assert(secureNetworkSocket != nullptr);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, *secureNetworkSocket, "https://example.com/api");
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::beginWithNetworkClientCount == 1);
+        assert(HTTPClient::lastNetworkClient == &driver.getNetworkSocket());
+    }
+
+    // 11. HTTPS rejects a TLS socket configured without peer certificate validation
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        assert(driver.configureInsecureSocket());
+        const auto* secureNetworkSocket = driver.getSecureNetworkSocket();
+        assert(secureNetworkSocket != nullptr);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, *secureNetworkSocket, "https://example.com/api");
+        assert(!gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::beginCount == 0);
+        assert(HTTPClient::beginWithNetworkClientCount == 0);
+    }
+
+    // 12. Authorization headers are never sent over plain HTTP
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        assert(gatewayClient.setAuthorizationHeader("Bearer test_token_123"));
+        assert(!gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::beginCount == 0);
+        assert(HTTPClient::beginWithNetworkClientCount == 0);
+    }
+
+    // 13. Authorization values are copied, bounded, and reject header injection
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        const char caCertificate[] = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----";
+        assert(driver.configureSecureSocket(caCertificate));
+        const auto* secureNetworkSocket = driver.getSecureNetworkSocket();
+        assert(secureNetworkSocket != nullptr);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, *secureNetworkSocket, "https://example.com/api");
+        char callerAuthorization[] = "Bearer caller-owned-token";
+        assert(gatewayClient.setAuthorizationHeader(callerAuthorization));
+        std::memset(callerAuthorization, 'x', sizeof(callerAuthorization) - 1);
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastAuthorizationHeader == "Bearer caller-owned-token");
+
+        const char injectedAuthorization[] = "Bearer valid\r\nX-Injected: yes";
+        assert(!gatewayClient.setAuthorizationHeader(injectedAuthorization));
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastAuthorizationHeader.empty());
+
+        char oversizedAuthorization[513];
+        std::memset(oversizedAuthorization, 'a', sizeof(oversizedAuthorization) - 1);
+        oversizedAuthorization[sizeof(oversizedAuthorization) - 1] = '\0';
+        assert(!gatewayClient.setAuthorizationHeader(oversizedAuthorization));
+    }
+
+    // 14. HTTP timeout settings are applied and zero is rejected
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        driver.connect();
+        WiFi.setStatus(WL_CONNECTED);
+        HTTPClient::simulateSuccessResponse(200);
+
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        assert(gatewayClient.setOperationTimeouts(1250, 2500));
+        assert(!gatewayClient.setOperationTimeouts(0, 2500));
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastConnectTimeoutMilliseconds == 1250);
+        assert(HTTPClient::lastResponseTimeoutMilliseconds == 2500);
+    }
+
+    // 15. Server errors remain retryable
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        driver.connect();
+        WiFi.setStatus(WL_CONNECTED);
+        HTTPClient::setResponse(503, "temporarily unavailable");
+
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        TestTelemetryPayload payload;
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::RetryableFailure);
+        assert(gatewayClient.getLastResponseStatusCode() == 503);
+    }
+
+    // 16. Rate limiting is retryable even though it is an HTTP client error
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        driver.connect();
+        WiFi.setStatus(WL_CONNECTED);
+        HTTPClient::setResponse(429, "too many requests");
+
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        TestTelemetryPayload payload;
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::RetryableFailure);
+    }
+
+    // 17. Request logs never expose query-string credentials
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        const char caCertificate[] = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----";
+        assert(driver.configureSecureSocket(caCertificate));
+        const auto* secureNetworkSocket = driver.getSecureNetworkSocket();
+        assert(secureNetworkSocket != nullptr);
+        HTTPClient::setResponse(500, "server error");
+        const char endpoint[] = "https://example.com/api?access_token=private-query-token";
+        HttpGatewayClient gatewayClient(driver, *secureNetworkSocket, endpoint);
+
+        capturedLogMessages.clear();
+        modest_iot::setLogSink(captureLogMessage);
+        assert(!gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Post, "{}"));
+        assert(capturedLogMessages.size() == 1);
+        assert(capturedLogMessages[0].find("private-query-token") == std::string::npos);
+        assert(capturedLogMessages[0].find("Failed request via POST (status: 500)") != std::string::npos);
+        modest_iot::setLogSink(nullptr);
+    }
+
+    // 18. Serialization overflow emits only the detailed writer diagnostic
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        WiFi.setStatus(WL_CONNECTED);
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        OversizedTelemetryPayload payload;
+
+        capturedLogMessages.clear();
+        modest_iot::setLogSink(captureLogMessage);
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::PermanentFailure);
+        assert(gatewayClient.getStatistics().sendsFailed == 1);
+        assert(capturedLogMessages.size() == 1);
+        assert(capturedLogMessages[0].find("Buffer overflow writing string field: payload") !=
+               std::string::npos);
+        modest_iot::setLogSink(nullptr);
     }
 
     return 0;

@@ -9,8 +9,10 @@
  */
 
 #include "Sensor.h"
+#include "I2cBus.h"
 #include <Arduino.h>
 #include <Wire.h>
+#include <cstddef>
 #include <cstdint>
 
 /**
@@ -24,9 +26,8 @@
  * raw data reading (register addresses, byte counts), and optional extra values
  * (e.g., gas resistance in BME680).
  *
- * @note The constructor calls Wire.begin(), which initializes the shared Arduino
- *       I2C interface. Subclasses should call initialize() to verify connectivity
- *       and read calibration coefficients.
+ * @note Legacy constructors initialize the shared Arduino I2C interface.
+ *       Injected-bus constructors are configuration-only.
  * @see PthSensor
  * @see EnvironmentalGasSensor
  */
@@ -42,6 +43,32 @@ protected:
     explicit BmeEnvironmentalSensor(int signalGpioPin, uint8_t i2cAddress,
                                     EventHandler* parentHandler = nullptr);
 
+    /**
+     * @brief Constructs a configuration-only BME adapter using a shared bus.
+     * @param bus Non-owning bus reference; it must outlive this sensor.
+     * @param signalGpioPin Framework source identifier attached to emitted events.
+     * @param i2cAddress Sensor's 7-bit I2C address.
+     * @param parentHandler Optional handler that receives emitted events.
+     * @note Performs no hardware I/O. The owning device must start @p bus before
+     *       invoking the concrete sensor's @c start() method.
+     */
+    explicit BmeEnvironmentalSensor(I2cBus& bus, int signalGpioPin, uint8_t i2cAddress,
+                                    EventHandler* parentHandler = nullptr);
+
+    /**
+     * @brief Constructs a BME adapter with an optional shared bus pointer.
+     * @param bus Non-owning bus pointer; null selects the legacy global @c Wire path.
+     * @param signalGpioPin Framework source identifier attached to emitted events.
+     * @param i2cAddress Sensor's 7-bit I2C address.
+     * @param parentHandler Optional handler that receives emitted events.
+     * @note A non-null bus is stored without performing hardware I/O; start it
+     *       before invoking the concrete sensor's @c start() method.
+     */
+    explicit BmeEnvironmentalSensor(I2cBus* bus, int signalGpioPin, uint8_t i2cAddress,
+                                    EventHandler* parentHandler = nullptr);
+
+    I2cBus* bus; ///< Non-owning bus for the explicit injection path; null selects legacy Wire access.
+    mutable I2cResult lastI2cResult; ///< Result of the most recent low-level transaction.
     uint8_t i2cAddress; ///< Configured BME 7-bit I2C address.
 
     /** @name BME Factory Calibration Coefficients */
@@ -58,12 +85,14 @@ protected:
     int16_t digP7;  ///< Pressure calibration coefficient P7.
     int16_t digP8;  ///< Pressure calibration coefficient P8.
     int16_t digP9;  ///< Pressure calibration coefficient P9.
-    uint8_t digH1;  ///< Humidity calibration coefficient H1.
+    uint8_t digP10; ///< BME680 pressure calibration coefficient P10; zero for BME280.
+    uint16_t digH1; ///< Humidity calibration coefficient H1.
     int16_t digH2;  ///< Humidity calibration coefficient H2.
-    uint8_t digH3;  ///< Humidity calibration coefficient H3.
+    int16_t digH3;  ///< Humidity calibration coefficient H3.
     int16_t digH4;  ///< Humidity calibration coefficient H4.
     int16_t digH5;  ///< Humidity calibration coefficient H5.
     uint8_t digH6;  ///< Humidity calibration coefficient H6.
+    int8_t digH7;   ///< BME680 humidity calibration coefficient H7; zero for BME280.
     //@} // BME Factory Calibration Coefficients
 
     int32_t tFine; ///< Internal temperature for compensation (5 Q8 format).
@@ -154,6 +183,9 @@ protected:
     static constexpr float BME_PRESS_OVERFLOW_PROTECTION = 2147483648.0f;
     static constexpr float BME_PRESS_DIVISOR_16 = 16.0f;
     static constexpr float BME_PRESS_TO_HECTOPASCALS = 100.0f;
+    static constexpr float BME_PRESS_P10_SCALE = 131072.0f;
+    static constexpr float BME_PRESS_P10_DIVISOR = 256.0f;
+    static constexpr float BME_PRESS_P7_SCALE = 128.0f;
 
     /// BME humidity compensation constants (identical for BME280 and BME680).
     static constexpr float BME_HUMID_COMPENSATION_OFFSET = 76800.0f;
@@ -171,6 +203,9 @@ protected:
      * @return 16-bit value read from the sensor.
      */
     [[nodiscard]] int16_t readRegister16(uint8_t registerAddress) const;
+    [[nodiscard]] bool readRegister8(uint8_t registerAddress, uint8_t& value) const;
+    [[nodiscard]] I2cResult readBytes(uint8_t registerAddress, uint8_t* bytes, std::size_t length) const;
+    [[nodiscard]] I2cResult writeBytes(const uint8_t* bytes, std::size_t length) const;
 
     /**
      * @brief Reads the shared factory calibration coefficients (digT1-3, digP1-9, digH1-6).
@@ -179,7 +214,7 @@ protected:
      *          Subclasses that need additional coefficients (e.g., gas) should
      *          extend this method or read them separately.
      */
-    [[nodiscard]] bool readCalibrationData();
+    [[nodiscard]] virtual bool readCalibrationData();
 
     /**
      * @brief Reads raw temperature, pressure, and humidity data.
@@ -188,7 +223,7 @@ protected:
      * @param rawHumidity Output receiving raw humidity (16-bit).
      * @return @c true if all 8 data bytes were read successfully.
      */
-    bool readRawData(int32_t& rawTemperature, int32_t& rawPressure, uint16_t& rawHumidity) const;
+    virtual bool readRawData(int32_t& rawTemperature, int32_t& rawPressure, uint16_t& rawHumidity);
 
     /**
      * @brief Compensates raw temperature reading.
@@ -212,7 +247,7 @@ protected:
      * @return Compensated humidity in percentage.
      * @details Requires tFine to be set by compensateTemperature first.
      */
-    float compensateHumidity(uint16_t rawHumidity) const;
+    virtual float compensateHumidity(uint16_t rawHumidity) const;
 
 public:
     /// Default BME address when SDO is low.
@@ -228,6 +263,12 @@ public:
      * @return @c true if calibration data was read successfully.
      */
     [[nodiscard]] bool isInitialized() const;
+
+    /**
+     * @brief Returns the result of the most recent bus transaction.
+     * @return The low-level I2C status and transferred/expected byte counts.
+     */
+    [[nodiscard]] I2cResult getLastI2cResult() const;
 
     /**
      * @brief Returns the temperature from the most recent successful sample.
