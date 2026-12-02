@@ -4,6 +4,10 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-01
+
+> This major release includes public API migrations. Review [the migration guide](docs/migration.md) before upgrading from v1.3.0. This software-readiness release does not claim physical-device qualification; see [the release checklist](docs/release.md).
+
 ### Fixed
 - **Gateway and network diagnostics**: BLE send failures no longer claim retryable telemetry was dropped; standard telemetry queue eviction is reported at the eviction point; duplicate MQTT/HTTP serialization-failure summaries were removed in favor of the writer's specific overflow diagnostic; `size_t`/`int32_t` format specifiers are type-correct, and HTTP request logs omit endpoint URLs to avoid leaking query credentials.
 - **Named protocol and timing constants**: Replaced unnamed Wi-Fi reconnect/polling values, HTTP scheme/status bounds, JSON boolean token lengths, telemetry spool suffix length, and BLE newline buffer reservations with descriptive constants.
