@@ -262,19 +262,34 @@ package "Core" #FAFAFA {
     +{static} getMaxVoltageInMillivolts() : uint32_t
   }
 
-  class TelemetryBuffer {
-    +{static} DEFAULT_MAX_BUFFERED_PACKETS : int = 50
-    +{static} TELEMETRY_BUFFER_DIRECTORY : const char*
-    +begin(maxBufferedPacketsCount : int) : bool
-    +isInitialized() : bool
-    +store(jsonStringTelemetryPacket : const String&) : bool
-    +retrieveNext(outJsonBufferedPacket : String&) : bool
-    +getBufferedPacketCount() : int
-    +getMaxPacketsCount() : int
-    +hasBufferedPackets() : bool
-    +clear() : bool
-    +onEviction(callback : EvictionCallback) : void
+  class TelemetryPacketClaim <<struct>> {
+    +packetId : uint32_t = 0
+    +payload : String
+    +valid : bool = false
   }
+
+  class TelemetryBuffer {
+    +EvictionCallback : type alias
+    +{static} begin(maxBufferedPacketsCount : int = DEFAULT_MAX_BUFFERED_PACKETS) : bool
+    +{static} isInitialized() : bool
+    +{static} store(jsonStringTelemetryPacket : const String&) : bool
+    +{static} claimNext(outClaim : TelemetryPacketClaim&) : bool
+    +{static} acknowledge(claim : const TelemetryPacketClaim&) : bool
+    +{static} discard(claim : const TelemetryPacketClaim&) : bool
+    +{static} retrieveNext(outJsonBufferedPacket : String&) : bool
+    +{static} getBufferedPacketCount() : int
+    +{static} getMaxPacketsCount() : int
+    +{static} hasBufferedPackets() : bool
+    +{static} clear() : bool
+    +{static} onEviction(callback : EvictionCallback) : void
+  }
+  TelemetryBuffer ..> TelemetryPacketClaim : claims / acknowledges / discards
+
+  note right of TelemetryBuffer
+    File-scope constants:
+    DEFAULT_MAX_BUFFERED_PACKETS : constexpr int = 50
+    TELEMETRY_BUFFER_DIRECTORY : constexpr const char* = "/telemetry_buffer"
+  end note
 
   enum OtaUpdateStatus {
     Idle
@@ -293,24 +308,25 @@ package "Core" #FAFAFA {
   }
 
   class OtaUpdateHandler {
+    +{static} MINIMUM_PASSWORD_LENGTH_IN_BYTES : size_t = 16
     +OtaProgressCallback : type alias
     +OtaErrorCallback : type alias
     +OtaStartCallback : type alias
     +OtaEndCallback : type alias
-    +begin(hostname : const char*) : bool
-    +configureSignatureVerification(verifier : UpdaterVerifyClass&) : bool
+    +{static} begin(hostname : const char* = "modest-iot") : bool
+    +{static} configureSignatureVerification(verifier : UpdaterVerifyClass&) : bool
     +{static} validateRunningFirmware(applicationHealthChecksPassed : bool) : OtaBootValidationResult
-    +isInitialized() : bool
-    +service() : void
-    +getStatus() : OtaUpdateStatus
-    +getLastError() : int
-    +getProgressInPercentage() : float
-    +getHostname() : const char*
-    +setPassword(password : const char*) : void
-    +onStart(callback : OtaStartCallback) : void
-    +onProgress(callback : OtaProgressCallback) : void
-    +onError(callback : OtaErrorCallback) : void
-    +onEnd(callback : OtaEndCallback) : void
+    +{static} isInitialized() : bool
+    +{static} service() : void
+    +{static} getStatus() : OtaUpdateStatus
+    +{static} getLastError() : int
+    +{static} getProgressInPercentage() : float
+    +{static} getHostname() : const char*
+    +{static} setPassword(password : const char*) : void
+    +{static} onStart(callback : OtaStartCallback) : void
+    +{static} onProgress(callback : OtaProgressCallback) : void
+    +{static} onError(callback : OtaErrorCallback) : void
+    +{static} onEnd(callback : OtaEndCallback) : void
   }
 
   class Device {
@@ -557,16 +573,16 @@ package "Sensors" #EEF6EE {
   }
 
   abstract class BmeEnvironmentalSensor {
-    -bus : I2cBus* (non-owning; null selects legacy Wire)
-    -i2cAddress : uint8_t
-    -cachedTemperatureInCelsius : float
-    -cachedHumidityInPercentage : float
-    -cachedPressureInHectopascals : float
-    -lastNotifiedTemperatureInCelsius : float
-    -lastNotifiedHumidityInPercentage : float
-    -lastNotifiedPressureInHectopascals : float
-    -initialized : bool
-    -calibration coefficients
+    #bus : I2cBus* (non-owning; null selects legacy Wire)
+    #i2cAddress : uint8_t
+    #cachedTemperatureInCelsius : float
+    #cachedHumidityInPercentage : float
+    #cachedPressureInHectopascals : float
+    #lastNotifiedTemperatureInCelsius : float
+    #lastNotifiedHumidityInPercentage : float
+    #lastNotifiedPressureInHectopascals : float
+    #initialized : bool
+    #calibration coefficients
     +isInitialized() const : bool
     +getTemperatureInCelsius() const : float
     +getHumidityInPercentage() const : float
@@ -575,7 +591,7 @@ package "Sensors" #EEF6EE {
     +getLastI2cResult() const : I2cResult
     #readRegister16(registerAddress : uint8_t) const : int16_t
     #readCalibrationData() : bool
-    #readRawData(rawTemperature, rawPressure, rawHumidity) const : bool
+    #readRawData(rawTemperature, rawPressure, rawHumidity) : bool
     #compensateTemperature(rawTemperature) : float
     #compensatePressure(rawPressure) const : float
     #compensateHumidity(rawHumidity) const : float
@@ -1278,11 +1294,10 @@ Sensor <|-- PulseSensor
 Sensor <|-- LoadCellAmplifier
 Sensor <|-- SoilMoistureSensor
 Sensor <|-- WaterFlowSensor
-Sensor <|-- PthSensor
 Sensor <|-- WaterLeakSensor
 Sensor <|-- DoorWindowSensor
 Sensor <|-- OneWireTemperatureSensor
-Sensor <|-- EnvironmentalGasSensor
+Sensor <|-- BmeEnvironmentalSensor
 Sensor <|-- ImuSensor
 Sensor <|-- PassiveInfraredSensor
 Sensor <|-- DigitalLightIntensitySensor
@@ -1318,6 +1333,7 @@ Sensor   "0..1" o--> EventHandler   : eventHandler
 Actuator "0..1" o--> CommandHandler : commandHandler
 Device   *-- "1" SamplingScheduler : owns scheduler
 Device   "0..4" o--> Sensor : triggerTable
+Device   o--> GatewayClient : telemetryGateway (optional, non-owning)
 
 IndoorAirQualityDisplay *-- "1" ArduinoI2cBus : owns; starts before peripherals
 IndoorAirQualityDisplay *-- EnvironmentalGasSensor : owns
