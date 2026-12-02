@@ -20,6 +20,76 @@ MQTT remains the only required external Arduino library dependency.
 
 ---
 
+## Migrating from v1.3.0 to v2.0.0
+
+v2.0.0 is a major release because it changes public networking and device-composition contracts and tightens OTA startup requirements. Update and rebuild applications before deployment; do not assume binaries or code written for v1.3.0 remain source-compatible.
+
+### Breaking API and setup changes
+
+#### TLS socket ownership and HTTPS construction
+
+Replace the previous caller-owned `WiFiClientSecure`/`createSecureSocket(...)` setup with driver-owned transport configuration. Configure the CA-validated socket before constructing gateways, and keep the `WiFiConnectivityDriver` alive longer than any gateway that uses it:
+
+```cpp
+WiFiConnectivityDriver wifiDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
+if (!wifiDriver.configureSecureSocket(caCertificate)) {
+    return;
+}
+
+const SecureNetworkSocket* secureSocket = wifiDriver.getSecureNetworkSocket();
+if (secureSocket == nullptr) {
+    return;
+}
+
+HttpGatewayClient gateway(
+    wifiDriver,
+    *secureSocket,
+    "https://api.example.com/telemetry"
+);
+```
+
+For MQTT, pass `wifiDriver.getNetworkSocket()` to `MqttGatewayClient`; it returns the driver's currently selected plain or configured TLS transport. A validated HTTPS request requires the driver's secure capability handle. `configureInsecureSocket()` disables server identity validation and is only suitable for isolated development/testing; do not use it for production credentials or traffic.
+
+#### Device telemetry gateway registration
+
+The `Device::telemetryGateway` field is now private. Register and retrieve the non-owning pointer through accessors instead of assigning or reading the field directly:
+
+```cpp
+device.setTelemetryGateway(&gateway);  // before starting the asynchronous engine
+GatewayClient* registeredGateway = device.getTelemetryGateway();
+```
+
+The application still owns the gateway. Keep it alive until the device engine is stopped and no network-service or diagnostics calls can access it.
+
+#### Signed OTA is required before the listener starts
+
+On ESP32, `OtaUpdateHandler::begin()` now fails closed unless the build enables `UPDATE_SIGN`, a public-key verifier has been registered with `configureSignatureVerification()`, and a device-specific password of at least `OtaUpdateHandler::MINIMUM_PASSWORD_LENGTH_IN_BYTES` (16 bytes) has been configured. Keep the verifier alive for the lifetime of the listener; register callbacks before `begin()` so the first update cannot arrive before handlers are installed. See [`OtaUpdateDevice`](../examples/OtaUpdateDevice/README.md) for key generation, signing, and upload instructions.
+
+Signed-image verification does not encrypt ArduinoOTA traffic or provide Secure Boot. Confirmation/rollback also depends on the deployed ESP-IDF bootloader and OTA partition configuration; the software release does not claim that these target conditions have been validated.
+
+### Delivery and HTTP behavior to review
+
+- `GatewayClient::sendTelemetryRecord()` remains available. Its default disposition maps `true` to delivered and `false` to retryable failure; transient retries use capped backoff. If a remote acknowledgment is ambiguous, a retry may create a duplicate. Override `sendTelemetryRecordWithDisposition()` only when a gateway can reliably report retained or permanent-failure outcomes.
+- `HttpGatewayClient::setAuthorizationHeader()` copies accepted credentials into bounded owned storage. Invalid/oversized values are rejected, and authorization is not permitted over plain HTTP. Use a CA-validated HTTPS transport for tokens.
+- Network operations now have finite timeouts. Review the configured limits against application needs; they bound transport operations, not all scheduler, callback, or mutex wait time.
+- Before deep sleep, use the pending-work snapshot with an application policy: persist pending work, defer/rearm sleep, or explicitly accept loss. The sampler sleep hook is nonblocking and does not flush the network or persist data for the application.
+
+### Additive APIs and preserved paths
+
+- Existing legacy I²C constructors remain available. The injected `I2cBus` path is recommended when a composed device needs ordered startup and a shared bus.
+- Existing `GatewayClient::sendTelemetryRecord()` implementations remain supported; the explicit `DeliveryDisposition` API allows new gateways to report confirmed delivery, durable retention, retryable failure, or permanent failure.
+- Sensor validity/fault recovery, checked actuator outcomes, and the added diagnostics are additive contracts; they do not prove physical actuator movement or hard real-time behavior.
+
+### v2.0.0 migration checklist
+
+- [ ] Replace removed TLS socket-factory usage with `configureSecureSocket()` and the driver-owned socket accessors.
+- [ ] Replace direct `Device::telemetryGateway` access with `setTelemetryGateway()` / `getTelemetryGateway()` and verify object lifetimes.
+- [ ] Configure signed OTA verification and a unique password of at least 16 bytes before calling `OtaUpdateHandler::begin()`, or remove OTA startup where signed support is unavailable.
+- [ ] Review retry, duplicate-delivery, HTTP authorization, and pending-work/deep-sleep policies.
+- [ ] Rebuild and run host/build validation; validate wiring, calibration, electrical safety, and physical actuator behavior separately on supported hardware.
+
+---
+
 ## Why Migrate?
 
 Traditional Arduino sketches have several limitations:
