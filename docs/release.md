@@ -144,13 +144,19 @@ Tag push (v2.0.0)
 
 ### Artifacts
 
-The release workflow creates two artifacts:
+The tag-triggered release workflow publishes two permanent assets on the GitHub Release:
 
-| Artifact | Description | Retention |
-|----------|-------------|-----------|
-| **Modest-IoT-Nano-Framework.zip** | Library source ZIP following `library.json` export rules | Permanent (GitHub Release asset) |
-| **doxygen-html.zip** | Complete HTML API reference with Doxygen Awesome theme | Permanent (GitHub Release asset) |
-| **coverage-report** | gcov/lcov HTML coverage report | 14 days (workflow artifact) |
+| Release asset | Description |
+|-------------|-------------|
+| **Modest-IoT-Nano-Framework.zip** | Library source ZIP following `library.json` export rules |
+| **doxygen-html.zip** | Complete HTML API reference with Doxygen Awesome theme |
+
+These are distinct from temporary GitHub Actions workflow artifacts, which are used to pass or inspect outputs between workflow jobs and runs:
+
+| Workflow artifact | Produced by | Purpose | Retention |
+|-------------------|-------------|---------|-----------|
+| **doxygen-html** | Release workflow (`doxygen` job) | Intermediate HTML downloaded by the `release` job to create `doxygen-html.zip` | 30 days |
+| **coverage-report** | Host Tests workflow | gcov/lcov HTML coverage report; not a release asset | 14 days |
 
 ## Documentation Alignment
 <!--! @anchor documentation-alignment -->
