@@ -1,11 +1,13 @@
 # Modest IoT Nano Framework — Benchmark Table
 
-**Version**: 1.3.0<br>
-**Date**: 2026-11-27<br>
+**Historical resource-estimate baseline**: v1.3.0<br>
+**Release compared**: v2.0.0<br>
+**Baseline date**: 2026-11-27<br>
+**v2.0.0 release validation record**: 2026-12-01<br>
 **Platform**: ESP32 (Arduino core 4.0.0)  
-**Methodology**: Source code analysis, static configuration values, and CI-reported host-test/example-build results. Hardware-measured values are not claimed unless explicitly identified as physical measurements.
+**Methodology**: Source code analysis and static configuration values, compiler-reported v2.0.0 builds for three reference sketches, and host-test/example-build results. Runtime performance, free heap after startup, and power were not measured on target hardware.
 
-> **Note**: This table combines source-derived estimates with documented validation evidence; it is not a comparative performance study or a physical-device benchmark. Resource and latency figures have not been re-measured for the W49 sensor/event/actuator and sampler changes. Where figures match earlier releases, they are carried-forward estimates rather than new measurements. For hardware-validated measurements, see the validation methodology at the end of this document.
+> **Note**: This table combines source-derived configuration values, compiler-reported sketch build sizes, and documented validation evidence; it is not a physical-device performance benchmark. v2.0.0 host tests validate functional behavior but do not measure ESP32 timing or runtime heap. Historical v1.3.0 timing and resource estimates are retained for context and are not v2.0.0 measurements or controlled release comparisons. Physical latency, runtime heap, boot, and power measurements remain unavailable. For hardware-validated measurements, see the validation methodology at the end of this document.
 
 ---
 
@@ -13,28 +15,50 @@
 
 ### Flash Memory
 
-| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Notes |
-|--------|---------------------|-------------------|-------------------|-------------------|-------|
-| **Framework code** | ~0 KB (no framework) | ~250 KB | ~220-230 KB | ~220-230 KB | v1.2.0 saved ~20-30 KB by removing ArduinoJson |
-| **ArduinoJson dependency** | N/A | ~30-40 KB | **0 KB** | **0 KB** | Removed in v1.2.0 (W46) |
-| **External dependencies** | Board package only | MQTT + ArduinoJson | **MQTT only** | **MQTT only** | Only 1 external dependency |
-| **ESP32 Arduino core** | 3.x | 3.x | 3.x | **3.x and 4.x** | v1.3.0 supports BLE on both core generations; this benchmark uses core 4.0.0 |
-| **Minimal firmware binary** | ~350-400 KB | ~680 KB | ~650-660 KB | ~650-660 KB | Includes Arduino core + Wi-Fi + BLE |
-| **ESP-IDF variant (planned)** | N/A | N/A | ~180 KB | ~180 KB | **~73% Flash reduction** vs Arduino variant |
+| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Modest IoT v2.0.0 | Notes |
+|--------|---------------------|-------------------|-------------------|-------------------|-------------------|-------|
+| **Framework code in isolation** | ~0 KB (no framework) | ~250 KB | ~220-230 KB | ~220-230 KB | Not isolated | Compiled sketch images include only the linked framework code plus the sketch, core, and dependencies |
+| **ArduinoJson dependency** | N/A | ~30-40 KB | **0 KB** | **0 KB** | **0 KB** | Removed in v1.2.0 (W46) and remains absent |
+| **External Arduino library dependencies** | Board package only | MQTT + ArduinoJson | MQTT 2.5.3 | MQTT 2.5.3 | MQTT 2.5.3 | ESP32 Arduino core is a platform package; ArduinoJson is absent |
+| **ESP32 Arduino core** | 3.x | 3.x | 3.x | **3.x and 4.x** | **3.x and 4.x build matrix** | The configured v2.0.0 example matrix covers both core generations; this is build evidence, not a size measurement |
+| **Reference sketch flash use** | N/A | ~680 KB | ~650-660 KB | ~650-660 KB | **1,056,793–1,656,812 B** | Three v2.0.0 sketch builds; exact results and build settings below; not framework-only size |
+| **ESP-IDF variant** | N/A | N/A | ~180 KB (projection) | ~180 KB (projection) | Not supported | Native ESP-IDF support is outside the v2.0.0 release scope |
 
-**Key finding**: v1.2.0 eliminated ArduinoJson (estimated ~30-40 KB savings). v1.3.0 supports BLE with ESP32 Arduino core 3.x and 4.x; build compatibility is separate from the carried-forward firmware-size estimates. The planned ESP-IDF Flash reduction remains a projection, not a measured result.
+**Key finding**: v1.2.0 eliminated ArduinoJson (historically estimated ~30-40 KB savings), and it remains absent in v2.0.0. The v2.0.0 reference builds provide application-specific ESP32 flash figures, not a framework-only or release-to-release size comparison. The projected ESP-IDF Flash reduction remains unmeasured, and native ESP-IDF is not supported in v2.0.0.
 
 ### Static RAM
 
-| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Notes |
-|--------|---------------------|-------------------|-------------------|-------------------|-------|
-| **Framework static data** | ~0 KB | ~45-55 KB | ~40-50 KB | ~40-50 KB | Reduced by ArduinoJson removal |
-| **Telemetry buffer** | N/A | 512 bytes | 512 bytes | 512 bytes | Fixed-size stack buffer (JsonTelemetryWriter) |
-| **MQTT serialization** | N/A | 512 bytes | 512 bytes | 512 bytes | Fixed-size buffer (MqttGatewayClient) |
-| **MQTT subscribe buffer** | N/A | 256 bytes | 256 bytes | 256 bytes | Fixed-size buffer for inbound commands |
-| **Free heap after Wi-Fi** | ~280 KB | ~230 KB | ~230-240 KB | ~230-240 KB | ESP-IDF variant: ~270 KB (**~40 KB more**) |
+| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Modest IoT v2.0.0 | Notes |
+|--------|---------------------|-------------------|-------------------|-------------------|-------------------|-------|
+| **Framework static data in isolation** | ~0 KB | ~45-55 KB | ~40-50 KB | ~40-50 KB | Not isolated | v2.0.0 compiler reports cover linked globals for whole sketches, not framework-only data |
+| **Telemetry serialization buffer** | N/A | 512 bytes | 512 bytes | 512 bytes | 512 bytes per `JsonTelemetryWriter` object | Fixed capacity from current source, not a total-RAM measurement |
+| **MQTT serialization buffer** | N/A | 512 bytes | 512 bytes | 512 bytes | 512 bytes per gateway instance | Fixed-capacity member buffer |
+| **MQTT subscribe buffer** | N/A | 256 bytes | 256 bytes | 256 bytes | 256 bytes per subscribing gateway instance | Fixed-capacity member buffer |
+| **Reference sketch global data** | N/A | Not measured | Not measured | Not measured | **49,872–66,888 B** | Compiler-reported whole-sketch globals; exact per-sketch results below |
+| **Free heap after Wi-Fi** | ~280 KB | ~230 KB | ~230-240 KB | ~230-240 KB | Not measured | Compile-time dynamic-memory headroom is reported below; it is not runtime free heap after Wi-Fi |
 
-**Key finding**: Framework uses ~40-60 KB RAM total. Zero heap allocation in serialization path — all buffers are stack-allocated or static.
+**Key finding**: The ~40-60 KB framework RAM figure is a historical v1.3.0 estimate, not a v2.0.0 measurement. The v2.0.0 global-data numbers below include each sketch and linked libraries; they do not represent framework-only RAM or runtime free heap. Buffer capacities are source configuration values, not total memory consumption.
+
+### v2.0.0 Reference Sketch Build Measurements
+
+Compiled on 2026-12-01 with Arduino CLI 1.6.0, ESP32 Arduino core 4.0.0, FQBN `esp32:esp32:esp32`, `build.partitions=huge_app`, and `upload.maximum_size=3145728`. The flash and global-data figures are the compiler's reported program-storage and global-variable usage; remaining dynamic memory is the compile-time difference from the 327,680-byte ESP32 DRAM limit, not free heap after startup.
+
+The same compile command was run for each sketch (substitute its name for `<Sketch>`):
+
+```sh
+arduino-cli compile --fqbn esp32:esp32:esp32 --library . \
+  --build-property build.partitions=huge_app \
+  --build-property upload.maximum_size=3145728 \
+  examples/<Sketch>/<Sketch>.ino
+```
+
+| Sketch | Program storage used | Compiler-reported globals | Remaining dynamic memory at link |
+|--------|---------------------:|--------------------------:|---------------------------------:|
+| `StatusIndicator` | 1,092,172 B (34%) | 50,660 B (15%) | 277,020 B |
+| `HomeSecurityDevice` | 1,056,793 B (33%) | 49,872 B (15%) | 277,808 B |
+| `CropMonitoringStation` | 1,656,812 B (52%) | 66,888 B (20%) | 260,792 B |
+
+These are application build measurements, not controlled v1.3.0 comparisons. They vary with the example's linked features and do not isolate framework code.
 
 ### Task Stack Configuration
 
@@ -52,35 +76,35 @@
 
 ### Event Processing Latency
 
-| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Notes |
-|--------|---------------------|-------------------|-------------------|-------------------|-------|
-| **Sensor-to-event** | Variable (loop-dependent) | ~10-100 μs | ~10-100 μs | ~10-100 μs | Synchronous event propagation |
-| **Event-to-command** | Variable (loop-dependent) | ~5-50 μs | ~5-50 μs | ~5-50 μs | Direct function call via mediator |
-| **Button edge-to-action** | ~1-10 ms (polling) | ~100-500 μs | ~100-500 μs | ~100-500 μs | GPIO interrupt → ISR → event |
-| **PIR edge-to-action** | ~1-10 ms (polling) | ~100-500 μs | ~100-500 μs | ~100-500 μs | GPIO interrupt → ISR → event |
-| **Synchronous sampler work** | Unbounded | Not measured | Not measured | Maximum observed work reported by `worstCaseWakeMicros` | Diagnostic observation, not an execution bound |
+| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Modest IoT v2.0.0 | Notes |
+|--------|---------------------|-------------------|-------------------|-------------------|-------------------|-------|
+| **Sensor-to-event** | Variable (loop-dependent) | ~10-100 μs | ~10-100 μs | ~10-100 μs | Not measured | Synchronous event propagation; host tests do not instrument ESP32 latency |
+| **Event-to-command** | Variable (loop-dependent) | ~5-50 μs | ~5-50 μs | ~5-50 μs | Not measured | Direct function calls; no v2.0.0 target timing result |
+| **Button edge-to-action** | ~1-10 ms (polling) | ~100-500 μs | ~100-500 μs | ~100-500 μs | Not measured | Requires measuring the physical GPIO-to-actuator path on target hardware |
+| **PIR edge-to-action** | ~1-10 ms (polling) | ~100-500 μs | ~100-500 μs | ~100-500 μs | Not measured | Requires measuring the physical GPIO-to-actuator path on target hardware |
+| **Synchronous sampler work** | Unbounded | Not measured | Not measured | Maximum observed work reported by `worstCaseWakeMicros` | Application-dependent; runtime diagnostic | `worstCaseWakeMicros` is an observation, not an execution bound or a single source-derived estimate |
 
 **Key finding**: Sensor handlers and rule actions execute synchronously on the sampler path. `worstCaseWakeMicros` records observed handler/rule work duration, while `missedTicks` reports coalesced timer ticks; neither establishes a hard latency guarantee. Physical latency claims require board measurements.
 
 ### Telemetry Pipeline Latency
 
-| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Notes |
-|--------|---------------------|-------------------|-------------------|-------------------|-------|
-| **Serialization time** | Variable | ~50-200 μs | ~50-200 μs | ~50-200 μs | snprintf-based, 512-byte buffer |
-| **Queue handoff** | N/A | ~10-50 μs | ~10-50 μs | ~10-50 μs | FreeRTOS queue send |
-| **Network dispatch** | Blocking | Non-blocking | Non-blocking | Non-blocking | Separate network task |
-| **High-priority bypass** | N/A | N/A | **~10-50 μs** | **~10-50 μs** | W32: 4-slot priority queue checked first |
+| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Modest IoT v2.0.0 | Notes |
+|--------|---------------------|-------------------|-------------------|-------------------|-------------------|-------|
+| **Serialization time** | Variable | ~50-200 μs | ~50-200 μs | ~50-200 μs | Not measured | `snprintf`-based serialization; tests verify output and overflow behavior, not target execution time |
+| **Queue handoff** | N/A | ~10-50 μs | ~10-50 μs | ~10-50 μs | Not measured | FreeRTOS queue behavior is functionally tested; target timing was not measured |
+| **Network dispatch** | Blocking | Non-blocking | Non-blocking | Non-blocking | Separate network task | Current architecture; not a measured latency comparison |
+| **High-priority bypass** | N/A | N/A | **~10-50 μs** | **~10-50 μs** | Not measured | W32's priority queue is checked first; target dispatch timing was not measured |
 
-**Key finding**: W32 (High-Priority Lane) ensures critical alerts bypass routine telemetry with a separate 4-slot queue checked first by the network task.
+**Key finding**: W32 (High-Priority Lane) gives critical alerts a separate 4-slot queue that the network task checks first. This describes the dispatch policy, not a measured v2.0.0 latency.
 
 ### Boot Time
 
-| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Notes |
-|--------|---------------------|-------------------|-------------------|-------------------|-------|
-| **Boot to `setup()`** | ~200 ms | ~320 ms | ~320 ms | ~320 ms | ESP-IDF variant: **~180 ms** (140 ms faster) |
-| **Engine start overhead** | N/A | ~50-100 ms | ~50-100 ms | ~50-100 ms | Task creation, queue init, scheduler setup |
+| Metric | Traditional `loop()` | Modest IoT v1.1.2 | Modest IoT v1.2.0 | Modest IoT v1.3.0 | Modest IoT v2.0.0 | Notes |
+|--------|---------------------|-------------------|-------------------|-------------------|-------------------|-------|
+| **Boot to `setup()`** | ~200 ms | ~320 ms | ~320 ms | ~320 ms | Not measured | Requires target-side boot timing; ESP-IDF figure is a historical projection, not a v2.0.0 result |
+| **Engine start overhead** | N/A | ~50-100 ms | ~50-100 ms | ~50-100 ms | Not measured | Task creation, queue initialization, and scheduler setup were not timed on target |
 
-**Key finding**: Framework adds ~120 ms boot overhead vs bare Arduino. ESP-IDF variant reduces total boot to ~180 ms.
+**Key finding**: No v2.0.0 boot-time figure was measured. The ~120 ms boot overhead and ~180 ms ESP-IDF figure remain historical estimates/projections, and the ESP-IDF variant is not supported.
 
 ---
 
@@ -198,10 +222,10 @@
 | **Method** | `snprintf` | Native C library, no dependencies |
 | **Buffer size** | 512 bytes | Stack-allocated |
 | **Typical payload** | ~100-200 bytes | 3-5 scalar fields |
-| **Estimated time** | ~50-200 μs | Depends on field count and complexity |
+| **Estimated time** | Not measured for v2.0.0 | Host tests verify serialization correctness and overflow handling, not ESP32 execution time |
 | **Overflow handling** | `hasOverflow()` | Detects and reports buffer overflow |
 
-### Comparison with ArduinoJson
+### Historical Comparison: ArduinoJson Removal (v1.1.2 → v1.2.0)
 
 | Metric | ArduinoJson (v1.1.2) | snprintf (v1.2.0) | Savings |
 |--------|---------------------|-------------------|---------|
@@ -210,7 +234,7 @@
 | **Serialization time** | ~100-300 μs | ~50-200 μs | **Comparable or faster** |
 | **Dependencies** | ArduinoJson library | **None** | **Zero dependencies** |
 
-**Key finding**: W46 (ArduinoJson removal) saves ~30-40 KB Flash with comparable or better serialization performance and zero heap allocation.
+**Key finding**: The historical W46 comparison estimated ~30-40 KB Flash savings when ArduinoJson was removed in v1.2.0, with comparable or better serialization performance and no serialization heap allocation. It is not a v2.0.0 performance measurement.
 
 ---
 
@@ -255,23 +279,23 @@
 
 ### Example Code Comparison
 
-| Application | Traditional `loop()` | Modest IoT v1.3.0 | Notes |
-|-------------|---------------------|-------------------|-------|
-| **StatusIndicator** | ~30 lines | ~40 lines | Simplest example, LED + timer |
-| **HomeSecurityDevice** | ~80-100 lines | ~60-80 lines | Motion + door sensor, buzzer |
-| **CropMonitoringStation** | ~120-150 lines | ~80-100 lines | Multi-sensor, MQTT telemetry |
+| Application | Traditional `loop()` | Modest IoT v1.3.0 | Modest IoT v2.0.0 | Notes |
+|-------------|---------------------|-------------------|-------------------|-------|
+| **StatusIndicator** | ~30 lines | ~40 lines | Not compared | No matched v2.0.0 `loop()` implementation is available |
+| **HomeSecurityDevice** | ~80-100 lines | ~60-80 lines | Not compared | No matched v2.0.0 `loop()` implementation is available |
+| **CropMonitoringStation** | ~120-150 lines | ~80-100 lines | Not compared | No matched v2.0.0 `loop()` implementation is available |
 
-**Key finding**: Modest IoT examples are comparable or shorter than traditional `loop()` equivalents because the framework handles scheduling, event dispatch, and telemetry pipeline automatically.
+**Key finding**: The v1.3.0 line-count figures are historical estimates. Without matched traditional `loop()` implementations, a v2.0.0 code-size comparison cannot be calculated from the example sketches alone.
 
 ---
 
 ## 10. Validation Methodology
 
-The benchmark table above combines **source code analysis** (exact values from constants and configuration) with carried-forward resource estimates and documented validation evidence. For hardware-validated measurements, the following methodology is recommended:
+The benchmark tables combine **source code analysis** (values from constants and configuration), historical v1.3.0 estimates, v2.0.0 compiler-reported sketch build sizes, and host-test results. The host tests establish functional behavior, not target performance. No controlled v1.3.0-to-v2.0.0 performance comparison is available; runtime performance, heap, power, and physical timing require hardware measurements. The following methodology is recommended:
 
 ### Reference Applications
 
-Run the same three reference applications on the same ESP32 board, once per variant (plain `loop()`, Modest IoT v1.1.2, Modest IoT v1.2.0, Modest IoT v1.3.0):
+When physical hardware is available, run the same three reference applications on the same ESP32 board for each comparable variant (plain `loop()`, Modest IoT v1.1.2, v1.2.0, v1.3.0, and v2.0.0). The v1.3.0 figures remain historical estimates; collect fresh v2.0.0 measurements before making release-to-release performance claims.
 
 1. **Multi-sensor monitor**: DHT, BH1750, and a button, with a display and Wi-Fi/MQTT telemetry.
 2. **Blocking-sensor stress**: The monitor plus an HX711 and an ultrasonic sensor.
@@ -293,10 +317,10 @@ Run the same three reference applications on the same ESP32 board, once per vari
 
 ### CI Validation
 
-The release checklist (`docs/release.md`) defines the CI matrix. The following validation evidence supplements the v1.3.0 resource estimates; it does not establish physical-device behavior.
+The release checklist (`docs/release.md`) defines the CI matrix. The following evidence records v2.0.0 software validation; it does not update the historical v1.3.0 resource estimates or establish physical-device behavior.
 
-- **Host tests**: CMake/CTest passed 54/54; `tests/run_all.sh` and `tests/run_coverage.sh` passed all 54 suites, including `I2cBus`. The complete-suite filtered coverage report measured 90.9% line and 84.1% function coverage.
-- **Example compilation**: The user reported that the pushed branch's GitHub workflows completed without errors. The configured example-build matrix covers ESP32 and ESP32-S3 with Arduino-ESP32 3.3.13 and 4.0.0; local physical-device behavior is not established by compilation.
+- **Host tests**: CMake/CTest passed 54/54 on 2026-12-01; recorded `tests/run_all.sh` and `tests/run_coverage.sh` runs passed all 54 suites, including `I2cBus`. The complete-suite filtered coverage report measured 90.9% line and 84.1% function coverage. These are functional/coverage results, not ESP32 performance measurements.
+- **Example compilation**: The user reported that the pushed branch's GitHub workflows completed without errors. The configured example-build matrix covers ESP32 and ESP32-S3 with Arduino-ESP32 3.3.13 and 4.0.0. The three v2.0.0 size measurements above were compiled locally for the original ESP32 with core 4.0.0; compilation does not establish runtime or physical-device behavior.
 - **Lint**: Arduino Library Manager compliance via `arduino-lint`; the release checklist result remains to be confirmed.
 - **Coverage**: The 2026-11-30 GCC/gcov/lcov run covered all 54 runners, including `I2cBus`, and measured 90.9% line and 84.1% function coverage on filtered testable code.
 
@@ -308,8 +332,9 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following v
 
 | Claim | Evidence | Status |
 |-------|----------|--------|
-| **~200-300 KB Flash** | Carried-forward estimate; no current measurement artifact is available | Estimate only |
-| **40-60 KB RAM** | Carried-forward estimate; no current measurement artifact is available | Estimate only |
+| **~200-300 KB framework Flash** | Historical estimate; v2.0.0 whole-sketch build sizes are listed in the reference measurement table | Not isolated/comparable |
+| **40-60 KB framework RAM** | Historical estimate; v2.0.0 whole-sketch global data is listed in the reference measurement table | Not isolated/comparable |
+| **v2.0.0 reference sketch flash/global data** | Three ESP32 core 4.0.0 compiler reports, dated 2026-12-01 | ✓ Build-measured; not hardware runtime data |
 | **Zero heap allocation** | All serialization uses stack/static buffers | ✓ Verified |
 | **~30-40 KB Flash saved** | ArduinoJson removal (W46) | ✓ Verified |
 | **~73% Flash reduction** | Projected ESP-IDF variant: ~180 KB vs ~680 KB | Projection only |
@@ -318,14 +343,14 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following v
 | **54 registered CTest cases / 54 shell runners** | Current CTest, sanitizer, and coverage entry points include `I2cBus`; the complete-suite coverage report is 90.9% line / 84.1% function | ✓ Verified |
 | **28 examples** | `examples/` directory count | ✓ Verified |
 | **62 headers** | `src/*.h` file count | ✓ Verified |
-| **90.9% line / 84.1% function coverage** | GCC/gcov/lcov snapshot from 2026-11-30, all 54 runners including `I2cBus` | Current scoped result |
+| **90.9% line / 84.1% function coverage** | GCC/gcov/lcov run from 2026-11-30, all 54 runners including `I2cBus` | Recorded scoped result |
 | **BLE core compatibility** | `BleHal` supports ESP32 Arduino core 3.x and 4.x; CI matrix verification remains on release checklist | ✓ Implemented |
 
-### Competitive Positioning
+### Release-to-Release Comparison
 
 #### v1.3.0 release baseline
 
-The following statements describe the released v1.3.0 baseline only; current-checkout additions and validation are listed separately below.
+The following statements describe the released v1.3.0 baseline only; v2.0.0 release changes and validation are listed separately below.
 
 - **Zero external dependencies** beyond MQTT (ArduinoJson removed).
 - **Zero heap allocation** in the critical path (all stack/static buffers).
@@ -334,15 +359,25 @@ The following statements describe the released v1.3.0 baseline only; current-che
 - **28 examples** in the repository at the v1.3.0 baseline.
 - **ESP32 Arduino core 3.x and 4.x BLE support** through the core-agnostic `BleHal` adapter.
 
-#### Current checkout (unreleased snapshot, 2026-12-01)
+#### v2.0.0 release record (2026-12-01)
 
-These implementation and validation facts describe the current checkout, not the v1.3.0 release:
+These implementation and validation facts describe the v2.0.0 release and are separate from the v1.3.0 resource-estimate baseline:
 
 - **Diagnostics**: 18 fields in `DiagnosticsSnapshot`.
 - **Components**: 18 concrete sensor implementations and 7 concrete actuator implementations; abstract base classes are excluded.
 - **Host tests**: 54 registered CTest cases and 54 suites in each shell runner; the recorded run passed all 54.
 - **Coverage**: the 2026-11-30 filtered report covered all 54 runners and measured 90.9% line / 84.1% function coverage.
-- **Examples**: 28 in the current repository.
+- **Examples**: 28 included in the v2.0.0 release.
+
+#### Direct release comparison
+
+| Metric | v1.3.0 | v2.0.0 | Comparison |
+|--------|--------|--------|------------|
+| **Diagnostics fields** | 16 | 18 | Increased by 2 fields |
+| **Examples** | 28 | 28 | No change in example count |
+| **Flash and global-data build sizes** | Historical estimates | Three reference sketch compiler reports | Not a controlled comparison: v1.3.0 was not rebuilt with the same procedure |
+| **Latency, runtime heap, power, and boot figures** | Historical estimates | Not measured for v2.0.0 | No physical performance comparison is supported |
+| **Example application lines** | Historical estimates | Not re-counted | No matched source-count comparison is available |
 
 ---
 

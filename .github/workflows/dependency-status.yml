@@ -89,4 +89,4 @@ jobs:
           echo "| Dependency | Status | Details |" >> $GITHUB_STEP_SUMMARY
           echo "|------------|--------|---------|" >> $GITHUB_STEP_SUMMARY
           echo "| **MQTT** | ${{ steps.mqtt.outputs.status }} | ${{ steps.mqtt.outputs.message }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| **ESP32 Core** | up-to-date | ${{ steps.esp32.outputs.message }} (CI installs latest) |" >> $GITHUB_STEP_SUMMARY
+          echo "| **ESP32 Core** | up-to-date | ${{ steps.esp32.outputs.message }} (compile CI tests its pinned core matrix) |" >> $GITHUB_STEP_SUMMARY
