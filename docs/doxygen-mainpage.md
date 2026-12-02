@@ -71,6 +71,13 @@ Compilation and host tests are complemented by selective Wokwi automation scenar
 - `@runs_on` tags document the FreeRTOS task context for each method.
 - Internal constants are documented only when they affect integration behavior.
 
+## User and Release Guides
+
+- [Quick start](quick-start.md) — run the `StatusIndicator` example in Wokwi or on an ESP32.
+- [Troubleshooting](troubleshooting.md) — diagnose common setup, connectivity, and runtime issues.
+- [Migration guide](migration.md) — review the `v1.3.0` to `v2.0.0` API and setup changes.
+- [Release process](release.md) — follow the validation and documentation checklist for a release.
+
 ## Generating The Docs
 
 Run from the repository root:
