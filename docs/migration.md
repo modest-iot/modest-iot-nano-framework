@@ -142,8 +142,8 @@ public:
     Blinker(int pin, unsigned long intervalMs, uint8_t timerChannel = 0)
     : Device(intervalMs, timerChannel), led(pin, false, this)
     {
-        initializeAsynchronousEngine(5);
         appendSensorToScheduler(this, TIMER_EVENT, intervalMs, 0);
+        initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -228,12 +228,11 @@ public:
     : Device(1000, 0), led(ledPin, false, this), sensor(sensorPin, nullptr)
     {
         sensor.setHandler(this);
-        initializeAsynchronousEngine(5);
-
         // LED blinks every 500ms
         appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
         // Sensor reads every 1000ms
         appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -303,8 +302,8 @@ public:
     : Device(2000, 0), climateSensor(pin, DhtSensor::SENSOR_MODEL_DHT22, nullptr)
     {
         climateSensor.setHandler(this);
-        initializeAsynchronousEngine(5);
         appendSensorToScheduler(&climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -400,11 +399,11 @@ public:
     {
         sensor.setHandler(this);
         button.setHandler(this);
-        initializeAsynchronousEngine(5);
         appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
         appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         appendSensorToTriggeringScheduler(&button,
             Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
+        initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -523,10 +522,12 @@ class SensorDevice : public Device {
     }
 
 protected:
-    void processQueuedTelemetryData(const TelemetryPackage* payload) const override {
-        if (payload != nullptr) {
-            gatewayClient.sendTelemetryRecord(*payload);
+    DeliveryDisposition dispatchQueuedTelemetryData(
+        const TelemetryPackage* payload) const override {
+        if (payload == nullptr) {
+            return DeliveryDisposition::PermanentFailure;
         }
+        return gatewayClient.sendTelemetryRecordWithDisposition(*payload);
     }
 
     void maintainNetworkServices() const override {
@@ -538,8 +539,9 @@ public:
     : Device(intervalMs, 0), sensor(sensorPin, nullptr), gatewayClient(client)
     {
         sensor.setHandler(this);
-        initializeAsynchronousEngine(10);
         appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        setTelemetryGateway(&gatewayClient);
+        if (!initializeAsynchronousEngine(10)) return;
     }
 
     void on(Event event) override {
@@ -567,6 +569,10 @@ void setup() {
     );
 
     app = new SensorDevice(4, *mqttClient, 2000);
+    if (!app->isAsynchronousEngineStarted()) {
+        Serial.println("Device engine startup failed");
+        return;
+    }
 }
 
 void loop() {
@@ -603,9 +609,9 @@ bool start() {
     if (i2cBus.start(busConfiguration) != I2cStatus::Ok) return false;
     if (!airQualitySensor.start() || !statusDisplay.start()) return false;
 
-    appendSensorToScheduler(&airQualitySensor,
-                            Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-    initializeAsynchronousEngine(10);
+    if (!appendSensorToScheduler(&airQualitySensor,
+                                 Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) return false;
+    if (!initializeAsynchronousEngine(10)) return false;
     return true;
 }
 ```
