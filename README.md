@@ -151,10 +151,10 @@ The framework runs on two FreeRTOS tasks plus a hardware timer ISR. Understandin
 |---|---|
 | **Timer ISR** | `Device::handleHardwareTimerInterrupt`: signals the sampler task via `vTaskNotifyGiveFromISR`. |
 | **Sampler Task** (default: priority 3, 4096 bytes, core 1) | `SamplingScheduler` dispatch, `Sensor::on()` and `processEvent()`, mediator `Device::on()`, actuator `handle(Command)`, `TelemetryPackage` creation, and `enqueueTelemetryPayload()`. |
-| **Network Task** (default: priority 1, 8192 bytes, core 1) | `processQueuedTelemetryData()`, gateway `sendTelemetryRecord()`, JSON serialization, and packet deletion. Also runs `maintainNetworkServices()` during idle periods. |
-| **Arduino `setup()`/`loop()`** | `setup()` constructs the device composition; injected I²C devices explicitly start the bus and peripherals before registering sampling and starting the engine. The user `loop()` typically calls `vTaskDelay`. |
+| **Network Task** (default: priority 1, 8192 bytes, core 1) | `dispatchQueuedTelemetryData()`, gateway `sendTelemetryRecordWithDisposition()`, JSON serialization, and delivery/retry handling. Also runs `maintainNetworkServices()` during idle periods. |
+| **Arduino `setup()`/`loop()`** | `setup()` constructs the device composition; injected I²C devices start the bus and peripherals, register sampling, and then start the engine. The user `loop()` typically calls `vTaskDelay`. |
 
-For injected I²C peripherals, constructors store configuration and a non-owning bus reference without performing hardware I/O. The concrete `Device` owns one `ArduinoI2cBus` declared before its I²C members, then starts the bus and required peripherals before activating sampling and starting the asynchronous engine. If a required startup fails, the engine remains stopped. Existing Arduino constructor overloads using the legacy `Wire` path remain available for compatibility.
+For injected I²C peripherals, constructors store configuration and a non-owning bus reference without performing hardware I/O. The concrete `Device` owns one `ArduinoI2cBus` declared before its I²C members, then starts the bus and required peripherals, registers sampling, and finally starts the asynchronous engine. If a required startup fails, the engine remains stopped. Existing Arduino constructor overloads using the legacy `Wire` path remain available for compatibility.
 
 ### Threading Rules
 
@@ -162,7 +162,7 @@ For injected I²C peripherals, constructors store configuration and a non-owning
 2. **Do not call sensors, actuators, or perform I²C operations from `loop()` or unrelated tasks.** Use the mediator pattern so the sampler task drives runtime hardware interactions; legacy paths using `Wire` follow the same restriction.
 3. **Telemetry packets are immutable snapshots** passed by ownership transfer through the queue. The network task owns the packet after enqueue succeeds.
 4. **Interrupts only set flags** and signal the sampler task; they do not access hardware directly.
-5. **The two workers share no mutable framework state** except the queue, so no locks are needed in the core framework.
+5. **Use the thread-safe `Device` APIs for shared diagnostics and metadata.** Do not access internal queues or assume that a multi-field diagnostics snapshot is transactionally consistent.
 
 ### Engine Configuration
 
@@ -177,7 +177,9 @@ config.networkPriority = 1;
 config.samplerCore = 1;
 config.networkCore = 1;
 config.queueLength = 10;
-device.initializeAsynchronousEngine(config);
+if (!device.initializeAsynchronousEngine(config)) {
+    // Handle startup failure; do not assume the background workers are running.
+}
 ```
 
 Call `device.stopAsynchronousEngine()` to gracefully shut down both tasks, drain the queue, and clean up the timer. Derived classes must call this in their destructor **before** their own destructor body runs.
@@ -234,7 +236,7 @@ Set `MODEST_LOG_LEVEL` in your build flags or sketch to control verbosity. At le
 
 ## Diagnostics
 
-Call `device.collectDiagnostics()` to get a `DiagnosticsSnapshot` with 16 runtime health fields. `missedTicks` counts coalesced timer ticks and `worstCaseWakeMicros` is the highest observed synchronous sampler-work duration; neither value establishes a hard real-time bound.
+Call `device.collectDiagnostics()` to get a `DiagnosticsSnapshot` with 18 runtime health fields. `missedTicks` counts coalesced timer ticks and `worstCaseWakeMicros` is the highest observed synchronous sampler-work duration; neither value establishes a hard real-time bound.
 
 ```cpp
 DiagnosticsSnapshot health = device.collectDiagnostics();
@@ -298,51 +300,83 @@ Supports configurable voltage divider ratios, custom battery voltage ranges for 
 Persist telemetry packets when the network is unavailable and replay them when connectivity is restored:
 
 ```cpp
-// Initialize the buffer in setup()
-TelemetryBuffer::begin();
+bool initializeTelemetryBuffer() {
+    if (!TelemetryBuffer::begin()) {
+        Serial.println("Telemetry persistence unavailable");
+        return false;
+    }
+    return true;
+}
 
 // Optional: monitor eviction events
 TelemetryBuffer::onEviction([]() {
     Serial.println("Warning: telemetry packet evicted due to buffer capacity");
 });
 
-// In processQueuedTelemetryData(), if send fails:
-if (!gatewayClient.sendTelemetryRecord(*packet)) {
-    TelemetryBuffer::store(packet->toJsonString());
+// Persist retryable failures when reboot-safe retention is needed.
+DeliveryDisposition persistRetryableTelemetry(const TelemetryPackage& packet,
+                                               GatewayClient& gatewayClient) {
+    const DeliveryDisposition disposition =
+        gatewayClient.sendTelemetryRecordWithDisposition(packet);
+    if (disposition != DeliveryDisposition::RetryableFailure) {
+        return disposition;
+    }
+    return TelemetryBuffer::store(packet.toJsonString())
+        ? DeliveryDisposition::Retained
+        : DeliveryDisposition::RetryableFailure;
 }
 
-// When connectivity is restored, replay buffered packets:
-String buffered;
-while (TelemetryBuffer::retrieveNext(buffered)) {
-    // Parse and resend the buffered JSON
+// Application-owned helper sends stored JSON and reports its delivery outcome.
+DeliveryDisposition sendBufferedTelemetryJson(const String& json);
+
+void replayBufferedTelemetry() {
+    TelemetryPacketClaim claim;
+    while (TelemetryBuffer::claimNext(claim)) {
+        const DeliveryDisposition disposition = sendBufferedTelemetryJson(claim.payload);
+        if (disposition == DeliveryDisposition::Delivered ||
+            disposition == DeliveryDisposition::Retained) {
+            if (!TelemetryBuffer::acknowledge(claim)) {
+                break;
+            }
+            continue;
+        }
+        // Keep retryable failures. Discard permanent failures only by explicit policy.
+        break;
+    }
 }
 ```
 
-Uses LittleFS for persistence with configurable max buffer size (default 50 packets). Buffered packets survive unexpected reboots and are replayed in FIFO order.
+Check `begin()` and `store()` results; successfully stored packets persist in LittleFS until acknowledged, explicitly discarded, or evicted at capacity. Replay is application-owned, and retries after an ambiguous remote acknowledgment can produce duplicates. Use `claimNext()`/`acknowledge()` rather than legacy destructive `retrieveNext()` so a failed replay is retained.
 
 ### OTA Firmware Updates
 
 Enable Over-The-Air firmware updates for deployed devices:
 
 ```cpp
-// Configure OTA updates in setup()
-OtaUpdateHandler::begin("my-device-name");
-OtaUpdateHandler::setPassword("secret123");
+#if !defined(ARDUINO_ARCH_ESP32) || !defined(UPDATE_SIGN)
+#error "Signed OTA requires ESP32 and UPDATE_SIGN support"
+#endif
+#include <Updater_Signing.h>
+#include "public_key.h" // Generated for the device's signing key pair.
 
-// Optional: track progress
-OtaUpdateHandler::onProgress([](uint32_t progressInNumberOfBytesWritten, uint32_t totalNumberOfBytes) {
-    float percent = (float)progressInNumberOfBytesWritten / (float)totalNumberOfBytes * 100.0f;
-    Serial.printf("OTA Progress: %.1f%%\r", percent);
-});
+static UpdaterRSAVerifier signatureVerifier(PUBLIC_KEY, PUBLIC_KEY_LEN, HASH_SHA256);
+// Replace this placeholder with a unique, provisioned secret; do not commit a real password.
+static constexpr char OTA_PASSWORD[] = "replace-with-a-unique-device-password";
 
-// In your Device subclass, call service() from maintainNetworkServices()
-void maintainNetworkServices() const override {
-    gatewayClient.service();
-    OtaUpdateHandler::service();
+bool configureOtaUpdates() {
+    if (!OtaUpdateHandler::configureSignatureVerification(signatureVerifier)) {
+        return false;
+    }
+    OtaUpdateHandler::setPassword(OTA_PASSWORD);
+    OtaUpdateHandler::onProgress([](uint32_t bytesWritten, uint32_t totalBytes) {
+        const float percent = 100.0f * bytesWritten / totalBytes;
+        Serial.printf("OTA Progress: %.1f%%\r", percent);
+    });
+    return OtaUpdateHandler::begin("my-device-name");
 }
 ```
 
-Supports hostname configuration for device discovery, password protection, and progress/error callbacks. Upload firmware directly from the Arduino IDE by selecting the OTA port listed under Tools → Port. The `service()` method is called automatically by the network dispatcher task via `maintainNetworkServices()` — no `loop()` required.
+The build must enable signed-update support, the verifier must remain alive, and the password must be at least `OtaUpdateHandler::MINIMUM_PASSWORD_LENGTH_IN_BYTES` bytes. Register callbacks and configure the verifier before `begin()`, and call this setup only after Wi-Fi is connected. Upload a signed firmware artifact using the process in the [OtaUpdateDevice guide](https://github.com/modest-iot/modest-iot-nano-framework/blob/v2.0.0/examples/OtaUpdateDevice/README.md); an ordinary unsigned Arduino IDE network upload is rejected. Call `OtaUpdateHandler::service()` from the device's `maintainNetworkServices()` override so the network dispatcher handles requests without `loop()` polling. Signature verification does not encrypt ArduinoOTA traffic or replace Secure Boot.
 
 ## Connectivity
 
@@ -367,7 +401,12 @@ Uses the Nordic UART Service (NUS) GATT profile. Compatible with all ESP32 varia
 ### MQTT
 
 ```cpp
-MqttGatewayClient mqttGateway(wifiDriver, wifiClient, "192.168.1.100", 1883, "device/telemetry", "device-001");
+WiFiConnectivityDriver wifiDriver("ssid", "password");
+wifiDriver.connect();
+MqttGatewayClient mqttGateway(wifiDriver, wifiDriver.getNetworkSocket(),
+                              "192.168.1.100", 1883,
+                              "device/telemetry", "device-001");
+// device is an instance of your Device subclass.
 device.setTelemetryGateway(&mqttGateway);
 ```
 
@@ -521,7 +560,7 @@ Documentation is split between architecture artifacts in `docs/` and code-level 
 | [`docs/quick-start.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/quick-start.md) | Step-by-step guide to go from zero to a working device in under 10 minutes. |
 | [`docs/troubleshooting.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/troubleshooting.md) | Common issues and solutions: serial output, board detection, Wi-Fi, BLE, MQTT, memory, and sensors. |
 | [`docs/migration.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/migration.md) | How to convert traditional `loop()` sketches to the framework's event-driven pattern with before/after examples. |
-| [`docs/adrs.md`](docs/adrs.md) | 35 Architecture Decision Records with rationale, trade-offs, and consequences. |
+| [`docs/adrs.md`](docs/adrs.md) | 36 Architecture Decision Records with rationale, trade-offs, and consequences. |
 | [`docs/user-stories.md`](docs/user-stories.md) | 55 user stories covering functional and non-functional requirements. |
 | [`docs/improvements.md`](docs/improvements.md) | Active work items, comparison tables, and future work. |
 | [`docs/evolution.md`](docs/evolution.md) | Historical record of completed work items through W49 with implementation details. |
@@ -614,21 +653,18 @@ The example below demonstrates a minimal status indicator that toggles an LED at
 #include <ModestIoT.h>
 
 class StatusIndicator : public Device {
-    private:
+private:
     static constexpr int STATUS_LED_PIN = 2;
     static constexpr unsigned long BLINK_INTERVAL_IN_MILLISECONDS = 500;
     static constexpr int TIMER_EVENT_IDENTIFIER = 300;
 
     Led statusLed;
 
+public:
     StatusIndicator()
     : Device(BLINK_INTERVAL_IN_MILLISECONDS),
     statusLed(STATUS_LED_PIN, false, this)
-    {
-        initializeAsynchronousEngine(5);
-        appendSensorToScheduler(this, TIMER_EVENT_IDENTIFIER,
-                                 BLINK_INTERVAL_IN_MILLISECONDS, 0);
-    }
+    {}
 
     void on(Event event) override {
         if (event.identifier == TIMER_EVENT_IDENTIFIER) {
@@ -636,26 +672,31 @@ class StatusIndicator : public Device {
         }
     }
 
-    void start() {
+    bool start() {
+        if (!appendSensorToScheduler(this, TIMER_EVENT_IDENTIFIER,
+                                     BLINK_INTERVAL_IN_MILLISECONDS, 0)) {
+            return false;
+        }
         Device::setFirmwareVersion("STI-909 FW 1.0.0");
-    }
-
-    ~StatusIndicator() override {
-        stopAsynchronousEngine();
+        return initializeAsynchronousEngine(5);
     }
 };
 
-StatusIndicator* indicator;
+static StatusIndicator* indicator = nullptr;
 
 void setup() {
     Serial.begin(115200);
     indicator = new StatusIndicator();
-    indicator->start();
+    if (!indicator->start()) {
+        Serial.println("StatusIndicator startup failed");
+        delete indicator;
+        indicator = nullptr;
+    }
 }
 
 void loop() {
     // Framework handles everything asynchronously
-    vTaskDelay(portTICK_PERIOD_MS);
+    vTaskDelay(pdMS_TO_TICKS(60000));
 }
 ```
 
