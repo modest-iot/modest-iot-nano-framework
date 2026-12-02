@@ -6,17 +6,17 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 >
 > **Internal planning**: A full internal planning document with detailed prioritization, cost/impact analysis, interdependency graphs, and implementation paths is maintained separately for framework maintainers.
 >
-> **Status snapshot**: Updated 2026-12-01. Tier completion describes the scoped work recorded for those tiers; it does not mean all platform-readiness or release gates are closed. v1.3.0 is the latest release; the I²C and sensor/event/actuator readiness work is unreleased. Physical-board validation is deferred to a later hardware-enabled release.
+> **v2.0.0 release status** (updated 2026-12-01): This roadmap describes the software-readiness release; tier completion does not mean all platform-readiness or deployment gates are closed. Physical-board validation is deferred to a later hardware-enabled release.
 
 ## Document Map
 
 | Information | Document |
 |-------------|----------|
-| Quick start guide | [quick-start.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/quick-start.md) |
-| Troubleshooting guide | [troubleshooting.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/troubleshooting.md) |
-| Migration guide | [migration.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/migration.md) |
+| Quick start guide | [quick-start.md](quick-start.md) |
+| Troubleshooting guide | [troubleshooting.md](troubleshooting.md) |
+| Migration guide | [migration.md](migration.md) |
 | Quick start & components | [README.md](../README.md) |
-| Version history | `CHANGELOG.md` — current release and unreleased entries |
+| Version history | `CHANGELOG.md` — v2.0.0 release and future unreleased entries |
 | Architecture decisions | [adrs.md](adrs.md) |
 | User stories | [user-stories.md](user-stories.md) |
 | Class diagram | [class-diagram.puml](class-diagram.puml) |
@@ -28,7 +28,8 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 | Work area | Status |
 |-----------|--------|
 | Tiers 0–5 and pre-release work (scoped items) | **Complete for the recorded scope** |
-| v1.3.0 release features (W29, W43, W47 and listed release items) | **Released** |
+| v1.3.0 release features (W29, W43, W47 and listed release items) | **Released; historical baseline** |
+| v2.0.0 software-readiness scope | **Prepared for release; physical qualification deferred** |
 | Hardware & Platform Readiness | **Split scope** — core Arduino software and selected simulator validation are implemented and host/build tested. The `RemoteLedController` startup rollback, diagnostics race/metadata isolation, and `I2cBus` test-runner gap are closed. A host signing-tool round trip passed and rejected a tampered image; application-specific command/safe-output policies, deployed OTA/trust evidence, and physical-board qualification remain open, with physical checks deferred to a later hardware-enabled release. |
 | Other planned improvements below | **Open unless explicitly marked implemented or released** |
 
@@ -40,6 +41,13 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 - **W47 on-device ML**: `AiMicroModelController` and the optional `EmlearnController` provide local inference.
 - **MPU6050 sensing**: `ImuSensor` supplies calibrated inertial readings and windowed statistics for the `VibrationMonitor` example.
 
+## v2.0.0 Release Scope
+
+- **Framework reliability**: shared I²C/peripheral lifecycle, sensor validity and event delivery, checked actuator outcomes, diagnostics, and network readiness/delivery policies.
+- **Security and OTA**: certificate-validated HTTPS, owned authorization data, protected example credentials, signed-image verification requirements, and explicit OTA deployment limits.
+- **Validation evidence**: 54 host suites, the configured ESP32/ESP32-S3 build matrix, and ten selective Wokwi scenarios. These do not establish physical wiring, electrical safety, calibration, or hardware behavior.
+- **Deferred qualification**: physical ESP32 validation, deployed OTA/rollback evidence, and application-specific command authorization remain open; see [release guidance](release.md).
+
 ## Planned Improvements
 
 Improvements are grouped by theme. Target versions indicate when each improvement is expected, not a commitment.
@@ -50,13 +58,15 @@ Improve reliability on physical ESP32 devices while preparing incrementally for 
 
 The shared I²C backend and injected peripheral migration, runtime lifecycle/ISR work, sensor/event/actuator/sampler diagnostics, and network-reliability changes are implemented in the current checkout and recorded under `[Unreleased]` in `CHANGELOG.md`. Network work includes startup/readiness reporting, instance-safe MQTT callback routing and command-rejection reporting, delivery outcomes and retry/overflow policies, bounded operations, owned HTTP authorization data, and an application pending-work policy before sleep. The `RemoteLedController` startup rollback and diagnostics race/metadata isolation fixes are complete; diagnostics counters and metadata are race-safe, although a combined `DiagnosticsSnapshot` is not transactionally consistent. Application-specific command authorization, stale-command handling, and safe-output choices remain product-level decisions. A host signing-tool round trip for a compiled OTA image passed and rejected a tampered image; device upload, deployed trust, and bootloader rollback remain unverified. Recorded validation includes 54/54 CTest cases, 54/54 `tests/run_all.sh` suites, 54/54 coverage runners, and the configured ESP32/ESP32-S3 × Arduino-ESP32 3.3.13/4.0.0 build matrix. Both shell runners include `I2cBus`; the latest complete filtered coverage report measures 90.9% line and 84.1% function coverage. Ten Wokwi scenarios exercise representative behavior in `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, `PipeTemperatureMonitor`, `VibrationMonitor`, `WaterFlowMonitor`, `SmartScaleDevice`, and `IndoorAirQualityDisplay`; the original six were previously recorded as passing, and the four added sequentially pass their selected inference/actuator, pulse-counting, four-channel aggregation, or BME680 sensor/display assertions. The BME680 custom chip validates register and field handling with synthetic ADC values, not real gas response or IAQ accuracy. ColdChainMonitor's PIR-triggered paths still require manual interaction. These are host, build, and simulator results only. Physical electrical, stuck-line, sensor-recovery, calibration, actuator/load, power-loss, and OTA recovery checks remain deferred to a later hardware-enabled release.
 
+**Current changelog status**: The implementation summary immediately above records its original development status; its reference to `[Unreleased]` is historical. That work is included in the v2.0.0 changelog entry.
+
 ### Physical Validation (Deferred to a Later Release)
 
 The current release scope does not claim physical-device qualification. When supported boards and test equipment are available, a later hardware-enabled release must record board-specific evidence for electrical conditions and wiring, calibrated ADC/battery readings, I²C failure and recovery, real sensor/display behavior, actuator response and safe states under representative loads, power/sleep/reset behavior, and sustained operation. Until then, these checks remain open and Wokwi or host results must not be presented as substitutes.
 
 ### Sensor, Event, Actuator, and Sampler Readiness (W49)
 
-**✓ Implemented in the current checkout; unreleased.** Read-capable sensors expose validity, freshness age, and latched read-fault state while preserving cached readings on failures; fault/recovery notifications are delivered independently of data-event suppression. `EventAggregator` forwards each raw event once and emits a composite only when a newly received event contributes to the match. The additive checked-command path preserves existing `void` handlers, reports `Unknown` when a handler cannot verify acceptance, and exposes rule-action results; `ServoMotor` separates requested targets from LEDC-accepted output and does not claim measured physical movement. Sampler diagnostics now report measured synchronous work duration and coalesced missed ticks without introducing a hard real-time guarantee.
+**✓ Implemented in v2.0.0.** Read-capable sensors expose validity, freshness age, and latched read-fault state while preserving cached readings on failures; fault/recovery notifications are delivered independently of data-event suppression. `EventAggregator` forwards each raw event once and emits a composite only when a newly received event contributes to the match. The additive checked-command path preserves existing `void` handlers, reports `Unknown` when a handler cannot verify acceptance, and exposes rule-action results; `ServoMotor` separates requested targets from LEDC-accepted output and does not claim measured physical movement. Sampler diagnostics now report measured synchronous work duration and coalesced missed ticks without introducing a hard real-time guarantee.
 
 **Validation**: All 54 host coverage runners passed; the latest filtered report measures 90.9% line and 84.1% function. The configured Arduino example-build workflows passed for ESP32 and ESP32-S3 on cores 3.3.13 and 4.0.0. No physical sensor recovery, PWM response, load-safe-state, or electrical validation is claimed.
 
@@ -78,10 +88,10 @@ The current release scope does not claim physical-device qualification. When sup
 
 ### Event Aggregation & Rules Engine (W29, W31; v1.3.0 baseline)
 
-- **Event Aggregator** (W31) ✓ Implemented: `EventAggregator` component for composite event pattern matching with time-windowed detection. Implements `EventHandler` to intercept sensor events. Fixed-size circular buffer (32 captured events) and pattern array (4 patterns) — zero heap allocation. Supports AND/OR logic, source-aware and conditional matching, dynamic pattern management, and nested aggregation. The raw pass-through and contribution-gated matching behavior is a post-release W49 refinement and remains unreleased.
-- **Rules Engine** (W29) ✓ Implemented: `RulesEngine` maps composite events to fixed-capacity actuator commands. The additive checked-result observer and `Unknown` outcome for legacy handlers without verifiable results are post-release W49 refinements and remain unreleased. `ServoMotor` driver-accepted PWM reporting likewise does not confirm physical movement.
+- **Event Aggregator** (W31) ✓ Implemented: `EventAggregator` component for composite event pattern matching with time-windowed detection. Implements `EventHandler` to intercept sensor events. Fixed-size circular buffer (32 captured events) and pattern array (4 patterns) — zero heap allocation. Supports AND/OR logic, source-aware and conditional matching, dynamic pattern management, and nested aggregation. The raw pass-through and contribution-gated matching behavior is included in v2.0.0 as a W49 refinement.
+- **Rules Engine** (W29) ✓ Implemented: `RulesEngine` maps composite events to fixed-capacity actuator commands. The additive checked-result observer and `Unknown` outcome for legacy handlers without verifiable results are included in v2.0.0 as W49 refinements. `ServoMotor` driver-accepted PWM reporting likewise does not confirm physical movement.
 
-**Base components released**: v1.3.0. The W49 refinements are listed under `Unreleased` in `CHANGELOG.md`.
+**Base components released**: v1.3.0. W49 refinements are included in the v2.0.0 changelog section.
 
 ### Multi-Device Coordination (W30)
 
@@ -128,7 +138,7 @@ Uncommitted candidate: consider only for a concrete multi-device use case requir
 - **Migration Guide** (✓ v1.1.2): Converting traditional `loop()` code to Modest IoT patterns with before/after examples. See [migration.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/migration.md).
 - **Example Template Generator**: CLI tool to generate skeleton device projects.
 
-**Status**: PlatformIO, Quick Start, Troubleshooting, and Migration are complete; the example template generator remains planned without a release target.
+**Status**: PlatformIO, Quick Start, Troubleshooting, and Migration are complete; the v1.3.0-to-v2.0.0 breaking changes are documented in the migration guide. The example template generator remains planned without a release target.
 
 ### Sensor/Actuator Expansion
 
@@ -173,13 +183,13 @@ Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53
 
 ## Comparison with traditional development
 
-Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (previous), and Modest IoT v1.3.0 (current release). Features recorded under `[Unreleased]` are not attributed to v1.3.0; testing and documentation counts marked as current-checkout snapshots are context only, not release evidence.
+Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (previous), and Modest IoT v1.3.0 (historical baseline). v2.0.0 changes are not attributed to v1.3.0; v2.0.0 testing and documentation counts are release evidence, not v1.3.0 evidence.
 
-> **Note**: Comparison tables are replaced with each release — past comparisons are not archived. Hardware resource and performance figures remain estimates until the validation methodology below is run on physical boards.
+> **Note**: The tables below preserve the v1.3.0 comparison as a historical baseline; v2.0.0 scope and software validation are summarized above. Hardware resource and performance figures remain estimates until the validation methodology below is run on physical boards.
 
 ### Developer experience
 
-| Aspect          | Traditional `loop()`                         | Modest IoT v1.2.1 (previous)                                                | Modest IoT v1.3.0 (current)                                 |
+| Aspect          | Traditional `loop()`                         | Modest IoT v1.2.1 (previous)                                                | Modest IoT v1.3.0 (historical baseline)                    |
 |-----------------|----------------------------------------------|-------------------------------------------------------------------------------|----------------------------------------------------------------------|
 | First build     | Works with the board package                 | 27 examples; 1 required external Arduino library (MQTT)                         | 28 examples; CI matrix targets ESP32/ESP32-S3 with core 3.3.13 and 4.0.0 |
 | Structure       | One growing `loop()` with `millis()` flags   | Sensors emit events, a `Device` mediates, actuators take commands             | Same, with event aggregation and rules engine for automated actions (W29 + W31)    |
@@ -193,13 +203,13 @@ Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (pr
 | Cloud-to-device | Hand-rolled callback                         | `Device::enqueueCommand` with `int32_t` payload for parameterized commands                   | Same, with event aggregation and rules engine for automated actions (W29 + W31)   |
 | Offline data    | Lost when network unavailable                | `TelemetryBuffer` with LittleFS persistence for offline replay                                      | Same, with event aggregation and rules engine for automated actions (W29 + W31)       |
 | Updates         | Manual reflashing required                   | OTA updates via `OtaUpdateHandler` component                                                    | Same                                                     |
-| Testing         | Rarely possible off-device                   | 53 host test runners                                                           | Current-checkout snapshot (not v1.3.0 evidence): 54 registered CTest cases passed 54/54; `tests/run_all.sh` and coverage passed all 54 suites; latest filtered coverage is 90.9% line / 84.1% function |
-| Documentation   | README or inline comments                    | 30 ADRs, 19 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs | Current-checkout snapshot (not v1.3.0 evidence): 36 ADRs, 55 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs (includes unreleased W49) |
+| Testing         | Rarely possible off-device                   | 53 host test runners                                                           | v2.0.0 release evidence (not v1.3.0 evidence): 54 registered CTest cases passed 54/54; both shell runners passed all 54 suites; filtered coverage is 90.9% line / 84.1% function |
+| Documentation   | README or inline comments                    | 30 ADRs, 19 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs | v2.0.0 release inventory (not v1.3.0 evidence): 36 ADRs, 55 user stories, PlantUML class diagram, Doxygen API reference, versioned CHANGELOG, and cross-linked docs |
 | v1.3.0 additions | N/A                                           | N/A                                                                           | BLE core 3.x/4.x HAL, `RulesEngine`, `ChangeFilter<T>`, `ImuSensor`, and optional on-device ML |
 
 ### Performance
 
-| Aspect                     | Traditional `loop()`              | Modest IoT v1.2.1 (previous)                            | Modest IoT v1.3.0 (current)                              |
+| Aspect                     | Traditional `loop()`              | Modest IoT v1.2.1 (previous)                            | Modest IoT v1.3.0 (historical baseline)                 |
 |----------------------------|-----------------------------------|-----------------------------------------------------------|--------------------------------------------------------------------|
 | Timing model               | Cooperative polling; jitter grows | Timer ISR plus sampler task; per-slot periods; interrupt-driven sensors | Same, with event aggregation and rules engine for automated actions (W29 + W31) |
 | Sample period accuracy     | Depends on `loop()` duration      | Per-slot periods independent of slot count                | Same |
@@ -214,7 +224,7 @@ Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (pr
 
 ### Resource consumption
 
-| Resource                 | Traditional `loop()` | Modest IoT v1.2.1 (previous)                                                              | Modest IoT v1.3.0 (current)                           |
+| Resource                 | Traditional `loop()` | Modest IoT v1.2.1 (previous)                                                              | Modest IoT v1.3.0 (historical baseline)              |
 |--------------------------|----------------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------------|
 | Task stacks              | `loop()` task only   | 4096 B sampler + 8192 B network, configurable via `EngineConfiguration`; `PowerManager` adds minimal stack for sleep handling | Same defaults                                             |
 | Queue and packets        | None                 | Queue of pointers + one heap packet per reading; bounded by queue policy; `TelemetryBuffer` adds LittleFS storage for offline replay | Same, with event aggregation and rules engine for automated actions (W29 + W31) |
@@ -230,7 +240,7 @@ Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (pr
 
 ## How to validate the comparison
 
-Run the same three reference applications on the same ESP32 board, once per variant (plain `loop()`, Modest IoT v1.2.1, Modest IoT v1.3.0):
+When physical hardware is available, run the same three reference applications on the same ESP32 board for comparable variants (plain `loop()`, Modest IoT v1.2.1, v1.3.0, and v2.0.0). Preserve the v1.3.0 comparison as historical; do not label carried-forward estimates as v2.0.0 measurements.
 
 1. **Multi-sensor monitor:** DHT, BH1750 and a button, with a display and Wi-Fi/MQTT telemetry.
 2. **Blocking-sensor stress:** the monitor plus an HX711 and an ultrasonic sensor.
