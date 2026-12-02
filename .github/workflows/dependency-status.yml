@@ -1,5 +1,8 @@
 name: Dependency Status
 
+permissions:
+  contents: write
+
 on:
   schedule:
     # Run weekly on Monday at 09:00 UTC
@@ -15,6 +18,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          ref: develop
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check MQTT library version
@@ -60,7 +64,7 @@ jobs:
           LATEST=$(curl -s https://api.github.com/repos/espressif/arduino-esp32/releases/latest | grep '"tag_name"' | head -1 | sed 's/.*"v\?\([0-9.]*\)".*/\1/')
           echo "Latest ESP32 core version: ${LATEST}"
 
-          # ESP32 core is always installed at latest in CI, so it's always up-to-date
+          # Report the latest published core; compile CI tests its pinned 3.3.13 and 4.0.0 matrix.
           cat > .badges/esp32.json << EOF
           {
             "schemaVersion": 1,
