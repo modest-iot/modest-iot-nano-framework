@@ -35,6 +35,10 @@ name = "<chip-name>"
 binary = "../common/chips/<chip-name>/<chip-name>.chip.wasm"
 ```
 
+The shared `bme280` chip uses Bosch reference calibration and measurement data.
+Its `pressureRaw` control changes only the raw pressure register value; it is a
+deterministic input for driver/state-machine tests, not a physical pressure model.
+
 Use the corresponding `chip-<chip-name>` part type in `diagram.json`. The
 `name` in `wokwi.toml`, the chip metadata, the asset directory/file names, and
 the diagram part type must stay consistent. Keep each example's wiring,
