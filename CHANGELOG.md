@@ -6,6 +6,11 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ### Fixed
 - **BME280/BME680 compensation**: Corrected the pressure-first register frame, temperature `tFine`, pressure coefficient scaling, and `digP7` term against Bosch reference formulas. The BME280 reference sample now reports approximately 25.08°C and 1006.53 hPa.
+- **GasSensor digital RawMode events**: Detect digital threshold transitions during measurement processing and include the configured digital GPIO as the event source, rather than consuming the pin change before the sensor can emit its event.
+
+### Added
+- **PharmaceuticalCleanRoom Wokwi validation**: Added controllable BME280 pressure and gas-threshold inputs with a DHT22/door scenario for normal readings, anomaly filtering, nested aggregation, and quarantine outputs. The example now emits explicit pressure-change and temperature-range events instead of treating every sensor read as an anomaly. Simulator evidence does not establish physical sensor accuracy, wiring safety, or HVAC behavior.
+- **Configurable gas digital-input polarity**: Added `GasSensor::DigitalInputPolarity` so active-low MQ-series comparator outputs can report detection without external signal inversion; existing callers retain active-high behavior by default. `PharmaceuticalCleanRoom` and its Wokwi signal model now exercise active-low detection, with host regression coverage for recovery.
 
 ### Changed
 - **BME sensor extension constants**: Renamed protected register, oversampling, filter, propagation-suppression, and compensation constants to describe their roles. Custom BME-derived classes using the previous identifiers should update to the new names.
