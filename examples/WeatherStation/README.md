@@ -2,6 +2,12 @@
 
 This example samples a DHT22, BME280, and BH1750, reports weather and battery readings, and switches to deep sleep when the battery is low. It also demonstrates NTP time synchronization and retaining the low-battery latch across deep-sleep restarts.
 
+## Framework capabilities and adaptation ideas
+
+**Capabilities illustrated:** The device schedules sensors at different cadences, combines environmental and battery readings, uses network time, and applies an application policy to enter deep sleep when battery state requires it. It also demonstrates retaining a small state decision across sleep/restart cycles.
+
+**Applying these patterns:** Match each sensor’s sampling cadence to its response time and the application’s freshness needs, then define what pending work must be handled before sleep. Calibrate battery measurement on the target board and measure actual sleep current; the simulator cannot establish energy consumption or battery life.
+
 ## Wokwi
 
 The circuit uses Wokwi's DHT22 and potentiometer parts, plus two documented custom I²C simulators because Wokwi does not provide native BME280 or BH1750 parts. The BME280 model returns Bosch reference calibration and measurement data to exercise the framework's register reads and compensation; it is deterministic, not a physical sensor model. The BH1750 model has a controllable `lux` value. The potentiometer wiper represents the battery divider's ADC output, not the battery voltage itself.
