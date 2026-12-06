@@ -1,0 +1,45 @@
+name: Smart factory leak and intrusion alarm
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[SmartFactoryAlarm] ready. Monitoring for water leak + door intrusion."
+  - expect-pin:
+      part-id: esp
+      name: D19
+      value: 0
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 1
+  - wait-serial: "[SmartFactoryAlarm] EVENT=door-opened"
+  - expect-pin:
+      part-id: esp
+      name: D19
+      value: 0
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 0
+  - wait-serial: "[SmartFactoryAlarm] Door closed."
+  - delay: 10500ms
+  - set-control:
+      part-id: leak
+      name: pressed
+      value: 1
+  - wait-serial: "[SmartFactoryAlarm] EVENT=water-leak-detected"
+  - expect-pin:
+      part-id: esp
+      name: D19
+      value: 0
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 1
+  - wait-serial: "[SmartFactoryAlarm] EVENT=door-opened"
+  - wait-serial: "[SmartFactoryAlarm] RULE=alarm-actions-dispatched"
+  - wait-serial: "[SmartFactoryAlarm] ACTUATOR=buzzer-active"
+  - wait-serial: "[SmartFactoryAlarm] ACTUATOR=ventilation-relay-active"
+  - expect-pin:
+      part-id: esp
+      name: D19
+      value: 1
