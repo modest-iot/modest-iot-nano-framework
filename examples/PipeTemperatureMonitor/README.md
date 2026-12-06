@@ -8,6 +8,12 @@ This example monitors a DS18B20 temperature sensor and updates a common-cathode 
 
 Sensor sampling runs in the framework's asynchronous sampler. The Arduino foreground loop only checks the buzzer's nonblocking pulse deadline every 10 ms; it does not wait for the warning pulse to finish.
 
+## Framework capabilities and adaptation ideas
+
+**Capabilities illustrated:** A scheduled `OneWireTemperatureSensor` read is routed as an event to a threshold-based application state machine. The example changes LED and buzzer outputs for normal, warning, and critical states, and schedules warning pulses without blocking the sensor/event path.
+
+**Applying these patterns:** Express your device’s operating bands and recovery behavior as explicit states, and keep periodic or pulsed actions nonblocking so they do not delay sensing. Select thresholds, sampling cadence, and safe outputs from the real process requirements rather than copying these demonstration values.
+
 ## Wokwi simulation
 
 The diagram uses `wokwi-esp32-devkit-v1`, `wokwi-ds18b20`, a common-cathode RGB LED with current-limiting resistors, and a piezo buzzer. The DS18B20 is wired to GPIO4 with a 4.7 kΩ data-line pull-up. A Wokwi logic analyzer monitors GPIO4's 1-Wire signal for simulator diagnostics; it is not part of the physical wiring. The automation scenario drives the sensor through normal, warning, critical, and recovery temperatures. It checks state/output diagnostics and RGB GPIO levels, and observes repeated warning pulse starts at the configured cadence.
