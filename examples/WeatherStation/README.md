@@ -10,13 +10,14 @@ This example samples a DHT22, BME280, and BH1750, reports weather and battery re
 
 ## Wokwi
 
-The circuit uses Wokwi's DHT22 and potentiometer parts, plus two documented custom I²C simulators because Wokwi does not provide native BME280 or BH1750 parts. The BME280 model returns Bosch reference calibration and measurement data to exercise the framework's register reads and compensation; it is deterministic, not a physical sensor model. The shared BH1750 model has controllable `lux` and `available` values. The potentiometer wiper represents the battery divider's ADC output, not the battery voltage itself.
+The circuit uses Wokwi's DHT22 and potentiometer parts, plus two documented custom I²C simulators because Wokwi does not provide native BME280 or BH1750 parts. The shared BME280 model returns Bosch reference calibration and measurement data and exposes a `pressureRaw` control for deterministic register-level tests; it is not a physical sensor model. The shared BH1750 model has controllable `lux` and `available` values. The potentiometer wiper represents the battery divider's ADC output, not the battery voltage itself.
 
 Compile the ESP32 sketch and custom chips from the repository root:
 
 ```sh
 arduino-cli compile --fqbn esp32:esp32:esp32 --library . --build-path examples/WeatherStation/build/wokwi examples/WeatherStation/WeatherStation.ino
-wokwi-cli chip compile examples/WeatherStation/chips/bme280.chip.c -o examples/WeatherStation/chips/bme280.chip.wasm
+wokwi-cli chip compile examples/common/chips/bme280/bme280.chip.c \
+  -o examples/common/chips/bme280/bme280.chip.wasm
 wokwi-cli chip compile examples/common/chips/bh1750/bh1750.chip.c \
   -o examples/common/chips/bh1750/bh1750.chip.wasm
 ```
@@ -28,7 +29,7 @@ wokwi-cli . --scenario scenario.yaml --timeout 180000
 wokwi-cli . --scenario scenario-dark.yaml
 ```
 
-The sketch takes an initial sensor sample during startup, then samples on its configured 30-second demonstration cadence. Wokwi control changes do not generate sensor events by themselves; changed DHT22, BH1750, and battery values appear in Serial after their next scheduled sample. `scenario.yaml` exercises live control changes and needs a longer CLI timeout because the sensors are scheduled independently; `scenario-dark.yaml` checks the dark-light startup case. The BME280 simulator intentionally returns fixed reference data, so its values do not respond to controls. For a real battery-powered deployment, increase `DEFAULT_DEEP_SLEEP_INTERVAL_IN_MILLISECONDS` to a suitable, typically longer interval to reduce power consumption. These scenarios do not validate NTP availability, real sensor accuracy, ESP32 ADC calibration, or physical deep-sleep current.
+The sketch takes an initial sensor sample during startup, then samples on its configured 30-second demonstration cadence. Wokwi control changes do not generate sensor events by themselves; changed DHT22, BH1750, and battery values appear in Serial after their next scheduled sample. `scenario.yaml` exercises live control changes and needs a longer CLI timeout because the sensors are scheduled independently; `scenario-dark.yaml` checks the dark-light startup case. The BME280 `pressureRaw` control changes its raw register input but does not model real atmospheric pressure. For a real battery-powered deployment, increase `DEFAULT_DEEP_SLEEP_INTERVAL_IN_MILLISECONDS` to a suitable, typically longer interval to reduce power consumption. These scenarios do not validate NTP availability, real sensor accuracy, ESP32 ADC calibration, or physical deep-sleep current.
 
 ## Physical ESP32 wiring
 
