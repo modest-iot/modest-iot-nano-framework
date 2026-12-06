@@ -1,0 +1,23 @@
+{
+  "name": "MQ-2 Sensor Signal Model",
+  "author": "Modest IoT Nano Framework",
+  "pins": [ "VCC", "GND", "AO", "DO" ],
+  "controls": [
+    {
+      "id": "outputVoltage",
+      "label": "Analog output voltage (V)",
+      "type": "range",
+      "min": 0,
+      "max": 3.3,
+      "step": 0.1
+    },
+    {
+      "id": "gasDetected",
+      "label": "Active-high digital detection",
+      "type": "range",
+      "min": 0,
+      "max": 1,
+      "step": 1
+    }
+  ]
+}
