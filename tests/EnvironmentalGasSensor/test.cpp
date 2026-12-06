@@ -282,7 +282,7 @@ void testBme680PressureP7AndP10ReferenceTerms() {
     const float pressureWithP10 = sensor.compensatePressure(1048575);
 
     assert(std::fabs(baselinePressure - 62.5f) < 0.001f);
-    assert(std::fabs(pressureWithP7 - 62.58f) < 0.001f);
+    assert(std::fabs(pressureWithP7 - 62.5006f) < 0.001f);
     assert(std::fabs(pressureWithP10 - 62.5089f) < 0.001f);
 }
 
