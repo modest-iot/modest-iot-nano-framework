@@ -2,6 +2,12 @@
 
 This example targets an ESP32 DevKit with the Arduino ESP32 core. It reads GPS NMEA data and front/rear HC-SR04 distances, then displays GPS status and distances on a 16×2 I²C LCD.
 
+## Framework capabilities and adaptation ideas
+
+**Capabilities illustrated:** One `Device` combines sensors using different interfaces—GPS data over UART and distance readings from GPIO-triggered ultrasonic sensors—and updates a shared I²C display from sensor events. The GPS implementation is the same in Wokwi and on hardware; only the simulator supplies a custom NMEA source.
+
+**Applying these patterns:** Combine independent sensor drivers behind one device handler when their readings contribute to the same user-facing behavior. Keep each interface’s pin, timing, and electrical requirements explicit, and add validation for stale or invalid measurements before using them for safety-related decisions.
+
 ## Wokwi
 
 The circuit in `diagram.json` uses two HC-SR04 parts, an LCD, and a custom NEO-6M GPS simulator. The chip cycles through six checksummed GGA/RMC fix pairs over UART2 at 9600 baud. It transmits every 500 ms and holds each fix for two seconds so the sketch's 1-second sampler can read it; the route varies coordinates, altitude, course, and speed. The sketch uses exactly the same GPS code in Wokwi and on physical hardware.
