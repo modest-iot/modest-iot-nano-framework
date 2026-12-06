@@ -85,6 +85,8 @@ public:
     using PthSensor::digH5;
     using PthSensor::digH6;
     using PthSensor::processEvent;
+    using PthSensor::compensateTemperature;
+    using PthSensor::compensatePressure;
 };
 
 void testInjectedBusStartupAndReadFailure() {
@@ -202,6 +204,33 @@ void testInitializeParsesBme280CalibrationCoefficients() {
     assert(sensor.digH5 == 50);
     assert(sensor.digH6 == 30);
     std::cout << "Test: initialize() decodes BME280 calibration coefficients... PASSED" << std::endl;
+}
+
+void testBme280BoschReferenceSample() {
+    static const std::uint8_t calibrationData[] = {
+        0x70, 0x6B, 0x43, 0x67, 0x18, 0xFC, 0x7D, 0x8E, 0x43, 0xD6, 0xD0, 0x0B, 0x27,
+        0x0B, 0x8C, 0x00, 0xF9, 0xFF, 0x8C, 0x3C, 0xF8, 0xC6, 0x70, 0x17, 0x00, 0x4B,
+    };
+    static const std::uint8_t humidityCalibrationData[] = {
+        0x6A, 0x01, 0x00, 0x14, 0x25, 0x03, 0x1E,
+    };
+    FakeI2cBus bus;
+    TestableInjectedPthSensor sensor(bus, 23);
+    assert(bus.start({21, 22, 400000}) == I2cStatus::Ok);
+    bus.queueRead({0x60});
+    bus.queueRead(std::vector<std::uint8_t>(calibrationData,
+                                           calibrationData + sizeof(calibrationData)));
+    bus.queueRead(std::vector<std::uint8_t>(humidityCalibrationData,
+                                           humidityCalibrationData + sizeof(humidityCalibrationData)));
+    assert(sensor.start());
+
+    bus.queueRead({0x65, 0x5A, 0xC0, 0x7E, 0xED, 0x00, 0x7E, 0x01});
+    Event event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+    sensor.processEvent(event);
+
+    assert(event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
+    assert(std::fabs(sensor.getTemperatureInCelsius() - 25.08f) < 0.01f);
+    assert(std::fabs(sensor.getPressureInHectopascals() - 1006.53f) < 0.1f);
 }
 
 void testInitializeFailsOnBadChipId() {
@@ -570,6 +599,7 @@ int main() {
     testConstructorInitializesState();
     testInitializeReadsCalibrationData();
     testInitializeParsesBme280CalibrationCoefficients();
+    testBme280BoschReferenceSample();
     testInitializeFailsOnBadChipId();
     testProcessEventSuppressesWhenUninitialized();
     testFirstReadingEmitsDataReadEvent();
@@ -582,6 +612,6 @@ int main() {
     testAltitudeWithInvalidSeaLevelPressure();
     testInjectedBusStartupAndReadFailure();
 
-    std::cout << "=== All 12 PthSensor tests PASSED ===" << std::endl;
+    std::cout << "=== All 15 PthSensor tests PASSED ===" << std::endl;
     return 0;
 }
