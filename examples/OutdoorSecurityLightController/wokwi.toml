@@ -1,0 +1,12 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/OutdoorSecurityLightController.ino.bin"
+elf = "build/wokwi/OutdoorSecurityLightController.ino.elf"
+
+[[chip]]
+name = "bh1750"
+binary = "../common/chips/bh1750/bh1750.chip.wasm"
+
+[[chip]]
+name = "pir-motion-sensor"
+binary = "chips/pir-motion-sensor.chip.wasm"

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 65, "left": 0, "attrs": {} },
+    { "type": "chip-bh1750", "id": "light", "top": -95, "left": 275, "attrs": { "lux": "0", "available": "1" } },
+    { "type": "chip-pir-motion-sensor", "id": "motion", "top": 85, "left": -285, "attrs": { "motion": "0" } },
+    { "type": "wokwi-resistor", "id": "led-resistor", "top": 285, "left": 205, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "security-light", "top": 320, "left": 330, "attrs": { "color": "green" } }
+  ],
+  "connections": [
+    [ "light:SDA", "esp:D21", "green", [ "h-40", "v100", "h-175" ] ],
+    [ "light:SCL", "esp:D22", "blue", [ "h-55", "v120", "h-175" ] ],
+    [ "light:VCC", "esp:3V3", "red", [ "h-70", "v140", "h-155" ] ],
+    [ "light:GND", "esp:GND.2", "black", [ "h-85", "v160", "h-155" ] ],
+    [ "motion:OUT", "esp:D4", "green", [ "h110", "v-45", "h100" ] ],
+    [ "motion:VCC", "esp:3V3", "red", [ "h120", "v-15", "h165" ] ],
+    [ "motion:GND", "esp:GND.1", "black", [ "h140", "v85", "h165" ] ],
+    [ "esp:D5", "led-resistor:1", "green", [ "h140", "v225", "h70" ] ],
+    [ "led-resistor:2", "security-light:A", "green", [ "h45", "v20" ] ],
+    [ "security-light:C", "esp:GND.2", "black", [ "h-110", "v95", "h-115", "v-250" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}
