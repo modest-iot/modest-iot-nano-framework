@@ -681,9 +681,13 @@ target_compile_options(test_LoadCellAmplifier PRIVATE -Wall -Wextra -Werror)
 
 add_executable(test_EventAggregator
         tests/EventAggregator/test.cpp
+        src/Actuator.cpp
+        src/Buzzer.cpp
         src/EventAggregator.cpp
+        src/RelayActuator.cpp
         src/RulesEngine.cpp
         src/TimeSynchronizationDriver.cpp
+        tests/DigitalLightIntensitySensor/MillisCLinkage.cpp
         ${TEST_FAKES_SRC}
 )
 target_include_directories(test_EventAggregator PRIVATE tests/fakes src)

@@ -433,9 +433,13 @@ run_test "test_Device" \
 # 48. EventAggregator Suite
 run_test "test_EventAggregator" \
     tests/fakes/ArduinoFake.cpp \
+    src/Actuator.cpp \
+    src/Buzzer.cpp \
     src/EventAggregator.cpp \
+    src/RelayActuator.cpp \
     src/RulesEngine.cpp \
     src/TimeSynchronizationDriver.cpp \
+    tests/DigitalLightIntensitySensor/MillisCLinkage.cpp \
     tests/EventAggregator/test.cpp
 
 # 49. RulesEngine Suite
