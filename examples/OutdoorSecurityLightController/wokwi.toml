@@ -9,4 +9,4 @@ binary = "../common/chips/bh1750/bh1750.chip.wasm"
 
 [[chip]]
 name = "pir-motion-sensor"
-binary = "chips/pir-motion-sensor.chip.wasm"
+binary = "../common/chips/pir-motion-sensor/pir-motion-sensor.chip.wasm"

@@ -10,15 +10,15 @@ This example turns an outdoor security light on only when motion is present and 
 
 ## Wokwi simulation
 
-The circuit uses a shared BH1750 custom chip for controllable illuminance and I²C availability, plus an example-local PIR signal chip with a `motion` control. The scenario checks bright/dark and motion/no-motion combinations, then disconnects and restores the BH1750 to exercise the controller's sensor-fault safe state and recovery. Pin assertions verify the ESP32's LED command output; they do not prove physical light output.
+The circuit uses shared BH1750 and PIR signal chips. The PIR chip's `motion` control drives a digital level; the scenario checks bright/dark and motion/no-motion combinations, then disconnects and restores the BH1750 to exercise the controller's sensor-fault safe state and recovery. Pin assertions verify the ESP32's LED command output; they do not prove physical light output.
 
 Build the custom chips and firmware from the repository root:
 
 ```sh
 wokwi-cli chip compile examples/common/chips/bh1750/bh1750.chip.c \
   -o examples/common/chips/bh1750/bh1750.chip.wasm
-wokwi-cli chip compile examples/OutdoorSecurityLightController/chips/pir-motion-sensor.chip.c \
-  -o examples/OutdoorSecurityLightController/chips/pir-motion-sensor.chip.wasm
+wokwi-cli chip compile examples/common/chips/pir-motion-sensor/pir-motion-sensor.chip.c \
+  -o examples/common/chips/pir-motion-sensor/pir-motion-sensor.chip.wasm
 arduino-cli compile --fqbn esp32:esp32:esp32 --library . \
   --build-path examples/OutdoorSecurityLightController/build/wokwi \
   examples/OutdoorSecurityLightController/OutdoorSecurityLightController.ino
