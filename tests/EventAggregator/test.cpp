@@ -15,6 +15,7 @@ static unsigned long& testFakeMillis = fakeMillis;
 #include "Buzzer.h"
 #include "DoorWindowSensor.h"
 #include "EventAggregator.h"
+#include "PassiveInfraredSensor.h"
 #include "RelayActuator.h"
 #include "RulesEngine.h"
 #include "TimeSynchronizationDriver.h"
@@ -1488,6 +1489,51 @@ void test_aggregator_rules_engine_action_count() {
     std::printf("    Aggregator-to-rules action count: PASS\n");
 }
 
+void test_intrusion_detector_patterns_use_independent_windows() {
+    std::printf("  IntrusionDetector: independent composite windows and expiry...\n");
+    TimeSynchronizationDriver::initialize("UTC", "pool.ntp.org");
+    testFakeMillis = 0;
+
+    constexpr int intrusionCompositeEventId = 400;
+    constexpr int leakCompositeEventId = 401;
+    const int intrusionEventIds[] = {
+        PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER,
+        DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER
+    };
+    const int leakEventIds[] = {
+        WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER,
+        DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER
+    };
+
+    EventAggregator aggregator;
+    MockOutputHandler outputHandler;
+    outputHandler.expectCompositeEventId(intrusionCompositeEventId);
+    outputHandler.expectCompositeEventId(leakCompositeEventId);
+    assert(aggregator.addAllMatchPattern(intrusionEventIds, 2, 10, intrusionCompositeEventId));
+    assert(aggregator.addAllMatchPattern(leakEventIds, 2, 30, leakCompositeEventId));
+    aggregator.setOutputHandler(&outputHandler);
+
+    aggregator.on(Event(PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER, 18));
+    assert(outputHandler.eventCount == 0);
+
+    advanceTime(11);
+    aggregator.on(Event(DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, 19));
+    assert(outputHandler.eventCount == 0);
+
+    aggregator.on(Event(WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, 4));
+    assert(outputHandler.eventCount == 1);
+    assert(outputHandler.lastEventId == leakCompositeEventId);
+
+    advanceTime(31);
+    aggregator.on(Event(PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER, 18));
+    assert(outputHandler.eventCount == 1);
+    aggregator.on(Event(DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, 19));
+    assert(outputHandler.eventCount == 2);
+    assert(outputHandler.lastEventId == intrusionCompositeEventId);
+
+    std::printf("    Independent composite windows and expiry: PASS\n");
+}
+
 void test_smart_factory_alarm_composite_dispatches_buzzer_and_relay() {
     std::printf("  SmartFactoryAlarm: composite event dispatches both alarm actions...\n");
     testFakeMillis = 0;
@@ -1583,6 +1629,7 @@ int main() {
     test_raw_passthrough_order_and_new_match_contribution();
     test_raw_passthrough_respects_source_filtered_contribution();
     test_aggregator_rules_engine_action_count();
+    test_intrusion_detector_patterns_use_independent_windows();
     test_smart_factory_alarm_composite_dispatches_buzzer_and_relay();
 
     std::printf("All EventAggregator tests passed.\n");
