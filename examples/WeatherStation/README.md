@@ -10,14 +10,15 @@ This example samples a DHT22, BME280, and BH1750, reports weather and battery re
 
 ## Wokwi
 
-The circuit uses Wokwi's DHT22 and potentiometer parts, plus two documented custom I²C simulators because Wokwi does not provide native BME280 or BH1750 parts. The BME280 model returns Bosch reference calibration and measurement data to exercise the framework's register reads and compensation; it is deterministic, not a physical sensor model. The BH1750 model has a controllable `lux` value. The potentiometer wiper represents the battery divider's ADC output, not the battery voltage itself.
+The circuit uses Wokwi's DHT22 and potentiometer parts, plus two documented custom I²C simulators because Wokwi does not provide native BME280 or BH1750 parts. The BME280 model returns Bosch reference calibration and measurement data to exercise the framework's register reads and compensation; it is deterministic, not a physical sensor model. The shared BH1750 model has controllable `lux` and `available` values. The potentiometer wiper represents the battery divider's ADC output, not the battery voltage itself.
 
 Compile the ESP32 sketch and custom chips from the repository root:
 
 ```sh
 arduino-cli compile --fqbn esp32:esp32:esp32 --library . --build-path examples/WeatherStation/build/wokwi examples/WeatherStation/WeatherStation.ino
 wokwi-cli chip compile examples/WeatherStation/chips/bme280.chip.c -o examples/WeatherStation/chips/bme280.chip.wasm
-wokwi-cli chip compile examples/WeatherStation/chips/bh1750.chip.c -o examples/WeatherStation/chips/bh1750.chip.wasm
+wokwi-cli chip compile examples/common/chips/bh1750/bh1750.chip.c \
+  -o examples/common/chips/bh1750/bh1750.chip.wasm
 ```
 
 Run the scenario from this directory:
