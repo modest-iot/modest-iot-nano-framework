@@ -5,12 +5,14 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 ## [Unreleased]
 
 ### Fixed
-- **BME280/BME680 compensation**: Corrected the pressure-first register frame, temperature `tFine`, pressure coefficient scaling, and `digP7` term against Bosch reference formulas. The BME280 reference sample now reports approximately 25.08°C and 1006.53 hPa.
+- **BME280/BME680 compensation**: Corrected the pressure-first register frame, temperature `tFine`, pressure coefficient scaling, and `digP7` term against Bosch reference formulas. The BME280 reference sample now reports approximately 25.08°C and 1006.53 hPa; WeatherStation's bright- and dark-light scenarios assert approximately 1006.5 hPa.
 - **GasSensor digital RawMode events**: Detect digital threshold transitions during measurement processing and include the configured digital GPIO as the event source, rather than consuming the pin change before the sensor can emit its event.
 
 ### Added
 - **PharmaceuticalCleanRoom Wokwi validation**: Added controllable BME280 pressure and gas-threshold inputs with a DHT22/door scenario for normal readings, anomaly filtering, nested aggregation, and quarantine outputs. The example now emits explicit pressure-change and temperature-range events instead of treating every sensor read as an anomaly. Simulator evidence does not establish physical sensor accuracy, wiring safety, or HVAC behavior.
-- **Configurable gas digital-input polarity**: Added `GasSensor::DigitalInputPolarity` so active-low MQ-series comparator outputs can report detection without external signal inversion; existing callers retain active-high behavior by default. `PharmaceuticalCleanRoom` and its Wokwi signal model now exercise active-low detection, with host regression coverage for recovery.
+- **Configurable gas digital-input polarity**: Added `GasSensor::DigitalInputPolarity` so active-low MQ-series comparator outputs can report detection without external signal inversion; existing callers retain active-high behavior by default. `PharmaceuticalCleanRoom` and its Wokwi signal model now exercise active-low detection, with host regression coverage for recovery. Its README includes staged physical MQ-2 bench-test guidance; no physical test is claimed.
+- **SmartFactoryAlarm reliability and Wokwi validation**: Configured alarm outputs, tone, event-aggregation patterns, and rules before asynchronous processing starts. Added deterministic door/leak scenario coverage for individual and composite events, rule execution, and actuator commands; local alarm behavior does not require broker availability.
+- **OutdoorSecurityLightController Wokwi validation**: Added deterministic light/motion state coverage and BH1750 fault/recovery checks, reusing the shared BH1750 model from `examples/common/chips/`. The PIR signal model exercises GPIO state transitions only; PIR disconnection faults and physical light behavior are not validated.
 
 ### Changed
 - **BME sensor extension constants**: Renamed protected register, oversampling, filter, propagation-suppression, and compensation constants to describe their roles. Custom BME-derived classes using the previous identifiers should update to the new names.
@@ -114,6 +116,9 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 - **src/JsonTelemetryWriter.cpp**: Escape quotes, backslashes, and control characters in JSON field names and string values; escaped output remains bounded by the fixed serialization buffer.
 - **tests/TelemetryPackage/test.cpp**: Added regressions for exact escaping and overflow caused by escape expansion.
 
+#### CTest Registration and Runner Inventory
+- **CMakeLists.txt**, **tests/run_all.sh**, and **tests/run_coverage.sh**: Added the `I2cBus` suite to both shell runners, aligning their 54 test entries with the 54 CTest registrations. All 54 coverage runners passed; the updated filtered report measures 90.9% line and 84.1% function coverage.
+
 ## [1.3.0] - 2026-11-24
 
 ### Added
@@ -149,8 +154,8 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ### Changed
 
-#### CTest Registration and Runner Inventory
-- **CMakeLists.txt**, **tests/run_all.sh**, and **tests/run_coverage.sh**: Added the `I2cBus` suite to both shell runners, aligning their 54 test entries with the 54 CTest registrations. All 54 coverage runners passed; the updated filtered report measures 90.9% line and 84.1% function coverage.
+#### Host Test Runner Alignment
+- **CMakeLists.txt**: Registered `JsonParserTest` with CTest and the `run_tests` target, and added `src/BleHal.cpp` to the BLE host-test targets. The CMake/CTest path now covers the same 53 host suites as `tests/run_all.sh` and `tests/run_coverage.sh`.
 
 #### Release Documentation Alignment
 - **docs/release.md**: Expanded the pre-release checklist to verify ADR coverage, class-diagram and Doxygen alignment, public API keywords, user-story acceptance criteria, benchmark evidence, and consistent test-runner coverage.
