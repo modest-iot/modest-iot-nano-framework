@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "chip-mq-2-sensor-signal", "id": "mq2", "top": -90, "left": -260, "attrs": { "outputVoltage": "1.0", "gasDetected": "0" } },
+    { "type": "wokwi-lcd1602", "id": "lcd", "top": 210, "left": 185, "attrs": { "pins": "i2c", "i2cAddress": "0x27" } },
+    { "type": "wokwi-buzzer", "id": "buzzer", "top": -80, "left": 240, "attrs": { "mode": "smooth", "volume": "0.2" } }
+  ],
+  "connections": [
+    [ "mq2:AO", "esp:D34", "orange", [ "h95", "v85", "h100" ] ],
+    [ "mq2:DO", "esp:D2", "green", [ "h115", "v65", "h100" ] ],
+    [ "mq2:VCC", "esp:VIN", "red", [ "h135", "v45", "h90" ] ],
+    [ "mq2:GND", "esp:GND.1", "black", [ "h155", "v25", "h80" ] ],
+    [ "lcd:SDA", "esp:D21", "green", [ "v-35", "h-40", "", "h35" ] ],
+    [ "lcd:SCL", "esp:D22", "blue", [ "v-25", "h-40", "", "h35" ] ],
+    [ "lcd:VCC", "esp:VIN", "red", [ "v-15", "h-40", "", "h200", "v35", "h-25" ] ],
+    [ "lcd:GND", "esp:GND.2", "black", [ "v-5", "h-40", "", "h35" ] ],
+    [ "buzzer:2", "esp:D13", "green", [ "h-80", "v120", "h-85" ] ],
+    [ "buzzer:1", "esp:GND.2", "black", [ "h-100", "v140", "h-80" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

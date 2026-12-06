@@ -1,0 +1,8 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/AirQualityMonitor.ino.merged.bin"
+elf = "build/wokwi/AirQualityMonitor.ino.elf"
+
+[[chip]]
+name = "mq-2-sensor-signal"
+binary = "chips/mq-2-sensor-signal.chip.wasm"
