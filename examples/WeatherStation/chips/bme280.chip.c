@@ -43,9 +43,9 @@ static const uint8_t BME280_SIMULATOR_HUMIDITY_CALIBRATION_DATA[BME280_SIMULATOR
     0x6A, 0x01, 0x00, 0x14, 0x25, 0x03, 0x1E,
 };
 
-/** @brief Bosch reference raw temperature, pressure, and humidity measurements. */
+/** @brief Bosch reference raw pressure, temperature, and humidity measurements. */
 static const uint8_t BME280_SIMULATOR_MEASUREMENT_DATA[BME280_SIMULATOR_DATA_BYTE_COUNT] = {
-    0x7E, 0xED, 0x00, 0x65, 0x5A, 0xC0, 0x7E, 0x01,
+    0x65, 0x5A, 0xC0, 0x7E, 0xED, 0x00, 0x7E, 0x01,
 };
 
 static Bme280SimulatorState bme280Simulator;
