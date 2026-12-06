@@ -4,6 +4,12 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ## [Unreleased]
 
+### Fixed
+- **BME280/BME680 compensation**: Corrected the pressure-first register frame, temperature `tFine`, pressure coefficient scaling, and `digP7` term against Bosch reference formulas. The BME280 reference sample now reports approximately 25.08°C and 1006.53 hPa.
+
+### Changed
+- **BME sensor extension constants**: Renamed protected register, oversampling, filter, propagation-suppression, and compensation constants to describe their roles. Custom BME-derived classes using the previous identifiers should update to the new names.
+
 ## [2.0.0] - 2026-12-02
 
 > This major release includes public API migrations. Review [the migration guide](docs/migration.md) before upgrading from v1.3.0. This software-readiness release does not claim physical-device qualification; see [the release checklist](docs/release.md).
