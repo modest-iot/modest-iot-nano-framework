@@ -4,6 +4,12 @@ This example samples an MPU6050, extracts windowed per-axis RMS and peak-to-peak
 acceleration features, passes them to an emlearn-generated classifier, and
 commands a buzzer when the model reports an anomaly.
 
+## Framework capabilities and adaptation ideas
+
+**Capabilities illustrated:** The example connects `ImuSensor` acquisition to windowed feature extraction and an emlearn inference controller, then routes the classification to a buzzer action. It demonstrates a complete local sensor-to-model-to-actuator path.
+
+**Applying these patterns:** Train and validate a model with data from the target sensor mounting and operating conditions, and keep feature units, scaling, sampling rate, and window length consistent with training. The simulator’s steady acceleration values are not representative vibration data, and this example is not a machine-safety monitor.
+
 ## Wokwi simulation
 
 The circuit uses Wokwi's controllable MPU6050 and a piezo buzzer. The automation
@@ -27,8 +33,8 @@ Run the scenario from the repository root:
 wokwi-cli examples/VibrationMonitor --scenario scenario.yaml
 ```
 
-The model's features are quantized as `g × 1000`; the sketch must scale the
-`ImuSensor`'s g-force readings to that training unit before inference. Wokwi
+The model's features are quantized as `g × 1000`; the sketch scales the
+`ImuSensor`'s g-force features to this training unit before inference. Wokwi
 controls set steady acceleration values and exercise the software decision
 path; they do not generate realistic vibration waveforms. The current example
 samples once per second, which is not sufficient to measure typical machinery
