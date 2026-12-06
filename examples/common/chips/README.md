@@ -38,6 +38,14 @@ binary = "../common/chips/<chip-name>/<chip-name>.chip.wasm"
 The shared `bme280` chip uses Bosch reference calibration and measurement data.
 Its `pressureRaw` control changes only the raw pressure register value; it is a
 deterministic input for driver/state-machine tests, not a physical pressure model.
+The shared `pir-motion-sensor` chip drives its `OUT` pin HIGH or LOW from a
+scenario-controlled motion value. It does not model infrared detection, range,
+hold time, or PIR disconnection faults.
+
+Wokwi calls `chip_init()` for every part instance. Keep mutable pin, control,
+timer, and callback state in storage owned by that instance, and pass its pointer
+through the relevant API `user_data` field; one mutable global state will cause
+instances of the same chip to overwrite each other.
 
 Use the corresponding `chip-<chip-name>` part type in `diagram.json`. The
 `name` in `wokwi.toml`, the chip metadata, the asset directory/file names, and
