@@ -14,7 +14,7 @@
  * @par Aggregator Chain Architecture:
  *
  * ```
- * Sensors → Aggregator Level 1 (Environmental Deviations)
+ * Sensors → Device anomaly policy → Aggregator Level 1 (Environmental Deviations)
  *            ↓ composite events (sourceId = DEVICE_SOURCE_ID)
  *          Aggregator Level 2 (Contamination Risks)
  *            ↓ composite events (sourceId = DEVICE_SOURCE_ID)
@@ -24,11 +24,11 @@
  * ```
  *
  * @par Level 1 — Environmental Deviations:
- * - **Pressure Breach**: Pressure change (DATA_READ from PthSensor) AND door opened (72)
+ * - **Pressure Breach**: Pressure change beyond its threshold AND door opened (72)
  *   within 15 seconds → composite event 500.
- *   Uses source-aware pattern to distinguish PthSensor from other DATA_READ sensors.
- * - **Environmental Anomaly**: Gas detected (40) OR temperature excursion (DATA_READ from
- *   DhtSensor) within 30 seconds → composite event 501.
+ *   Uses source-aware matching for the synthetic pressure-deviation event.
+ * - **Environmental Anomaly**: Gas detected (40) OR temperature outside its configured
+ *   range within 30 seconds → composite event 501.
  *   Demonstrates `addAnyMatchPattern()` (OR logic) — any one event triggers the pattern.
  *
  * @par Level 2 — Contamination Risks:
@@ -49,14 +49,14 @@
  * - Source-aware patterns distinguish sensors sharing the same event identifier
  * - `removePattern()` for dynamic pattern removal during cleanup
  * - `cleanupPatterns()` for removing all patterns in one call
- * - `PthSensor` for pressure monitoring (DATA_READ, I2C)
- * - `DhtSensor` for temperature monitoring (DATA_READ)
- * - `GasSensor` for VOC/particle detection (interrupt-driven)
+ * - `PthSensor` for pressure monitoring (DATA_READ, I2C), filtered into pressure-change events
+ * - `DhtSensor` for temperature monitoring (DATA_READ), filtered into range-based excursions
+ * - `GasSensor` for VOC/particle detection (periodic sampling of its digital threshold output)
  * - `DoorWindowSensor` for clean room door state (interrupt-driven)
  * - `RelayActuator` for HVAC lockdown control
  * - `Buzzer` for audible alerts
  * - `Led` for visual status indication
- * - Zero heap allocation via fixed-size circular buffers
+ * - Bounded event aggregation via fixed-size circular buffers
  *
  * @par Serial Output Example:
  * @code
@@ -64,12 +64,14 @@
  * [PharmaceuticalCleanRoom] Level 1: environmental anomaly (OR) pattern registered (501)
  * [PharmaceuticalCleanRoom] Level 2: contamination risk pattern registered (600)
  * [PharmaceuticalCleanRoom] Level 3: quarantine batch pattern registered (700)
- * [PharmaceuticalCleanRoom] *** PRESSURE BREACH: Door opened during pressure change. ***
- * [PharmaceuticalCleanRoom] *** ENVIRONMENTAL ANOMALY: Gas or temperature deviation. ***
- * [PharmaceuticalCleanRoom] *** CONTAMINATION RISK: Multiple deviations detected. ***
+ * [PharmaceuticalCleanRoom] Pressure deviation: 1006.5 -> 1206.0 hPa.
+ * [PharmaceuticalCleanRoom] Temperature excursion: 30.0 C.
+ * [PharmaceuticalCleanRoom] AGGREGATOR=Level1 EVENT=500
+ * [PharmaceuticalCleanRoom] AGGREGATOR=Level1 EVENT=501
+ * [PharmaceuticalCleanRoom] AGGREGATOR=Level2 EVENT=600
+ * [PharmaceuticalCleanRoom] AGGREGATOR=Level3 EVENT=700
  * [PharmaceuticalCleanRoom] *** QUARANTINE: Batch isolated, HVAC locked down. ***
- * [PharmaceuticalCleanRoom] Relay OFF — HVAC lockdown activated.
- * [PharmaceuticalCleanRoom] Buzzer alarm triggered.
+ * [PharmaceuticalCleanRoom] Alarm active: yes
  * @endcode
  *
  * @date 2026-11-20
@@ -77,6 +79,7 @@
  */
 
 #include <Arduino.h>
+#include <cmath>
 #include <ModestIoT.h>
 
 /** @name Top-Level Declarative Canvas */
@@ -84,22 +87,27 @@
 
 /** @name Engine Configuration */
 //@{
-/** @brief Sampling interval for periodic sensors (ms). */
-static const unsigned long SAMPLING_INTERVAL_IN_MILLISECONDS = 200;
+/** @brief Device scheduler polling tick (ms); sensors retain their own effective intervals. */
+static const unsigned long SCHEDULER_POLLING_INTERVAL_IN_MILLISECONDS = 200;
 /** @brief Sampler event queue length. */
 static const int ASYNC_ENGINE_QUEUE_DEPTH = 5;
 //@} // Engine Configuration
 
-/** @name GPIO Pin Assignments */
+/** @name Hardware Pin Assignments and Event Sources */
 //@{
-/** @brief GPIO pin for the PthSensor (BME280) pressure/temperature sensor (I2C). */
-static const int PTH_SENSOR_PIN = 8;
+/** @brief Event source identifier used by the PthSensor; the sensor uses the shared I2C pins. */
+static const int PTH_SENSOR_SOURCE_ID = 8;
 /** @brief Shared I2C bus configuration for the BME280 pressure sensor. */
 static const I2cBusConfiguration PHARMA_CLEAN_ROOM_I2C_CONFIGURATION{-1, -1, 100000};
 /** @brief GPIO pin for the DHT temperature/humidity sensor. */
 static const int DHT_SENSOR_PIN = 17;
-/** @brief GPIO pin for the gas sensor (VOC/particle detection). */
-static const int GAS_SENSOR_PIN = 16;
+/** @brief ADC GPIO connected to the gas sensor analog output. */
+static const int GAS_SENSOR_ANALOG_PIN = 34;
+/** @brief GPIO connected to the gas threshold output. */
+static const int GAS_SENSOR_DIGITAL_PIN = 16;
+/** @brief This example expects LOW from the gas module when its threshold is detected. */
+static constexpr GasSensor::DigitalInputPolarity GAS_SENSOR_DIGITAL_INPUT_POLARITY =
+    GasSensor::DigitalInputPolarity::ActiveLow;
 /** @brief GPIO pin for the clean room door sensor. */
 static const int DOOR_SENSOR_PIN = 5;
 /** @brief GPIO pin for the HVAC control relay actuator. */
@@ -126,13 +134,31 @@ static const char* PHARMA_CLEAN_ROOM_LOG_PREFIX = "[PharmaceuticalCleanRoom]";
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 //@} // Serial Output Configuration
 
-/** @name Level 1 Composite Event Identifiers (Environmental Deviations) */
+/** @name Level 1 Event Identifiers (Environmental Deviations) */
 //@{
 /** @brief Composite event: pressure breach detected (pressure change + door opened). */
 static const int COMPOSITE_PRESSURE_BREACH = 500;
 /** @brief Composite event: environmental anomaly (gas OR temperature deviation). */
 static const int COMPOSITE_ENVIRONMENTAL_ANOMALY = 501;
-//@} // Level 1 Composite Event Identifiers
+/** @brief Internal event emitted when pressure differs from its reference by the configured threshold. */
+static const int PRESSURE_DEVIATION_EVENT_IDENTIFIER = 510;
+/** @brief Internal event emitted on entry into the configured temperature-excursion range. */
+static const int TEMPERATURE_EXCURSION_EVENT_IDENTIFIER = 511;
+//@} // Level 1 Event Identifiers
+
+/** @name Environmental Deviation Thresholds */
+//@{
+/** @brief Minimum absolute change from the pressure reference before declaring a deviation (hPa). */
+static constexpr float PRESSURE_CHANGE_THRESHOLD_IN_HECTOPASCALS = 2.0f;
+/** @brief Minimum acceptable clean-room temperature (°C). */
+static constexpr float MINIMUM_TEMPERATURE_IN_CELSIUS = 18.0f;
+/** @brief Maximum acceptable clean-room temperature (°C). */
+static constexpr float MAXIMUM_TEMPERATURE_IN_CELSIUS = 25.0f;
+/** @brief Frequency of the quarantine alarm tone (Hz). */
+static const int ALARM_TONE_FREQUENCY_IN_HERTZ = 2000;
+/** @brief Duration of the quarantine alarm tone (ms). */
+static const unsigned long ALARM_TONE_DURATION_IN_MILLISECONDS = 1000;
+//@} // Environmental Deviation Thresholds
 
 /** @name Level 2 Composite Event Identifiers (Contamination Risks) */
 //@{
@@ -172,9 +198,139 @@ static const uint32_t QUARANTINE_TIME_WINDOW_SECONDS = 10;
 //@{
 
 /**
+ * @brief Logs composite events and forwards them to the next aggregator in the chain.
+ */
+class CompositeEventObserver : public EventHandler {
+private:
+    const char* levelName;
+    int observedEventIdentifiers[2];
+    uint8_t observedEventIdentifierCount;
+    EventHandler* outputHandler = nullptr;
+
+public:
+    CompositeEventObserver(const char* observerLevelName,
+                           const int firstEventIdentifier,
+                           const int secondEventIdentifier = 0,
+                           const uint8_t eventIdentifierCount = 1)
+        : levelName(observerLevelName)
+        , observedEventIdentifiers{firstEventIdentifier, secondEventIdentifier}
+        , observedEventIdentifierCount(eventIdentifierCount) {}
+
+    void setOutputHandler(EventHandler* handler) {
+        outputHandler = handler;
+    }
+
+    void on(Event event) override {
+        for (uint8_t identifierIndex = 0;
+             identifierIndex < observedEventIdentifierCount;
+             ++identifierIndex) {
+            if (event.identifier == observedEventIdentifiers[identifierIndex]) {
+                Serial.printf("%s AGGREGATOR=%s EVENT=%d\n",
+                              PHARMA_CLEAN_ROOM_LOG_PREFIX, levelName, event.identifier);
+                break;
+            }
+        }
+        if (outputHandler != nullptr) {
+            outputHandler->on(event);
+        }
+    }
+};
+
+/**
+ * @brief Converts raw sensor events into clean-room anomalies before Level 1 aggregation.
+ */
+class CleanRoomSensorEventRouter : public EventHandler {
+private:
+    PthSensor* pressureSensor = nullptr;
+    DhtSensor* temperatureSensor = nullptr;
+    EventAggregator* firstLevelAggregator = nullptr;
+    bool hasPressureReference = false;
+    float pressureReferenceInHectopascals = 0.0f;
+    bool temperatureExcursionActive = false;
+
+    void handlePressureReading(const Event& event) {
+        const float pressureInHectopascals = pressureSensor->getPressureInHectopascals();
+        if (!hasPressureReference) {
+            pressureReferenceInHectopascals = pressureInHectopascals;
+            hasPressureReference = true;
+            Serial.printf("%s Pressure baseline: %.1f hPa.\n",
+                          PHARMA_CLEAN_ROOM_LOG_PREFIX, pressureInHectopascals);
+            return;
+        }
+
+        if (std::fabs(pressureInHectopascals - pressureReferenceInHectopascals) <
+            PRESSURE_CHANGE_THRESHOLD_IN_HECTOPASCALS) {
+            return;
+        }
+
+        Serial.printf("%s Pressure deviation: %.1f -> %.1f hPa.\n",
+                      PHARMA_CLEAN_ROOM_LOG_PREFIX,
+                      pressureReferenceInHectopascals,
+                      pressureInHectopascals);
+        pressureReferenceInHectopascals = pressureInHectopascals;
+        Event pressureDeviation(PRESSURE_DEVIATION_EVENT_IDENTIFIER);
+        pressureDeviation.sourceId = event.sourceId;
+        firstLevelAggregator->on(pressureDeviation);
+    }
+
+    void handleTemperatureReading(const Event& event) {
+        const float temperatureInCelsius = temperatureSensor->getTemperatureInCelsius();
+        const bool temperatureIsOutOfRange =
+            temperatureInCelsius < MINIMUM_TEMPERATURE_IN_CELSIUS ||
+            temperatureInCelsius > MAXIMUM_TEMPERATURE_IN_CELSIUS;
+        if (temperatureIsOutOfRange && !temperatureExcursionActive) {
+            Serial.printf("%s Temperature excursion: %.1f C.\n",
+                          PHARMA_CLEAN_ROOM_LOG_PREFIX, temperatureInCelsius);
+            Event temperatureExcursion(TEMPERATURE_EXCURSION_EVENT_IDENTIFIER);
+            temperatureExcursion.sourceId = event.sourceId;
+            firstLevelAggregator->on(temperatureExcursion);
+        } else if (!temperatureIsOutOfRange && temperatureExcursionActive) {
+            Serial.printf("%s Temperature returned to normal: %.1f C.\n",
+                          PHARMA_CLEAN_ROOM_LOG_PREFIX, temperatureInCelsius);
+        }
+        temperatureExcursionActive = temperatureIsOutOfRange;
+    }
+
+public:
+    void configure(PthSensor& sensor, DhtSensor& temperature, EventAggregator& aggregator) {
+        pressureSensor = &sensor;
+        temperatureSensor = &temperature;
+        firstLevelAggregator = &aggregator;
+    }
+
+    void on(Event event) override {
+        switch (event.identifier) {
+            case Sensor::DATA_READ_EVENT_IDENTIFIER:
+                if (pressureSensor != nullptr && event.sourceId == PTH_SENSOR_SOURCE_ID) {
+                    handlePressureReading(event);
+                } else if (temperatureSensor != nullptr && event.sourceId == DHT_SENSOR_PIN) {
+                    handleTemperatureReading(event);
+                }
+                break;
+            case GasSensor::DIGITAL_GAS_DETECTED_EVENT_IDENTIFIER:
+                event.sourceId = GAS_SENSOR_DIGITAL_PIN;
+                Serial.println((String(PHARMA_CLEAN_ROOM_LOG_PREFIX) +
+                    " Gas threshold detected.").c_str());
+                firstLevelAggregator->on(event);
+                break;
+            case DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER:
+                Serial.println((String(PHARMA_CLEAN_ROOM_LOG_PREFIX) + " Door opened.").c_str());
+                firstLevelAggregator->on(event);
+                break;
+            case DoorWindowSensor::DOOR_CLOSED_EVENT_IDENTIFIER:
+                Serial.println((String(PHARMA_CLEAN_ROOM_LOG_PREFIX) + " Door closed.").c_str());
+                break;
+            default:
+                break;
+        }
+    }
+};
+
+/**
  * @brief Pharmaceutical clean room monitor using nested EventAggregator chains.
  *
- * Extends Device to handle composite events from a 3-level EventAggregator chain.
+ * Extends Device to filter sensor readings into explicit anomaly events and handle
+ * composite events from a 3-level EventAggregator chain.
  * Level 1 detects environmental deviations, Level 2 correlates contamination risks,
  * and Level 3 triggers batch quarantine. The chain demonstrates:
  * - `addAllMatchPattern()` for AND logic across all levels
@@ -184,7 +340,8 @@ static const uint32_t QUARANTINE_TIME_WINDOW_SECONDS = 10;
  *
  * The aggregator chain:
  * ```
- * Sensors → Level 1 (deviations) → Level 2 (risks) → Level 3 (quarantine) → Device
+ * Sensors → anomaly router → Level 1 (deviations) → Level 2 (risks)
+ *         → Level 3 (quarantine) → Device
  * ```
  */
 class PharmaceuticalCleanRoom : public Device {
@@ -207,19 +364,32 @@ private:
     /// @brief Level 3 aggregator: triggers batch quarantine.
     EventAggregator aggregatorLevel3;
 
+    /// @brief Emits stable trace messages for Level 1 composite events.
+    CompositeEventObserver level1EventObserver{
+        "Level1", COMPOSITE_PRESSURE_BREACH, COMPOSITE_ENVIRONMENTAL_ANOMALY, 2};
+
+    /// @brief Emits stable trace messages for Level 2 composite events.
+    CompositeEventObserver level2EventObserver{"Level2", COMPOSITE_CONTAMINATION_RISK};
+
+    /// @brief Emits stable trace messages for Level 3 composite events.
+    CompositeEventObserver level3EventObserver{"Level3", COMPOSITE_QUARANTINE_BATCH};
+
+    /// @brief Keeps raw sensor filtering separate from the aggregator output chain.
+    CleanRoomSensorEventRouter sensorEventRouter;
+
     /**
      * @brief Registers Level 1 pattern: Pressure Breach (AND pattern).
      *
-     * Pressure change (DATA_READ from PthSensor) AND door opened within 15 seconds.
-     * Uses source-aware pattern to match only PthSensor's DATA_READ events.
+     * A pressure-deviation event AND door opened within 15 seconds. The deviation
+     * is generated only when pressure differs from its reference by the threshold.
      */
     void setupLevel1PressureBreachPattern() {
         int identifiers[] = {
-            Sensor::DATA_READ_EVENT_IDENTIFIER,
+            PRESSURE_DEVIATION_EVENT_IDENTIFIER,
             DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER
         };
         int sources[] = {
-            PTH_SENSOR_PIN,  // DATA_READ: only from PthSensor
+            PTH_SENSOR_SOURCE_ID,
             EventAggregator::ANY_SOURCE  // door: any source
         };
         bool ok = aggregatorLevel1.addAllMatchPattern(
@@ -235,18 +405,18 @@ private:
     /**
      * @brief Registers Level 1 pattern: Environmental Anomaly (OR pattern).
      *
-     * Gas detected (40) OR temperature excursion (DATA_READ from DhtSensor)
+     * Gas detected (40) OR an explicit temperature-excursion event
      * within 30 seconds. Demonstrates `addAnyMatchPattern()` — any one event
      * triggers the composite event.
      */
     void setupLevel1EnvironmentalAnomalyPattern() {
         int identifiers[] = {
             GasSensor::DIGITAL_GAS_DETECTED_EVENT_IDENTIFIER,
-            Sensor::DATA_READ_EVENT_IDENTIFIER
+            TEMPERATURE_EXCURSION_EVENT_IDENTIFIER
         };
         int sources[] = {
-            EventAggregator::ANY_SOURCE,  // gas: any source
-            DHT_SENSOR_PIN  // DATA_READ: only from DhtSensor
+            EventAggregator::ANY_SOURCE,  // GasSensor event source is assigned by the device.
+            DHT_SENSOR_PIN
         };
         bool ok = aggregatorLevel1.addAnyMatchPattern(
             identifiers, 2, sources, ENVIRONMENTAL_ANOMALY_TIME_WINDOW_SECONDS,
@@ -310,26 +480,30 @@ private:
 
 public:
     PharmaceuticalCleanRoom(
-        int pthPin,
+        int pthSourceId,
         int dhtPin,
-        int gasPin,
+        int gasAnalogPin,
+        int gasDigitalPin,
         int doorPin,
         int relayPin,
         int buzzerPin,
         int ledPin)
-        : Device(SAMPLING_INTERVAL_IN_MILLISECONDS, 0)
+        : Device(SCHEDULER_POLLING_INTERVAL_IN_MILLISECONDS, 0)
         , i2cBus()
-        , pressureSensor(i2cBus, pthPin, PthSensor::DEFAULT_I2C_ADDRESS, &aggregatorLevel1)
-        , tempSensor(dhtPin, DhtSensor::SENSOR_MODEL_DHT11, &aggregatorLevel1)
-        , gasSensor(gasPin, -1, &aggregatorLevel1)
-        , doorSensor(doorPin, &aggregatorLevel1)
-        , hvacRelay(relayPin, this)
+        , pressureSensor(i2cBus, pthSourceId, PthSensor::DEFAULT_I2C_ADDRESS, nullptr)
+        , tempSensor(dhtPin, DhtSensor::SENSOR_MODEL_DHT22, nullptr)
+        , gasSensor(gasAnalogPin, gasDigitalPin, nullptr,
+                    GasSensor::OperatingMode::RawMode,
+                    GAS_SENSOR_DIGITAL_INPUT_POLARITY)
+        , doorSensor(doorPin, nullptr)
+        , hvacRelay(relayPin, true, this)
         , buzzer(buzzerPin, this)
         , statusLed(ledPin, false, this)
     {}
 
     bool start() {
         Device::setFirmwareVersion(PHARMA_CLEAN_ROOM_FIRMWARE_VERSION);
+        buzzer.setTone(ALARM_TONE_FREQUENCY_IN_HERTZ, ALARM_TONE_DURATION_IN_MILLISECONDS);
         const I2cStatus busStatus = i2cBus.start(PHARMA_CLEAN_ROOM_I2C_CONFIGURATION);
         if (busStatus != I2cStatus::Ok) {
             Serial.printf("%s I2C bus startup failed (status %u).\n",
@@ -343,24 +517,35 @@ public:
             return false;
         }
 
-        // Register interrupt-driven sensors (CHANGE edge)
+        sensorEventRouter.configure(pressureSensor, tempSensor, aggregatorLevel1);
+        pressureSensor.setHandler(&sensorEventRouter);
+        tempSensor.setHandler(&sensorEventRouter);
+        gasSensor.setHandler(&sensorEventRouter);
+        doorSensor.setHandler(&sensorEventRouter);
+
+        // Door state is edge-triggered; gas threshold state is sampled because GasSensor
+        // only reads its digital input while processing a measurement request.
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
         appendSensorToTriggeringScheduler(
-            &gasSensor, GasSensor::DIGITAL_GAS_DETECTED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
             &doorSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE);
 
-        // Register periodic sensors
+        // Sensor registrations resolve each sensor's own effective interval; DHT22 is
+        // clamped to its 2-second minimum while the scheduler polls at a finer tick.
         appendSensorToScheduler(
             &pressureSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         appendSensorToScheduler(
             &tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        appendSensorToScheduler(
+            &gasSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
 
-        // Chain the aggregators: Level 1 → Level 2 → Level 3 → Device
-        aggregatorLevel1.setOutputHandler(&aggregatorLevel2);
-        aggregatorLevel2.setOutputHandler(&aggregatorLevel3);
-        aggregatorLevel3.setOutputHandler(this);
+        // Chain each aggregator through a diagnostic observer before the next level.
+        aggregatorLevel1.setOutputHandler(&level1EventObserver);
+        level1EventObserver.setOutputHandler(&aggregatorLevel2);
+        aggregatorLevel2.setOutputHandler(&level2EventObserver);
+        level2EventObserver.setOutputHandler(&aggregatorLevel3);
+        aggregatorLevel3.setOutputHandler(&level3EventObserver);
+        level3EventObserver.setOutputHandler(this);
 
         // Register patterns at each level
         setupLevel1PressureBreachPattern();
@@ -369,7 +554,11 @@ public:
         setupLevel3QuarantineBatchPattern();
 
         // Launch internal background task workers
-        return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            return false;
+        }
+        Serial.println((String(PHARMA_CLEAN_ROOM_LOG_PREFIX) + " Ready.").c_str());
+        return true;
     }
 
     ~PharmaceuticalCleanRoom() override {
@@ -389,10 +578,7 @@ public:
     /**
      * @brief Handles composite events from the Level 3 EventAggregator.
      *
-     * Only Level 3 composite events reach this handler. Level 1 and Level 2
-     * composite events are consumed by the next aggregator in the chain.
-     * Individual sensor events are NOT received here because the sensors'
-     * parent handler is set to aggregatorLevel1, not the Device.
+     * Only the final Level 3 quarantine event triggers this device-level response.
      *
      * @param event The composite event context payload.
      * @runs_on{sampler}
@@ -407,13 +593,10 @@ public:
                 hvacRelay.handle(RelayActuator::RELAY_OFF_COMMAND);
                 buzzer.handle(Buzzer::PLAY_TONE_COMMAND);
                 statusLed.handle(Led::TOGGLE_LED_COMMAND);
-                break;
-
-            default:
-                // Intermediate composite events from Level 1 or Level 2 may arrive
-                // if the chain does not consume them; log them for diagnostics.
                 Serial.println((String(PHARMA_CLEAN_ROOM_LOG_PREFIX) +
-                    " Composite event received: " + event.identifier).c_str());
+                    " Alarm active: " + (buzzer.isActive() ? "yes" : "no")).c_str());
+                break;
+            default:
                 break;
         }
     }
@@ -426,9 +609,10 @@ void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
 
     pharmaCleanRoomDevice = new PharmaceuticalCleanRoom(
-        PTH_SENSOR_PIN,
+        PTH_SENSOR_SOURCE_ID,
         DHT_SENSOR_PIN,
-        GAS_SENSOR_PIN,
+        GAS_SENSOR_ANALOG_PIN,
+        GAS_SENSOR_DIGITAL_PIN,
         DOOR_SENSOR_PIN,
         HVAC_RELAY_PIN,
         BUZZER_PIN,
@@ -443,7 +627,6 @@ void setup() {
 }
 
 void loop() {
-    // All event handling is interrupt-driven; main loop remains idle.
-    // vTaskDelay clarifies that this loop yields to FreeRTOS — the device is loopless.
+    // Sensor sampling and event handling run asynchronously; this loop yields to FreeRTOS.
     vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_DELAY_IN_MILLISECONDS));
 }
