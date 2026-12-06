@@ -89,7 +89,8 @@ bool EnvironmentalGasSensor::configureGasMeasurement() {
 
 bool EnvironmentalGasSensor::triggerMeasurement() {
     const uint8_t controlMeasurement = static_cast<uint8_t>(
-        (BME_OSRS_TEMP_16 << 5) | (BME_OSRS_PRESS_16 << 2) | BME680_MODE_FORCED);
+        (BME_TEMPERATURE_OVERSAMPLING_X16 << 5) |
+        (BME_PRESSURE_OVERSAMPLING_X16 << 2) | BME680_MODE_FORCED);
     return writeRegister(BME680_REGISTER_CTRL_MEAS, controlMeasurement);
 }
 
@@ -281,7 +282,7 @@ float EnvironmentalGasSensor::compensateGasResistance(const uint16_t rawGasResis
 void EnvironmentalGasSensor::processEvent(Event& event) {
     if (event.identifier == MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) {
         if (!initialized) {
-            event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+            event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
             return;
         }
 
@@ -289,12 +290,12 @@ void EnvironmentalGasSensor::processEvent(Event& event) {
             if (!triggerMeasurement()) {
                 reportReadFailure(event);
                 if (event.identifier != SENSOR_FAULT_EVENT_IDENTIFIER) {
-                    event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+                    event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
                 }
                 return;
             }
             measurementPending = true;
-            event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+            event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
             return;
         }
 
@@ -306,7 +307,7 @@ void EnvironmentalGasSensor::processEvent(Event& event) {
         if (!rawDataRead) {
             reportReadFailure(event);
             if (event.identifier != SENSOR_FAULT_EVENT_IDENTIFIER) {
-                event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+                event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
             }
             return;
         }
@@ -314,7 +315,7 @@ void EnvironmentalGasSensor::processEvent(Event& event) {
         if (!gasMeasurementValid) {
             reportReadFailure(event);
             if (event.identifier != SENSOR_FAULT_EVENT_IDENTIFIER) {
-                event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+                event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
             }
             return;
         }
@@ -322,7 +323,7 @@ void EnvironmentalGasSensor::processEvent(Event& event) {
         if (!triggerMeasurement()) {
             reportReadFailure(event);
             if (event.identifier != SENSOR_FAULT_EVENT_IDENTIFIER) {
-                event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+                event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
             }
             return;
         }
@@ -365,7 +366,7 @@ void EnvironmentalGasSensor::processEvent(Event& event) {
             event.sourceId = pin;
         } else {
             reportReadSuccess(event);
-            event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+            event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
         }
         return;
     }
