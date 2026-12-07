@@ -1,18 +1,17 @@
 /**
  * @file CropMonitoringStation.ino
- * @brief Battery-powered crop monitoring station with light sleep for energy efficiency.
+ * @brief Crop monitoring station with tickless sampling of environmental sensors.
  *
  * Monitors soil moisture, air temperature/humidity, and sunlight intensity in agricultural
- * fields. Uses ESP32 light sleep between sensor samples to reduce power consumption,
- * enabling months of battery operation. Three sensors with different sampling intervals
- * demonstrate the per-slot scheduler's tickless mode.
+ * fields. Configures ESP32 light sleep between sensor samples and demonstrates the per-slot
+ * scheduler's tickless mode with three different sampling intervals.
  *
  * @par Modest IoT Nano Framework aspects illustrated:
  * - `Device` base class with `PowerMode::Tickless` for ESP32 light sleep
  * - `SoilMoistureSensor` (analog), `DhtSensor` (digital), `DigitalLightIntensitySensor` (I2C)
  * - Per-slot scheduler with staggered sampling intervals (30s, 60s, 120s)
  * - `ticksUntilNextDue()` for optimal sleep duration calculation
- * - `TelemetryPackage` subclass with custom `serialize()` for JSON schema
+ * - `TelemetryPackage` subclass with a custom `write()` implementation for JSON fields
  * - `MqttGatewayClient` for cloud telemetry publishing
  * - `WiFiConnectivityDriver` for WiFi link management
  * - `JSON_KEY_*` constants for telemetry serialization
@@ -28,14 +27,26 @@
 //@{
 // Static constants for constructor defaults, allowing use before class declaration.
 
-/** @brief Default soil moisture sampling interval in milliseconds. */
-static const unsigned long DEFAULT_SOIL_SAMPLING_INTERVAL_IN_MILLISECONDS = 30000UL;
+/** @brief Soil-moisture sampling interval in milliseconds. */
+#if defined(CROP_MONITORING_WOKWI_SIMULATION)
+static const unsigned long SOIL_SAMPLING_INTERVAL_IN_MILLISECONDS = 2000UL;
+#else
+static const unsigned long SOIL_SAMPLING_INTERVAL_IN_MILLISECONDS = 30000UL;
+#endif
 
-/** @brief Default air temperature/humidity sampling interval in milliseconds. */
-static const unsigned long DEFAULT_AIR_SAMPLING_INTERVAL_IN_MILLISECONDS = 60000UL;
+/** @brief Air temperature/humidity sampling interval in milliseconds. */
+#if defined(CROP_MONITORING_WOKWI_SIMULATION)
+static const unsigned long AIR_SAMPLING_INTERVAL_IN_MILLISECONDS = 4000UL;
+#else
+static const unsigned long AIR_SAMPLING_INTERVAL_IN_MILLISECONDS = 60000UL;
+#endif
 
-/** @brief Default light intensity sampling interval in milliseconds. */
-static const unsigned long DEFAULT_LIGHT_SAMPLING_INTERVAL_IN_MILLISECONDS = 120000UL;
+/** @brief Light-intensity sampling interval in milliseconds. */
+#if defined(CROP_MONITORING_WOKWI_SIMULATION)
+static const unsigned long LIGHT_SAMPLING_INTERVAL_IN_MILLISECONDS = 8000UL;
+#else
+static const unsigned long LIGHT_SAMPLING_INTERVAL_IN_MILLISECONDS = 120000UL;
+#endif
 
 /** @brief Default hardware timer channel index. */
 static const uint8_t DEFAULT_TIMER_CHANNEL = 0;
@@ -44,11 +55,13 @@ static const uint8_t DEFAULT_TIMER_CHANNEL = 0;
 static const int SAMPLER_QUEUE_LENGTH = 5;
 /** @brief Shared I2C bus configuration for the BH1750 light sensor. */
 static const I2cBusConfiguration CROP_MONITORING_I2C_CONFIGURATION{-1, -1, 100000};
+/** @brief Log prefix for all CropMonitoringStation serial output. */
+static const char* CROP_MONITORING_LOG_PREFIX = "[CropMonitoringStation]";
 //@} // Default Configuration Constants
 
 /** @name Telemetry JSON Keys */
 //@{
-/** @brief JSON key for soil moisture percentage. */
+/** @brief JSON key for the soil-moisture sensor's raw ADC reading. */
 #define JSON_KEY_SOIL_MOISTURE "soilMoisture"
 /** @brief JSON key for air temperature in Celsius. */
 #define JSON_KEY_AIR_TEMPERATURE_IN_CELSIUS "airTemperatureInCelsius"
@@ -101,12 +114,12 @@ class CropMonitoringTelemetryPackage : public TelemetryPackage {
 //@{
 
 /**
- * @brief Implements a battery-powered crop monitoring station with light sleep support.
+ * @brief Implements a crop monitoring station with tickless sensor scheduling.
  *
  * This class extends the `Device` base class to manage three sensors (soil moisture,
  * air temperature/humidity, and sunlight intensity). It demonstrates tickless scheduling
- * where the ESP32 enters light sleep between sensor samples, reducing power consumption.
- * Telemetry readings are published via MQTT on each sensor event.
+ * where the ESP32 is configured to enter light sleep between sensor samples. Telemetry
+ * readings are queued for MQTT publishing on each sensor event.
  *
  * The device wakes from light sleep when the hardware timer alarm fires,
  * reads the due sensor(s), publishes a unified telemetry record via MQTT,
@@ -183,21 +196,6 @@ public:
 
     public:
     /**
-     * @brief A localized event identifier for soil moisture data readings.
-     */
-    static const int SOIL_MOISTURE_EVENT_IDENTIFIER = 100;
-
-    /**
-     * @brief A localized event identifier for air temperature/humidity readings.
-     */
-    static const int AIR_TEMPERATURE_EVENT_IDENTIFIER = 101;
-
-    /**
-     * @brief A localized event identifier for sunlight intensity readings.
-     */
-    static const int LIGHT_INTENSITY_EVENT_IDENTIFIER = 102;
-
-    /**
      * @brief Constructs a new CropMonitoringStation application instance.
      *
      * Initializes the device with multiple sensors at different sampling intervals,
@@ -215,9 +213,9 @@ public:
         int soilSensorPin,
         int dhtSensorPin,
         MqttGatewayClient& client,
-        unsigned long soilSamplingIntervalInMilliseconds = DEFAULT_SOIL_SAMPLING_INTERVAL_IN_MILLISECONDS,
-        unsigned long airSamplingIntervalInMilliseconds = DEFAULT_AIR_SAMPLING_INTERVAL_IN_MILLISECONDS,
-        unsigned long lightSamplingIntervalInMilliseconds = DEFAULT_LIGHT_SAMPLING_INTERVAL_IN_MILLISECONDS,
+        unsigned long soilSamplingIntervalInMilliseconds = SOIL_SAMPLING_INTERVAL_IN_MILLISECONDS,
+        unsigned long airSamplingIntervalInMilliseconds = AIR_SAMPLING_INTERVAL_IN_MILLISECONDS,
+        unsigned long lightSamplingIntervalInMilliseconds = LIGHT_SAMPLING_INTERVAL_IN_MILLISECONDS,
         uint8_t timerChannel = DEFAULT_TIMER_CHANNEL)
     : Device(soilSamplingIntervalInMilliseconds, timerChannel),
     i2cBus(),
@@ -230,10 +228,13 @@ public:
                 DigitalLightIntensitySensor::DEFAULT_LIGHT_DETECTED_THRESHOLD_IN_LUX, this),
     gatewayClient(client)
     {
-        // Configure tickless power mode for low-power operation
-        // In this mode, the hardware timer uses one-shot alarms and the CPU
-        // enters light sleep between sensor samples
+        // Configure the physical-device power mode. Wokwi builds use the periodic
+        // timer because its light-sleep wake path is not reliable for this example.
+#if defined(CROP_MONITORING_WOKWI_SIMULATION)
+        setPowerMode(PowerMode::Periodic);
+#else
         setPowerMode(PowerMode::Tickless);
+#endif
 
         // Set sampling intervals before registration so the scheduler uses the correct periods
         soilSensor.setSamplingIntervalInMilliseconds(soilSamplingIntervalInMilliseconds);
@@ -255,17 +256,18 @@ public:
             return false;
         }
 
-        // Register sensors
+        // Register sensor reads using the framework-wide measurement request event.
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        // Register the soil moisture sensor (most frequent: every 30s)
-        appendSensorToScheduler(&soilSensor, SOIL_MOISTURE_EVENT_IDENTIFIER, soilSamplingIntervalInMilliseconds, 0);
-
-        // Register the DHT air sensor (every 60s)
-        appendSensorToScheduler(&airSensor, AIR_TEMPERATURE_EVENT_IDENTIFIER, airSamplingIntervalInMilliseconds, 0);
-
-        // Register the light intensity sensor (least frequent: every 120s)
-        appendSensorToScheduler(&lightSensor, LIGHT_INTENSITY_EVENT_IDENTIFIER, lightSamplingIntervalInMilliseconds, 0);
+        if (!appendSensorToScheduler(&soilSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                     soilSamplingIntervalInMilliseconds, 0) ||
+            !appendSensorToScheduler(&airSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                     airSamplingIntervalInMilliseconds, 0) ||
+            !appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                     lightSamplingIntervalInMilliseconds, 0)) {
+            Serial.println("[CropMonitoringStation] Sensor scheduler registration failed.");
+            return false;
+        }
 
         // Launch internal background task workers with a small queue for battery operation
         return initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
@@ -277,9 +279,27 @@ public:
      * @runs_on{sampler}
      */
     void on(Event event) override {
-        // Package and queue a unified telemetry record for MQTT publishing.
-        // The record includes the latest readings from all three sensors,
-        // ensuring the MQTT payload always reflects the most current state.
+        if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER &&
+            event.sourceId == soilSensor.getPin()) {
+            Serial.printf("%s SENSOR=soil-moisture rawAdc=%d\n",
+                          CROP_MONITORING_LOG_PREFIX, soilSensor.getMoistureLevel());
+        } else if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER &&
+                   event.sourceId == airSensor.getPin()) {
+            Serial.printf("%s SENSOR=air temperature=%.1fC humidity=%.1f%%\n",
+                          CROP_MONITORING_LOG_PREFIX, airSensor.getTemperatureInCelsius(),
+                          airSensor.getRelativeHumidityInPercentage());
+        } else if (event.sourceId == lightSensor.getPin() &&
+                   event.identifier == DigitalLightIntensitySensor::LIGHT_DETECTED_EVENT_IDENTIFIER) {
+            Serial.printf("%s SENSOR=light classification=bright illuminance=%.1fLux\n",
+                          CROP_MONITORING_LOG_PREFIX, lightSensor.getIlluminanceInLux());
+        } else if (event.sourceId == lightSensor.getPin() &&
+                   event.identifier == DigitalLightIntensitySensor::LIGHT_ABSENT_EVENT_IDENTIFIER) {
+            Serial.printf("%s SENSOR=light classification=dark illuminance=%.1fLux\n",
+                          CROP_MONITORING_LOG_PREFIX, lightSensor.getIlluminanceInLux());
+        } else {
+            return;
+        }
+
         packageAndQueueTelemetrySnapshot();
 
         // The device will now enter light sleep until the next sample is due.
@@ -308,27 +328,6 @@ static const int SOIL_MOISTURE_SENSOR_PIN = 34;
 static const int DHT_SENSOR_PIN = 4;
 
 /**
- * @brief Soil moisture sampling interval in milliseconds.
- *
- * Set to 30 seconds for battery operation.
- */
-static const unsigned long SOIL_SAMPLING_INTERVAL_IN_MILLISECONDS = 30000;
-
-/**
- * @brief Air temperature/humidity sampling interval in milliseconds.
- *
- * Set to 60 seconds — DHT22 minimum is 2 seconds, but slower sampling saves power.
- */
-static const unsigned long AIR_SAMPLING_INTERVAL_IN_MILLISECONDS = 60000;
-
-/**
- * @brief Light intensity sampling interval in milliseconds.
- *
- * Set to 120 seconds — sunlight changes slowly, so infrequent sampling is sufficient.
- */
-static const unsigned long LIGHT_SAMPLING_INTERVAL_IN_MILLISECONDS = 120000;
-
-/**
  * @brief Hardware timer channel.
  */
 static const uint8_t TIMER_CHANNEL = 0;
@@ -342,12 +341,6 @@ static const unsigned long SERIAL_BAUD_RATE = 115200;
  * @brief Delay in the main loop when no work is pending.
  */
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
-
-/** @name Serial Output Configuration */
-//@{
-/** @brief Log prefix for all CropMonitoringStation serial output. */
-static const char* CROP_MONITORING_LOG_PREFIX = "[CropMonitoringStation]";
-//@} // Serial Output Configuration
 
 /** @name Network Configuration */
 //@{
@@ -436,6 +429,12 @@ void setup() {
     );
     if (!cropMonitoringApplication->start()) {
         Serial.println("[CropMonitoringStation] Startup failed; sampling and telemetry engine were not started.");
+        delete cropMonitoringApplication;
+        cropMonitoringApplication = nullptr;
+        delete gatewayClient;
+        gatewayClient = nullptr;
+        delete transportDriver;
+        transportDriver = nullptr;
     }
 }
 

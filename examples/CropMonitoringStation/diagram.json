@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "chip-soil-moisture-sensor", "id": "soil", "top": -120, "left": -255, "attrs": { "outputVoltage": "0" } },
+    { "type": "wokwi-dht22", "id": "dht", "top": 135, "left": -255, "attrs": { "temperature": "24", "humidity": "45" } },
+    { "type": "chip-bh1750", "id": "light", "top": -15, "left": 265, "attrs": { "lux": "5", "available": "1" } }
+  ],
+  "connections": [
+    [ "soil:AO", "esp:D34", "orange", [ "h120", "v45", "h85" ] ],
+    [ "soil:VCC", "esp:3V3", "red", [ "h145", "v25", "h90" ] ],
+    [ "soil:GND", "esp:GND.1", "black", [ "h170", "v5", "h75" ] ],
+    [ "dht:SDA", "esp:D4", "green", [ "h110", "v-35", "h85" ] ],
+    [ "dht:VCC", "esp:3V3", "red", [ "h130", "v-55", "h70" ] ],
+    [ "dht:GND", "esp:GND.2", "black", [ "h150", "v-75", "h60" ] ],
+    [ "light:SDA", "esp:D21", "green", [ "h-90", "v35", "h-95" ] ],
+    [ "light:SCL", "esp:D22", "blue", [ "h-110", "v55", "h-80" ] ],
+    [ "light:VCC", "esp:3V3", "red", [ "h-130", "v-70", "h-75" ] ],
+    [ "light:GND", "esp:GND.1", "black", [ "h-150", "v-90", "h-65" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

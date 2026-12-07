@@ -1,0 +1,12 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/CropMonitoringStation.ino.merged.bin"
+elf = "build/wokwi/CropMonitoringStation.ino.elf"
+
+[[chip]]
+name = "soil-moisture-sensor"
+binary = "../common/chips/soil-moisture-sensor/soil-moisture-sensor.chip.wasm"
+
+[[chip]]
+name = "bh1750"
+binary = "../common/chips/bh1750/bh1750.chip.wasm"
