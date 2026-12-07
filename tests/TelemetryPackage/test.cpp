@@ -2,6 +2,7 @@
 #include "Device.h"
 #include "DiagnosticsTelemetryPackage.h"
 #include "JsonTelemetryWriter.h"
+#include "../../examples/HomeSecurityDevice/SecurityTelemetryPackages.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -47,46 +48,6 @@ public:
         writer.field("gasPpm", this->gasConcentrationInPpm);
         writer.field("gasDetected", this->gasDetected);
         writer.field("sensorMode", this->operatingMode);
-    }
-};
-
-// Telemetry packages from HomeSecurityDevice example (W32 high-priority lane)
-class SecurityStatusTelemetryPackage : public TelemetryPackage {
-private:
-    bool doorOpen;
-    bool motionDetected;
-    bool waterLeak;
-
-public:
-    SecurityStatusTelemetryPackage(bool door, bool motion, bool leak)
-        : doorOpen(door),
-          motionDetected(motion),
-          waterLeak(leak) {}
-
-    ~SecurityStatusTelemetryPackage() override = default;
-
-    void write(TelemetryWriter& writer) const override {
-        writer.field("doorOpen", this->doorOpen);
-        writer.field("motionDetected", this->motionDetected);
-        writer.field("waterLeak", this->waterLeak);
-    }
-};
-
-class SecurityAlertTelemetryPackage : public TelemetryPackage {
-private:
-    const char* alertType;
-    bool alertState;
-
-public:
-    SecurityAlertTelemetryPackage(const char* type, bool state)
-        : alertType(type),
-          alertState(state) {}
-
-    ~SecurityAlertTelemetryPackage() override = default;
-
-    void write(TelemetryWriter& writer) const override {
-        writer.field("alertType", this->alertType);
-        writer.field("waterLeak", this->alertState);
     }
 };
 
@@ -322,7 +283,7 @@ public:
         packet.setEnvelopeMetadata(100, 1);
         String json = packet.toJsonString();
 
-        std::string expected = "{\"timestamp\":100,\"sequence\":1,\"doorOpen\":true,\"motionDetected\":false,\"waterLeak\":false}";
+        std::string expected = "{\"timestamp\":100,\"sequence\":1,\"schemaVersion\":\"1.0\",\"doorOpen\":true,\"motionDetected\":false,\"waterLeak\":false}";
         assert(json == expected);
         assert(!packet.isHighPriority());
         std::printf("  SecurityStatus routine telemetry: PASS\n");
@@ -337,7 +298,7 @@ public:
         packet.markAsHighPriority();
         String json = packet.toJsonString();
 
-        std::string expected = "{\"timestamp\":200,\"sequence\":2,\"priority\":\"high\",\"alertType\":\"water_leak\",\"waterLeak\":true}";
+        std::string expected = "{\"timestamp\":200,\"sequence\":2,\"priority\":\"high\",\"schemaVersion\":\"1.0\",\"alertType\":\"water_leak\",\"waterLeak\":true}";
         assert(json == expected);
         assert(packet.isHighPriority());
         std::printf("  SecurityAlert high-priority telemetry: PASS\n");
@@ -352,7 +313,7 @@ public:
         // markAsHighPriority() not called — no priority field
         String json = packet.toJsonString();
 
-        std::string expected = "{\"timestamp\":300,\"sequence\":3,\"alertType\":\"door_opened\",\"waterLeak\":true}";
+        std::string expected = "{\"timestamp\":300,\"sequence\":3,\"schemaVersion\":\"1.0\",\"alertType\":\"door_opened\",\"doorOpen\":true}";
         assert(json == expected);
         assert(!packet.isHighPriority());
         assert(std::string(json).find("priority") == std::string::npos);
