@@ -14,6 +14,7 @@ PulseSensor::PulseSensor(const int analogInputGpioPin, EventHandler* parentHandl
       cachedBeatsPerMinute(0),
       sampleSignalValue(0),
       lastBeatTimestamp(0),
+      hasPreviousHeartbeat(false),
       searchForHeartbeat(false),
       runningSignalPeak(DEFAULT_STABILIZATION_PEAK_BASELINE),
       runningSignalTrough(DEFAULT_STABILIZATION_PEAK_BASELINE),
@@ -46,22 +47,28 @@ void PulseSensor::processEvent(Event& event) {
             if ((sampleSignalValue > adaptiveThresholdValue) && !searchForHeartbeat && (totalSignalAmplitude > HEARTBEAT_IGNITION_MINIMUM_AMPLITUDE)) {
                 
                 searchForHeartbeat = true;
-                unsigned long localizedTimeDeltaInMilliseconds = currentTimestamp - lastBeatTimestamp;
+                const unsigned long previousBeatTimestamp = lastBeatTimestamp;
                 lastBeatTimestamp = currentTimestamp;
 
-                // Derive Beats Per Minute calculation based on millisecond window durations
-                int calculatedBeatsPerMinute = static_cast<int>(MILLISECONDS_PER_MINUTE_COEFFICIENT / localizedTimeDeltaInMilliseconds);
-                
-                // Enforce safety boundary checks via physiological threshold constants
-                if (calculatedBeatsPerMinute > MINIMUM_PHYSIOLOGICAL_HEART_RATE_BPM && 
-                    calculatedBeatsPerMinute < MAXIMUM_PHYSIOLOGICAL_HEART_RATE_BPM) 
-                {
-                    if (calculatedBeatsPerMinute != cachedBeatsPerMinute) {
-                        cachedBeatsPerMinute = calculatedBeatsPerMinute;
-                        
-                        // MUTATION: Transition the request into the framework's standard read notification
-                        event = DATA_READ_EVENT;
-                        return;
+                if (!hasPreviousHeartbeat) {
+                    hasPreviousHeartbeat = true;
+                } else {
+                    const unsigned long localizedTimeDeltaInMilliseconds = currentTimestamp - previousBeatTimestamp;
+
+                    // Derive Beats Per Minute calculation based on millisecond window durations
+                    const int calculatedBeatsPerMinute = static_cast<int>(
+                        MILLISECONDS_PER_MINUTE_COEFFICIENT / localizedTimeDeltaInMilliseconds);
+
+                    // Enforce safety boundary checks via physiological threshold constants
+                    if (calculatedBeatsPerMinute > MINIMUM_PHYSIOLOGICAL_HEART_RATE_BPM &&
+                        calculatedBeatsPerMinute < MAXIMUM_PHYSIOLOGICAL_HEART_RATE_BPM) {
+                        if (calculatedBeatsPerMinute != cachedBeatsPerMinute) {
+                            cachedBeatsPerMinute = calculatedBeatsPerMinute;
+
+                            // MUTATION: Transition the request into the framework's standard read notification
+                            event = Event(DATA_READ_EVENT_IDENTIFIER, pin);
+                            return;
+                        }
                     }
                 }
             }
