@@ -42,6 +42,10 @@ The shared `pir-motion-sensor` chip drives its `OUT` pin HIGH or LOW from a
 scenario-controlled motion value. It does not model infrared detection, range,
 hold time, or PIR disconnection faults.
 
+The shared `soil-moisture-sensor` chip exposes an `outputVoltage` control from
+0 to 3.3 V and drives that value on its analog output. It tests firmware ADC
+processing only; it does not model soil, probe characteristics, or calibration.
+
 Wokwi calls `chip_init()` for every part instance. Keep mutable pin, control,
 timer, and callback state in storage owned by that instance, and pass its pointer
 through the relevant API `user_data` field; one mutable global state will cause
