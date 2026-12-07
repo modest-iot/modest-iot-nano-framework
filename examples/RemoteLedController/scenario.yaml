@@ -1,0 +1,65 @@
+name: RemoteLedController broker-backed command integration
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[RemoteLedController] RGB_OUTPUT active=ON red=255 green=165 blue=0"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0
+  - wait-serial: "[RemoteLedController] Remote LED controller online. Awaiting cloud commands."
+  - wait-serial: "MQTT_COMMAND_SUBSCRIPTION_READY topic=modest-iot/remote-led-controller/"
+  - wait-serial: "[RemoteLedController] Cloud command -> LED set to RED"
+  - wait-serial: "[RemoteLedController] RGB_OUTPUT active=ON red=255 green=0 blue=0"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0
+  - wait-serial: "[RemoteLedController] Cloud command -> LED brightness adjusted to 128"
+  - wait-serial: "[RemoteLedController] RGB_OUTPUT active=ON red=128 green=0 blue=0"
+  - wait-serial: "[RemoteLedController] Cloud command -> LED set to GREEN"
+  - wait-serial: "[RemoteLedController] RGB_OUTPUT active=ON red=0 green=255 blue=0"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0
+  - wait-serial: "[RemoteLedController] Cloud command -> LED turned ON"
+  - wait-serial: "[RemoteLedController] RGB_OUTPUT active=ON red=0 green=255 blue=0"
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 1
+  - wait-serial: "[RemoteLedController] Cloud command -> LED turned OFF"
+  - wait-serial: "[RemoteLedController] RGB_OUTPUT active=OFF red=0 green=0 blue=0"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0
