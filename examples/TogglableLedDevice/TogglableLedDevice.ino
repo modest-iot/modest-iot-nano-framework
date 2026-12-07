@@ -26,6 +26,9 @@ static const unsigned long SERIAL_BAUD_RATE = 115200;
 /** @brief Delay in the main loop when no work is pending. */
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 
+/** @brief Interrupt on both button press and release transitions. */
+static const int BUTTON_INTERRUPT_MODE = CHANGE;
+
 /** @name Serial Output Configuration */
 //@{
 /** @brief Log prefix for all TogglableLedDevice serial output. */
@@ -54,16 +57,18 @@ public:
     toggleLedButton(buttonPin, 200, this), // Pass pin, 200ms debounce window, and parent context
     statusLed(ledPin, false, this)              // Pass pin, false initial active state, and parent context
     {
-        // 1. Register the button for interrupt-driven operation (FALLING edge).
-        // The GPIO interrupt fires on button press, and the sampler task handles
-        // debouncing via processEvent(). This eliminates polling latency.
+        // Register both button edges so processEvent() can track release as well as press.
+        // The button sensor emits a press event only after a debounced LOW transition.
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToTriggeringScheduler(&toggleLedButton,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          FALLING);
+        if (appendSensorToTriggeringScheduler(&toggleLedButton,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              BUTTON_INTERRUPT_MODE) == 0) {
+            Serial.println("[TogglableLedDevice] Button interrupt registration failed.");
+            return;
+        }
 
-        // 2. Launch internal background task workers with a safe queue boundary depth of 5
+        // Launch internal background task workers with a bounded queue depth of 5.
         if (!initializeAsynchronousEngine(5)) {
             return;
         }
@@ -94,7 +99,7 @@ public:
 
 // Clean configuration canvas constants aligned perfectly with member variable naming
 static const int     TOGGLE_BUTTON_PIN  = 26; // Mapped pushbutton GPIO
-static const int     STATUS_LED_PIN     = 27;  // Onboard ESP32 diagnostic blue LED
+static const int     STATUS_LED_PIN     = 27; // External status LED GPIO
 static const uint8_t CORE_TIMER_CHANNEL = 0;
 
 static TogglableLedDevice* togglableLedApplication = nullptr;
@@ -109,6 +114,8 @@ void setup() {
 
     if (!togglableLedApplication->isAsynchronousEngineStarted()) {
         Serial.println("[TogglableLedDevice] Engine startup failed; toggle control was not started.");
+        delete togglableLedApplication;
+        togglableLedApplication = nullptr;
         return;
     }
     Serial.println((String(TOGGLABLE_LED_DEVICE_LOG_PREFIX) + " Loop-less interactive toggle node active.").c_str());
