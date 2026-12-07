@@ -16,7 +16,7 @@ Compile the ESP32 firmware and custom chip from the repository root:
 
 ```sh
 arduino-cli compile --fqbn esp32:esp32:esp32 --library . --build-path examples/SmartGreenhouseDevice/build/wokwi examples/SmartGreenhouseDevice/SmartGreenhouseDevice.ino
-wokwi-cli chip compile examples/SmartGreenhouseDevice/chips/soil-moisture-sensor.chip.c -o examples/SmartGreenhouseDevice/chips/soil-moisture-sensor.chip.wasm
+wokwi-cli chip compile examples/common/chips/soil-moisture-sensor/soil-moisture-sensor.chip.c -o examples/common/chips/soil-moisture-sensor/soil-moisture-sensor.chip.wasm
 ```
 
 Run the scenario from this directory:
