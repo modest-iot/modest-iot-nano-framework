@@ -1,0 +1,4 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/ClimateDataUploader.ino.merged.bin"
+elf = "build/wokwi/ClimateDataUploader.ino.elf"
