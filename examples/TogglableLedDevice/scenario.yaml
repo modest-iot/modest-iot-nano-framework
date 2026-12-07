@@ -24,6 +24,7 @@ steps:
       part-id: esp
       name: D27
       value: 1
+  - delay: 250ms
   - set-control:
       part-id: button
       name: pressed
@@ -46,6 +47,7 @@ steps:
       part-id: esp
       name: D27
       value: 0
+  - delay: 250ms
   - set-control:
       part-id: button
       name: pressed
