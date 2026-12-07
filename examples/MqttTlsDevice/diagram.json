@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "chip-bme280", "id": "bme", "top": -45, "left": 255, "attrs": {} }
+  ],
+  "connections": [
+    [ "bme:SDA", "esp:D21", "green", [ "h-30", "v75", "h-170" ] ],
+    [ "bme:SCL", "esp:D22", "blue", [ "h-45", "v95", "h-170" ] ],
+    [ "bme:VCC", "esp:3V3", "red", [ "h-60", "v115", "h-150" ] ],
+    [ "bme:GND", "esp:GND.2", "black", [ "h-75", "v135", "h-150" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}
