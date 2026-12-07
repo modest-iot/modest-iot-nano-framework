@@ -41,6 +41,7 @@
 
 #include <Arduino.h>
 #include <cstdint>
+#define MODEST_LOG_LEVEL MODEST_LOG_LEVEL_INFO
 #include "ModestIoT.h"
 
 /** @brief Log tag for this device component. */
@@ -166,6 +167,9 @@ public:
         appendToBothSchedulers(&vibrationSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
         appendSensorToScheduler(&tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
 
+        // Establish the HX711 zero before the engine attaches its data-ready interrupt.
+        vibrationSensor.tare();
+
         if (!initializeAsynchronousEngine(config)) {
             return;
         }
@@ -188,11 +192,19 @@ public:
         if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
             sampleCount++;
 
-            float vibration = vibrationSensor.getWeightInGrams();
-            float temperature = tempSensor.getTemperatureInCelsius();
+            const float vibration = vibrationSensor.getWeightInGrams();
+            const bool temperatureIsFresh = tempSensor.getDataValidity(
+                tempSensor.getSamplingIntervalInMilliseconds()) == Sensor::DataValidity::Fresh;
 
-            MIOT_LOG_I(EQUIP_HEALTH_LOG_TAG, "Sample #%lu -> Vibration: %.2f g, Temp: %.1f°C",
-                       sampleCount, vibration, temperature);
+            if (temperatureIsFresh) {
+                const float temperature = tempSensor.getTemperatureInCelsius();
+                MIOT_LOG_I(EQUIP_HEALTH_LOG_TAG, "Sample #%lu -> Vibration: %.2f g, Temp: %.1f°C",
+                           sampleCount, vibration, temperature);
+            } else {
+                MIOT_LOG_I(EQUIP_HEALTH_LOG_TAG,
+                           "Sample #%lu -> Vibration: %.2f g, Temperature unavailable or stale",
+                           sampleCount, vibration);
+            }
 
             // Check for abnormal vibration levels
             if (vibration > VIBRATION_WARNING_THRESHOLD_IN_GRAMS) {
@@ -223,10 +235,8 @@ public:
         Device::setFirmwareVersion("EHM-600 FW 1.0.0");
         MIOT_LOG_I(EQUIP_HEALTH_LOG_TAG, "Equipment health monitor starting...");
 
-        vibrationSensor.tare();
         if (vibrationSensor.getWeightInGrams() < 0.0f) {
-            MIOT_LOG_W(EQUIP_HEALTH_LOG_TAG, "Load cell amplifier may need recalibration on pin %d",
-                       vibrationSensor.getSignalGpioPin());
+            MIOT_LOG_W(EQUIP_HEALTH_LOG_TAG, "Load cell amplifier may need recalibration");
         }
 
         Serial.println((String(EQUIPMENT_HEALTH_LOG_PREFIX) + " Equipment health monitor online.").c_str());
@@ -242,7 +252,7 @@ public:
 
 static const int VIBRATION_SENSOR_DATA_PIN   = 34; ///< GPIO pin for HX711 Data (DOUT).
 static const int VIBRATION_SENSOR_CLOCK_PIN  = 32; ///< GPIO pin for HX711 Clock (PD_SCK).
-static const int TEMPERATURE_SENSOR_PIN      = 4;  ///< GPIO pin for DHT22 data line.
+static const int TEMPERATURE_SENSOR_PIN      = 27; ///< GPIO pin for DHT22 data line.
 
 static const unsigned long SAMPLING_INTERVAL_IN_MILLISECONDS = 2000;
 static const uint8_t HARDWARE_TIMER_CHANNEL_INDEX = 0;
