@@ -38,6 +38,7 @@ private:
     std::atomic<uint32_t> sendsFailedCount; ///< Failed telemetry transmissions.
     bool lastTelemetryFailurePermanent; ///< True when the last telemetry packet cannot succeed on retry.
     std::atomic<uint32_t> commandsRejectedCount; ///< Incoming commands rejected by the target device.
+    std::atomic<bool> commandSubscriptionReady; ///< True after the broker accepts the command subscription.
     bool firstFailureLogged; ///< Tracks whether the first failure warning was emitted.
 
     static constexpr size_t MAX_TELEMETRY_PAYLOAD_SIZE = 512; ///< Maximum serialized payload size in bytes.
@@ -151,6 +152,12 @@ public:
      * @return `true` if connected to broker and ready for publishing.
      */
     [[nodiscard]] bool isConnected() override;
+
+    /**
+     * @brief Reports whether the broker accepted the inbound command subscription.
+     * @return True only after a successful subscribe acknowledgement for the configured topic.
+     */
+    [[nodiscard]] bool isCommandSubscriptionReady() const;
 
     /**
      * @brief Returns the last error code from the MQTT client.

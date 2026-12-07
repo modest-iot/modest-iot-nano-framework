@@ -53,6 +53,7 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
       sendsFailedCount(0),
       lastTelemetryFailurePermanent(false),
       commandsRejectedCount(0),
+      commandSubscriptionReady(false),
       firstFailureLogged(false),
       serializationBuffer{},
       targetDevice(targetDev),
@@ -86,6 +87,7 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
       sendsFailedCount(0),
       lastTelemetryFailurePermanent(false),
       commandsRejectedCount(0),
+      commandSubscriptionReady(false),
       firstFailureLogged(false),
       serializationBuffer{},
       targetDevice(nullptr),
@@ -101,12 +103,15 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
 void MqttGatewayClient::ensureBrokerSessionConnection() {
     // If the network interface state is broken, do not attempt a broker connection
     if (!communicationTransportDriver.canTransmit()) {
+        commandSubscriptionReady.store(false, std::memory_order_release);
         return;
     }
 
     if (mqttClient.connected()) {
         return;
     }
+
+    commandSubscriptionReady.store(false, std::memory_order_release);
 
     // Rate-limit connection attempts to avoid blocking the network task during outages
     if (const unsigned long currentTimestamp = millis(); lastReconnectAttemptTimestamp == 0 ||
@@ -127,6 +132,7 @@ void MqttGatewayClient::ensureBrokerSessionConnection() {
 
 void MqttGatewayClient::service() {
     if (!communicationTransportDriver.canTransmit()) {
+        commandSubscriptionReady.store(false, std::memory_order_release);
         communicationTransportDriver.connect();
         return;
     }
@@ -144,6 +150,10 @@ void MqttGatewayClient::loop() {
 
 bool MqttGatewayClient::isConnected() {
     return communicationTransportDriver.isConnected() && mqttClient.connected();
+}
+
+bool MqttGatewayClient::isCommandSubscriptionReady() const {
+    return commandSubscriptionReady.load(std::memory_order_acquire);
 }
 
 int MqttGatewayClient::getClientState() {
@@ -282,7 +292,9 @@ void MqttGatewayClient::subscribeToTopic() {
         return;
     }
 
+    commandSubscriptionReady.store(false, std::memory_order_release);
     if (mqttClient.subscribe(subscribeTopic, subscribeQoS)) {
+        commandSubscriptionReady.store(true, std::memory_order_release);
         MODEST_LOG_I(LOG_TAG, "Subscribed to topic: %s", subscribeTopic);
     } else {
         MODEST_LOG_W(LOG_TAG, "Failed to subscribe to topic: %s", subscribeTopic);
