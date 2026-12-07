@@ -468,7 +468,9 @@ run_test "test_Device" \
     tests/fakes/ArduinoFake.cpp \
     src/Sensor.cpp \
     src/Actuator.cpp \
+    src/Button.cpp \
     src/Device.cpp \
+    src/Led.cpp \
     src/SamplingScheduler.cpp \
     src/JsonTelemetryWriter.cpp \
     src/JsonParser.cpp \
