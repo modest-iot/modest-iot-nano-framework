@@ -647,7 +647,9 @@ add_executable(test_Device
         tests/Device/test.cpp
         src/Sensor.cpp
         src/Actuator.cpp
+        src/Button.cpp
         src/Device.cpp
+        src/Led.cpp
         src/SamplingScheduler.cpp
         src/JsonTelemetryWriter.cpp
         src/JsonParser.cpp
