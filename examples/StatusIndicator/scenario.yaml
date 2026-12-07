@@ -1,0 +1,24 @@
+name: StatusIndicator timer-driven LED transitions
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[StatusIndicator] Loop-less, event-driven command routing active."
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0
+  - wait-serial: "[StatusIndicator] Timer event caught -> LED toggle dispatched."
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 1
+  - wait-serial: "[StatusIndicator] Timer event caught -> LED toggle dispatched."
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 0
+  - wait-serial: "[StatusIndicator] Timer event caught -> LED toggle dispatched."
+  - expect-pin:
+      part-id: esp
+      name: D27
+      value: 1
