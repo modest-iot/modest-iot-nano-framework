@@ -10,7 +10,7 @@ This example toggles a local LED from an interrupt-driven pushbutton without pol
 
 ## Wokwi simulation
 
-The circuit uses a native pushbutton on GPIO26 and an external LED on GPIO27 through a 220 Ω series resistor. The scenario checks the initial released/off state, two press/release cycles, and that releasing the button does not toggle the LED. The simulated button has bounce disabled so transitions are deterministic; this does not model real contact bounce.
+The circuit uses a native pushbutton on GPIO26 and an external LED on GPIO27 through a 220 Ω series resistor. The scenario checks the initial released/off state, two press/release cycles, and that releasing the button does not toggle the LED; it holds each state for at least 250 ms to exceed the configured 200 ms debounce interval. The simulated button has bounce disabled so transitions are deterministic; this does not model real contact bounce.
 
 Build the sketch from the repository root:
 
