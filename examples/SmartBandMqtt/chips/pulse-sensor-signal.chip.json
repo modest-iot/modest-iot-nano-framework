@@ -1,0 +1,15 @@
+{
+  "name": "Pulse Sensor Signal",
+  "author": "Modest IoT Nano Framework",
+  "pins": [ "VCC", "GND", "OUT" ],
+  "controls": [
+    {
+      "id": "beatIntervalMilliseconds",
+      "label": "Beat interval (ms)",
+      "type": "range",
+      "min": 500,
+      "max": 1500,
+      "step": 50
+    }
+  ]
+}
