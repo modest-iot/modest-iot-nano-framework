@@ -65,6 +65,11 @@ public:
     }
 
 protected:
+    DeliveryDisposition dispatchQueuedTelemetryData(
+        const TelemetryPackage*) const override {
+        return DeliveryDisposition::RetryableFailure;
+    }
+
     DeepSleepDecision prepareForDeepSleep() override {
         ++preparationCalls;
         fakeMicros += hookDurationMicros;
