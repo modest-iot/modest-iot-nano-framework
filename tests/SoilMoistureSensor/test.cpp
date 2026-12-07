@@ -43,15 +43,15 @@ int main() {
     // Test 2: First reading always emits DATA_READ_EVENT
     {
         TestableSoilMoistureSensor sensor(34);
-        fakeAnalogRead[34] = 500;
+        fakeAnalogRead[34] = 0;
 
         Event event(Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
         sensor.processEvent(event);
 
         assert(event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
         assert(event.sourceId == 34);
-        assert(sensor.getMoistureLevel() == 500);
-        std::printf("  [PASS] First reading always emits DATA_READ_EVENT\n");
+        assert(sensor.getMoistureLevel() == 0);
+        std::printf("  [PASS] First zero reading emits DATA_READ_EVENT\n");
     }
 
     // Test 3: Unchanged moisture suppresses propagation
