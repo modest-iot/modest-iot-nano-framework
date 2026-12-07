@@ -31,6 +31,7 @@
 #include <Arduino.h>
 #include <memory>
 #include "ModestIoT.h"
+#include "SecurityTelemetryPackages.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -54,11 +55,15 @@ static const int ASYNC_ENGINE_QUEUE_DEPTH = 5;
 /** @brief GPIO pin for the water leak sensor. */
 static const int WATER_LEAK_SENSOR_PIN = 4;
 /** @brief GPIO pin for the door/window sensor. */
-static const int DOOR_WINDOW_SENSOR_PIN = 5;
+static const int DOOR_WINDOW_SENSOR_PIN = 26;
 /** @brief GPIO pin for the PIR motion sensor. */
 static const int PIR_SENSOR_PIN = 18;
 /** @brief GPIO pin for the buzzer actuator. */
 static const int BUZZER_PIN = 25;
+/** @brief Frequency used for local security alarms. */
+static const int ALARM_TONE_FREQUENCY_IN_HERTZ = 2000;
+/** @brief Duration of each local security alarm tone. */
+static const unsigned long ALARM_TONE_DURATION_IN_MILLISECONDS = 500;
 //@} // GPIO Pin Assignments
 
 /** @name Network Configuration */
@@ -88,105 +93,12 @@ static const char* MQTT_CLIENT_ID = "HomeSecurity_Node_01";
 /** @brief Serial communication baud rate. */
 static const unsigned long SERIAL_BAUD_RATE = 115200;
 /** @brief Log prefix for all HomeSecurityDevice serial output. */
-static const char* HOME_SECURITY_LOG_PREFIX = "[HomeSecurity]";
+static const char* HOME_SECURITY_LOG_PREFIX = "[HomeSecurityDevice]";
 /** @brief Delay in the main loop when no work is pending. */
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 //@} // Serial Output Configuration
 
-/** @name Alert Type Identifiers */
-//@{
-/** @brief Alert type string for water leak events. */
-static const char* ALERT_TYPE_WATER_LEAK = "water_leak";
-/** @brief Alert type string for door/window opened events. */
-static const char* ALERT_TYPE_DOOR_OPENED = "door_opened";
-//@} // Alert Type Identifiers
 //@} // Top-Level Declarative Canvas
-
-/** @name Telemetry JSON Keys */
-//@{
-/** @brief JSON key for the alert type (e.g., "water_leak", "door_opened"). */
-#define JSON_KEY_ALERT_TYPE "alertType"
-/** @brief JSON key for the door/window state (true = open). */
-#define JSON_KEY_DOOR_OPEN "doorOpen"
-/** @brief JSON key for the motion state (true = motion detected). */
-#define JSON_KEY_MOTION_DETECTED "motionDetected"
-/** @brief JSON key for the water leak state (true = leak detected). */
-#define JSON_KEY_WATER_LEAK "waterLeak"
-//@} // Telemetry JSON Keys
-
-/** @name Concrete Application Data Schema Specification */
-//@{
-
-/**
- * @brief Routine security status telemetry (standard priority).
- *
- * Used for non-critical status updates: door closed, motion stopped, leak cleared.
- * These are enqueued via `enqueueTelemetryPayload()` and processed after any
- * pending high-priority alerts.
- */
-class SecurityStatusTelemetryPackage : public TelemetryPackage {
-public:
-    /** @brief Schema version for this telemetry format. */
-    static constexpr const char* SCHEMA_VERSION = "1.0";
-
-private:
-    bool doorOpen;
-    bool motionDetected;
-    bool waterLeak;
-
-public:
-    SecurityStatusTelemetryPackage(bool door, bool motion, bool leak)
-        : doorOpen(door),
-        motionDetected(motion),
-        waterLeak(leak)
-    {
-        schemaVersionValue = SCHEMA_VERSION;
-    }
-
-    ~SecurityStatusTelemetryPackage() override = default;
-
-    void write(TelemetryWriter& writer) const override {
-        writer.field(JSON_KEY_DOOR_OPEN, this->doorOpen);
-        writer.field(JSON_KEY_MOTION_DETECTED, this->motionDetected);
-        writer.field(JSON_KEY_WATER_LEAK, this->waterLeak);
-    }
-};
-
-/**
- * @brief Critical security alert telemetry (high priority).
- *
- * Used for time-sensitive alerts: water leak detected, door/window opened.
- * These are enqueued via `enqueueHighPriorityPayload()` and processed before
- * any pending routine telemetry. The envelope includes `"priority": "high"`.
- */
-class SecurityAlertTelemetryPackage : public TelemetryPackage {
-public:
-    /** @brief Schema version for this telemetry format. */
-    static constexpr const char* SCHEMA_VERSION = "1.0";
-
-private:
-    const char* alertType;
-    bool alertState;
-
-public:
-    SecurityAlertTelemetryPackage(const char* type, bool state)
-        : alertType(type),
-        alertState(state)
-    {
-        schemaVersionValue = SCHEMA_VERSION;
-    }
-
-    ~SecurityAlertTelemetryPackage() override = default;
-
-    void write(TelemetryWriter& writer) const override {
-        writer.field(JSON_KEY_ALERT_TYPE, this->alertType);
-        writer.field(JSON_KEY_WATER_LEAK, this->alertState);
-    }
-};
-//@} // Concrete Application Data Schema Specification
-
-/// @brief Wi-Fi transport driver instance (used by HomeSecurityDevice::start()).
-static WiFiConnectivityDriver* transportDriver = nullptr;
 
 /** @name Application Mediator Implementation */
 //@{
@@ -197,7 +109,8 @@ private:
     DoorWindowSensor doorWindowSensor;
     PassiveInfraredSensor pirSensor;
     Buzzer buzzer;
-    MqttGatewayClient* gatewayClient = nullptr;
+    std::unique_ptr<WiFiConnectivityDriver> transportDriver;
+    std::unique_ptr<MqttGatewayClient> gatewayClient;
 
     /// @brief Current door/window state (cached for telemetry).
     bool doorOpenState = false;
@@ -225,6 +138,13 @@ private:
         enqueueHighPriorityPayload(std::move(packet));
     }
 
+    void playAlarmTone() {
+        buzzer.handle(Buzzer::PLAY_TONE_COMMAND);
+        Serial.println(buzzer.isActive()
+            ? "[HomeSecurityDevice] ACTUATOR=buzzer-tone-started"
+            : "[HomeSecurityDevice] ACTUATOR=buzzer-tone-failed");
+    }
+
 protected:
     void processQueuedTelemetryData(const TelemetryPackage* rawQueueItemPayload) const override {
         if (rawQueueItemPayload != nullptr && gatewayClient != nullptr) {
@@ -250,47 +170,58 @@ public:
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
         appendSensorToTriggeringScheduler(
-            &waterLeakSensor, WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, CHANGE);
+            &waterLeakSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
         appendSensorToTriggeringScheduler(
-            &doorWindowSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE);
+            &doorWindowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
         appendSensorToTriggeringScheduler(
-            &pirSensor, PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER, CHANGE);
+            &pirSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
 
-        // Launch internal background task workers
-        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
-            return;
-        }
     }
 
     /**
      * @brief Post-construction startup hook.
      *
-     * Handles all initialization that cannot run in the constructor:
-     * firmware version, serial logging, Wi-Fi transport, and MQTT broker
-     * setup. Called from `setup()` after construction.
+     * Configures local actuators and optional MQTT transport before starting
+     * asynchronous processing. Empty local credentials leave local monitoring
+     * and alarm behavior enabled without a network gateway.
      */
     bool start() {
-        if (!isAsynchronousEngineStarted()) {
+        if (isAsynchronousEngineStarted()) {
             return false;
         }
         Device::setFirmwareVersion(HOME_SECURITY_FIRMWARE_VERSION);
         Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " Initializing home security system...").c_str());
 
-        transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
+        buzzer.setTone(ALARM_TONE_FREQUENCY_IN_HERTZ, ALARM_TONE_DURATION_IN_MILLISECONDS);
+        Serial.println("[HomeSecurityDevice] Buzzer tone configured: 2000Hz, 500ms.");
 
-        this->gatewayClient = new MqttGatewayClient(
-            *transportDriver,
-            transportDriver->getNetworkSocket(),
-            MQTT_BROKER_IP,
-            MQTT_BROKER_PORT,
-            MQTT_PUBLISH_TOPIC,
-            MQTT_CLIENT_ID
-        );
+        if (WIRELESS_SSID[0] != '\0' && WIRELESS_PASSWORD[0] != '\0') {
+            transportDriver = std::make_unique<WiFiConnectivityDriver>(WIRELESS_SSID, WIRELESS_PASSWORD);
+            gatewayClient = std::make_unique<MqttGatewayClient>(
+                *transportDriver,
+                transportDriver->getNetworkSocket(),
+                MQTT_BROKER_IP,
+                MQTT_BROKER_PORT,
+                MQTT_PUBLISH_TOPIC,
+                MQTT_CLIENT_ID
+            );
+            Serial.println("[HomeSecurityDevice] MQTT telemetry configured; local alarms remain active offline.");
+        } else {
+            Serial.println("[HomeSecurityDevice] Wi-Fi credentials not configured; local monitoring only.");
+        }
+
+        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            gatewayClient.reset();
+            transportDriver.reset();
+            return false;
+        }
         return true;
     }
 
     ~HomeSecurityDevice() override {
         stopAsynchronousEngine();
+        gatewayClient.reset();
+        transportDriver.reset();
     }
 
     /**
@@ -310,40 +241,40 @@ public:
         switch (event.identifier) {
             case WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER:
                 waterLeakState = true;
-                Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " ⚠️  WATER LEAK DETECTED!").c_str());
-                buzzer.handle(Buzzer::PLAY_TONE_COMMAND);
+                Serial.println("[HomeSecurityDevice] EVENT=water-leak-detected");
+                playAlarmTone();
                 // CRITICAL: Water leak bypasses standard queue via high-priority lane
-                enqueueAlert(ALERT_TYPE_WATER_LEAK, true);
+                enqueueAlert(HomeSecurityTelemetry::ALERT_TYPE_WATER_LEAK, true);
                 break;
             case WaterLeakSensor::WATER_LEAK_CLEARED_EVENT_IDENTIFIER:
                 waterLeakState = false;
-                Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " ✓ Water leak cleared.").c_str());
+                Serial.println("[HomeSecurityDevice] EVENT=water-leak-cleared");
                 // ROUTINE: Leak cleared is a status update, not an alert
                 enqueueStatusUpdate();
                 break;
             case DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER:
                 doorOpenState = true;
-                Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " 🚪 Door/window opened!").c_str());
-                buzzer.handle(Buzzer::PLAY_TONE_COMMAND);
+                Serial.println("[HomeSecurityDevice] EVENT=door-opened");
+                playAlarmTone();
                 // CRITICAL: Door opened bypasses standard queue via high-priority lane
-                enqueueAlert(ALERT_TYPE_DOOR_OPENED, true);
+                enqueueAlert(HomeSecurityTelemetry::ALERT_TYPE_DOOR_OPENED, true);
                 break;
             case DoorWindowSensor::DOOR_CLOSED_EVENT_IDENTIFIER:
                 doorOpenState = false;
-                Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " 🚪 Door/window closed.").c_str());
+                Serial.println("[HomeSecurityDevice] EVENT=door-closed");
                 // ROUTINE: Door closed is a status update, not an alert
                 enqueueStatusUpdate();
                 break;
             case PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER:
                 motionDetectedState = true;
-                Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " 🏃 Motion detected!").c_str());
-                buzzer.handle(Buzzer::PLAY_TONE_COMMAND);
+                Serial.println("[HomeSecurityDevice] EVENT=motion-detected");
+                playAlarmTone();
                 // ROUTINE: Motion detected is a status update (not critical)
                 enqueueStatusUpdate();
                 break;
             case PassiveInfraredSensor::MOTION_STOPPED_EVENT_IDENTIFIER:
                 motionDetectedState = false;
-                Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " Motion stopped.").c_str());
+                Serial.println("[HomeSecurityDevice] EVENT=motion-stopped");
                 // ROUTINE: Motion stopped is a status update
                 enqueueStatusUpdate();
                 break;
@@ -359,11 +290,6 @@ static HomeSecurityDevice* homeSecurityApplication = nullptr;
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
 
-    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0') {
-        Serial.println("[HomeSecurityDevice] Configure Wi-Fi credentials in local secrets.h; do not commit it.");
-        return;
-    }
-
     homeSecurityApplication = new HomeSecurityDevice(
         WATER_LEAK_SENSOR_PIN,
         DOOR_WINDOW_SENSOR_PIN,
@@ -372,6 +298,8 @@ void setup() {
     );
     if (!homeSecurityApplication->start()) {
         Serial.println("[HomeSecurityDevice] Startup failed; monitoring was not started.");
+        delete homeSecurityApplication;
+        homeSecurityApplication = nullptr;
         return;
     }
 
