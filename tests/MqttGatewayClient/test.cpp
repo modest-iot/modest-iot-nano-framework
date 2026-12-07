@@ -438,6 +438,7 @@ public:
         assert(MQTTClient::subscribeCount == 1);
         assert(MQTTClient::lastSubscribeTopic == "commands/in");
         assert(MQTTClient::lastSubscribeQos == 0);
+        assert(gateway.isCommandSubscriptionReady());
     }
 
     // =========================================================================
@@ -571,6 +572,7 @@ public:
 
         // Subscribe should NOT have been called
         assert(MQTTClient::subscribeCount == 0);
+        assert(!gateway.isCommandSubscriptionReady());
     }
 
     // =========================================================================
@@ -797,6 +799,44 @@ public:
         assert(fakeSocket.getTimeoutMilliseconds() == 1250);
         assert(!gateway.setOperationTimeoutMilliseconds(0));
         assert(gateway.getOperationTimeoutMilliseconds() == 1250);
+    }
+
+    // Test 25: command subscription readiness clears when transport is lost
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice, "Node-26");
+
+        assert(!gateway.isCommandSubscriptionReady());
+        gateway.service();
+        assert(gateway.isCommandSubscriptionReady());
+
+        mockDriver.setLinkConnected(false);
+        gateway.service();
+        assert(!gateway.isCommandSubscriptionReady());
+    }
+
+    // Test 26: command subscription readiness requires broker acceptance
+    {
+        MQTTClient::resetMockState();
+        MQTTClient::simulateSubscribeFailure = true;
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice, "Node-27");
+
+        assert(!gateway.isCommandSubscriptionReady());
+        gateway.service();
+        assert(MQTTClient::subscribeCount == 0);
+        assert(!gateway.isCommandSubscriptionReady());
     }
 
     std::printf("All MqttGatewayClient and WiFi Reconnection tests passed successfully!\n");
