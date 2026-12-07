@@ -23,6 +23,20 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include <Arduino.h>
+
+class DeviceTestSerial {
+public:
+    void begin(long) {}
+
+    template<typename T>
+    void println(const T&) {}
+};
+
+static DeviceTestSerial deviceTestSerial;
+#define Serial deviceTestSerial
+#include "../../examples/TogglableLedDevice/TogglableLedDevice.ino"
+#undef Serial
 
 namespace {
 
@@ -346,6 +360,22 @@ void testEngineStartupRollbackAndRetry() {
     }
 }
 
+void testTogglableLedDeviceProcessesButtonReleaseEdges() {
+    resetFakeFreeRtosState();
+    fakeInterruptModes[TOGGLE_BUTTON_PIN] = -1;
+
+    setup();
+
+    assert(togglableLedApplication != nullptr);
+    assert(togglableLedApplication->isAsynchronousEngineStarted());
+    assert(fakeInterruptModes[TOGGLE_BUTTON_PIN] == CHANGE);
+
+    delete togglableLedApplication;
+    togglableLedApplication = nullptr;
+    joinFakeTasks();
+    resetFakeFreeRtosState();
+}
+
 void testSamplerWorkDurationAndCoalescedTicks() {
     fakeMicros = 0;
     fakeMillis = 0;
@@ -572,6 +602,7 @@ int main() {
     std::printf("Running Device tests...\n");
     testSamplerWorkDurationAndCoalescedTicks();
     testEngineStartupRollbackAndRetry();
+    testTogglableLedDeviceProcessesButtonReleaseEdges();
     testReadinessSeparatesLocalStartupFromNetworkConnectivity();
     testDeliveryOutcomesRetryBackoffAndDiagnostics();
     testShutdownWaitsForNetworkCallback();
