@@ -333,7 +333,13 @@ void MqttGatewayClient::mqttMessageCallback(String &topic, String &payload) {
     }
 
     int32_t commandPayload = 0;
-    JsonParser::parseInt32(callbackOwner->subscribePayloadBuffer, JSON_KEY_COMMAND_PAYLOAD, &commandPayload);
+    const JsonParser::OptionalInt32Result payloadParseResult = JsonParser::parseOptionalInt32(
+        callbackOwner->subscribePayloadBuffer, JSON_KEY_COMMAND_PAYLOAD, &commandPayload);
+    if (payloadParseResult == JsonParser::OptionalInt32Result::Invalid) {
+        callbackOwner->commandsRejectedCount.fetch_add(1, std::memory_order_relaxed);
+        MODEST_LOG_W(LOG_TAG, "Incoming command %d has an invalid integer payload", commandId);
+        return;
+    }
     MODEST_LOG_D(LOG_TAG, "Received command %d (payload %" PRId32 ") on topic: %s",
                  commandId, commandPayload, topic.c_str());
 
