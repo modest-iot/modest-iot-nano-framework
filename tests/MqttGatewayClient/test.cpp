@@ -893,6 +893,112 @@ public:
                sizeof(invalidMessages) / sizeof(invalidMessages[0]));
     }
 
+    // Test 28: Invalid constructor QoS values are not accepted
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice,
+                                  "Node-invalid-publish-qos", 3, 0);
+
+        assert(!gateway.isQoSConfigurationValid());
+        assert(gateway.getPublishQoSLevel() == 0);
+        gateway.service();
+        assert(MQTTClient::connectAttemptCount == 0);
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecordWithDisposition(package) ==
+               DeliveryDisposition::PermanentFailure);
+        assert(MQTTClient::publishCount == 0);
+        assert(MQTTClient::subscribeCount == 0);
+
+        assert(gateway.trySetPublishQoSLevel(2));
+        assert(gateway.isQoSConfigurationValid());
+        assert(gateway.sendTelemetryRecordWithDisposition(package) == DeliveryDisposition::Delivered);
+        assert(MQTTClient::lastPublishQos == 2);
+        assert(MQTTClient::lastSubscribeQos == 0);
+    }
+
+    // Test 29: Invalid subscription QoS in the full constructor blocks gateway operations
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice,
+                                  "Node-invalid-subscribe-qos", 1, 3);
+
+        assert(!gateway.isQoSConfigurationValid());
+        assert(gateway.getSubscribeQoSLevel() == 0);
+        gateway.service();
+        assert(MQTTClient::connectAttemptCount == 0);
+
+        assert(gateway.trySetSubscribeQoSLevel(2));
+        assert(gateway.isQoSConfigurationValid());
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecordWithDisposition(package) == DeliveryDisposition::Delivered);
+        assert(MQTTClient::lastPublishQos == 1);
+        assert(MQTTClient::lastSubscribeQos == 2);
+    }
+
+    // Test 30: Invalid QoS updates leave accepted levels unchanged
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "Node-invalid-setter-qos");
+
+        for (uint8_t qosLevel = 0; qosLevel <= 2; ++qosLevel) {
+            assert(gateway.trySetPublishQoSLevel(qosLevel));
+            assert(gateway.trySetSubscribeQoSLevel(qosLevel));
+            assert(gateway.getPublishQoSLevel() == qosLevel);
+            assert(gateway.getSubscribeQoSLevel() == qosLevel);
+        }
+
+        assert(!gateway.trySetPublishQoSLevel(3));
+        gateway.setPublishQoSLevel(255);
+        assert(gateway.getPublishQoSLevel() == 2);
+
+        assert(!gateway.trySetSubscribeQoSLevel(255));
+        gateway.setSubscribeQoSLevel(3);
+        assert(gateway.getSubscribeQoSLevel() == 2);
+        assert(gateway.isQoSConfigurationValid());
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+        assert(MQTTClient::lastPublishQos == 2);
+    }
+
+    // Test 31: Invalid QoS in the legacy constructor is observable and blocks publishing
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "Node-invalid-legacy-qos", 255);
+
+        assert(!gateway.isQoSConfigurationValid());
+        assert(gateway.getPublishQoSLevel() == 0);
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecordWithDisposition(package) ==
+               DeliveryDisposition::PermanentFailure);
+        assert(MQTTClient::connectAttemptCount == 0);
+        assert(MQTTClient::publishCount == 0);
+    }
+
     std::printf("All MqttGatewayClient and WiFi Reconnection tests passed successfully!\n");
     return 0;
 }
