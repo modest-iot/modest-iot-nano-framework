@@ -51,7 +51,7 @@ constexpr uint32_t getGatewayRetryDelayInMilliseconds(const uint32_t retryAttemp
 struct GatewayStatistics {
     uint32_t sendsSucceeded = 0; ///< Successful telemetry transmissions.
     uint32_t sendsFailed = 0; ///< Failed telemetry transmissions.
-    uint32_t commandsRejected = 0; ///< Incoming commands rejected by bounded admission queues.
+    uint32_t commandsRejected = 0; ///< Invalid command payloads or commands rejected by bounded admission queues.
 };
 
 /**
