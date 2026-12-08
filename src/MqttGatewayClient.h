@@ -67,7 +67,16 @@ private:
 
     uint8_t publishQoS; ///< Quality of Service for MQTT publish (0, 1, or 2).
     uint8_t subscribeQoS; ///< Quality of Service for MQTT subscribe (0, 1, or 2).
+    bool publishQoSConfigurationValid;
+    bool subscribeQoSConfigurationValid;
     bool retained; ///< Retained flag for MQTT publish messages.
+
+    static constexpr uint8_t DEFAULT_QOS_LEVEL = 0;
+    static constexpr uint8_t MAXIMUM_QOS_LEVEL = 2;
+
+    static constexpr bool isValidQoSLevel(const uint8_t qosLevel) {
+        return qosLevel <= MAXIMUM_QOS_LEVEL;
+    }
 
     /// @brief JSON key for the command identifier in inbound MQTT command payloads.
     static constexpr const char* JSON_KEY_COMMAND_IDENTIFIER = "commandId";
@@ -93,6 +102,8 @@ public:
      * @param publishQos Quality of Service for publish (0, 1, or 2). Default: 0.
      * @param subscribeQos Quality of Service for subscribe (0, 1, or 2). Default: 0.
      * @param retainedFlag Retained flag for publish messages. Default: false.
+     * @note QoS levels outside 0–2 are replaced with level 0 and keep gateway operations
+     *       disabled until corrected with a checked setter.
      */
     MqttGatewayClient(ConnectivityDriver& transportDriver, Client& networkClient,
                       const char* brokerIpAddress, uint16_t brokerPort,
@@ -115,6 +126,8 @@ public:
      * @param deviceId Unique identification literal used during broker handshakes.
      * @param publishQosLevel Quality of Service for publish (0, 1, or 2). Default: 0.
      * @param retainedFlag Retained flag for publish messages. Default: false.
+     * @note An invalid QoS level is replaced with level 0 and keeps gateway operations
+     *       disabled until corrected with a checked setter.
      */
     MqttGatewayClient(ConnectivityDriver& transportDriver, Client& networkClient,
                       const char* brokerIpAddress, uint16_t brokerPort,
@@ -180,6 +193,8 @@ public:
     /**
      * @brief Sets the Quality of Service level for MQTT telemetry publishing.
      * @param qosLevel QoS level: 0 (at most once), 1 (at least once), or 2 (exactly once).
+     * @note Invalid levels are rejected and leave the current value unchanged; use
+     *       `trySetPublishQoSLevel()` when the caller needs the acceptance result.
      */
     void setPublishQoSLevel(uint8_t qosLevel);
 
@@ -190,8 +205,19 @@ public:
     [[nodiscard]] uint8_t getPublishQoSLevel() const;
 
     /**
+     * @brief Attempts to set the telemetry publishing QoS level.
+     * @param qosLevel QoS level from 0 through 2.
+     * @return `true` when the level is valid and accepted; otherwise leaves the current level unchanged.
+     * @note Configure QoS before starting asynchronous gateway use; this method is not thread-safe
+     *       with concurrent service or publish calls.
+     */
+    bool trySetPublishQoSLevel(uint8_t qosLevel);
+
+    /**
      * @brief Sets the Quality of Service level for MQTT topic subscription.
      * @param qosLevel QoS level: 0 (at most once), 1 (at least once), or 2 (exactly once).
+     * @note Invalid levels are rejected and leave the current value unchanged; use
+     *       `trySetSubscribeQoSLevel()` when the caller needs the acceptance result.
      */
     void setSubscribeQoSLevel(uint8_t qosLevel);
 
@@ -200,6 +226,21 @@ public:
      * @return QoS level (0, 1, or 2).
      */
     [[nodiscard]] uint8_t getSubscribeQoSLevel() const;
+
+    /**
+     * @brief Attempts to set the command subscription QoS level.
+     * @param qosLevel QoS level from 0 through 2.
+     * @return `true` when the level is valid and accepted; otherwise leaves the current level unchanged.
+     * @note Configure QoS before starting asynchronous gateway use; this method is not thread-safe
+     *       with concurrent service or subscription calls.
+     */
+    bool trySetSubscribeQoSLevel(uint8_t qosLevel);
+
+    /**
+     * @brief Reports whether all configured QoS levels are valid.
+     * @return `true` when the constructor and subsequent updates contain only QoS levels 0 through 2.
+     */
+    [[nodiscard]] bool isQoSConfigurationValid() const;
 
     /**
      * @brief Enables or disables the retained flag for MQTT publish messages.
