@@ -839,6 +839,60 @@ public:
         assert(!gateway.isCommandSubscriptionReady());
     }
 
+    // Test 27: Invalid present command payloads are rejected; omitted payloads default to zero
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice, "Node-28");
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+
+        MQTTClient::simulateIncomingMessage(
+            "commands/in", "{\"commandId\":50,\"note\":\"payload\"}");
+        gateway.service();
+        assert(mockDevice.enqueueCommandCallCount == 1);
+        assert(mockDevice.lastEnqueuedCommandId == 50);
+        assert(mockDevice.lastEnqueuedPayload == 0);
+
+        MQTTClient::simulateIncomingMessage(
+            "commands/in", "{\"commandId\":51,\"payload\":-2147483648}");
+        gateway.service();
+        assert(mockDevice.enqueueCommandCallCount == 2);
+        assert(mockDevice.lastEnqueuedPayload == (-2147483647 - 1));
+
+        MQTTClient::simulateIncomingMessage(
+            "commands/in", "{\"commandId\":60,\"payload\":2147483647}");
+        gateway.service();
+        assert(mockDevice.enqueueCommandCallCount == 3);
+        assert(mockDevice.lastEnqueuedPayload == 2147483647);
+
+        const char* invalidMessages[] = {
+            "{\"commandId\":52,\"payload\":\"not-an-integer\"}",
+            "{\"commandId\":53,\"payload\":1.5}",
+            "{\"commandId\":54,\"payload\":null}",
+            "{\"commandId\":55,\"payload\":2147483648}",
+            "{\"commandId\":56,\"payload\":-2147483649}",
+            "{\"commandId\":57,\"payload\":1x}",
+            "{\"commandId\":58,\"payload\":}",
+            "{\"commandId\":59,\"payload\"}"
+        };
+        for (const char* message : invalidMessages) {
+            MQTTClient::simulateIncomingMessage("commands/in", message);
+            gateway.service();
+            assert(mockDevice.enqueueCommandCallCount == 3);
+            assert(mockDevice.handleCallCount == 0);
+        }
+
+        assert(gateway.getStatistics().commandsRejected ==
+               sizeof(invalidMessages) / sizeof(invalidMessages[0]));
+    }
+
     std::printf("All MqttGatewayClient and WiFi Reconnection tests passed successfully!\n");
     return 0;
 }
