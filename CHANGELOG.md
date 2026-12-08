@@ -5,6 +5,7 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 ## [Unreleased]
 
 ### Fixed
+- **MQTT QoS configuration validation**: Reject QoS levels outside `0`–`2`, preserve accepted values after invalid updates, and keep the gateway from connecting or sending until invalid constructor configuration is corrected. Added checked setters and a validity query while preserving existing setter signatures.
 - **MQTT command payload validation**: Reject present command payloads that are malformed, non-integer, or outside the `int32_t` range instead of silently enqueueing them as zero; an omitted optional payload continues to default to zero.
 - **HttpGatewayClient bounded response buffering**: Stream response bodies directly into the fixed response buffer instead of materializing an unbounded Arduino `String`; retain the same truncated-prefix API while HTTPClient consumes the full response through its bounded read buffer.
 - **JsonTelemetryWriter non-finite floats**: Reject NaN and positive/negative infinity instead of emitting the invalid JSON tokens `nan` or `inf`; serialization now reports failure and returns an empty payload for those values.
