@@ -51,6 +51,11 @@ public:
      */
     WiFiConnectivityDriver(const char* ssid, const char* password);
 
+    WiFiConnectivityDriver(const WiFiConnectivityDriver&) = delete;
+    WiFiConnectivityDriver& operator=(const WiFiConnectivityDriver&) = delete;
+    WiFiConnectivityDriver(WiFiConnectivityDriver&&) = delete;
+    WiFiConnectivityDriver& operator=(WiFiConnectivityDriver&&) = delete;
+
     ~WiFiConnectivityDriver() override;
 
     /**

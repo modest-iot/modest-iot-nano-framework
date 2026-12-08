@@ -12,6 +12,12 @@
 #include "WiFiConnectivityDriver.h"
 #include <cassert>
 #include <cstdio>
+#include <type_traits>
+
+static_assert(!std::is_copy_constructible_v<WiFiConnectivityDriver>);
+static_assert(!std::is_copy_assignable_v<WiFiConnectivityDriver>);
+static_assert(!std::is_move_constructible_v<WiFiConnectivityDriver>);
+static_assert(!std::is_move_assignable_v<WiFiConnectivityDriver>);
 
 void testSecureSocketRequiresCaCertificate() {
     WiFiClientSecure::resetMockState();
