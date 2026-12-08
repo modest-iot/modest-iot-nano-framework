@@ -1,4 +1,3 @@
-#include <time.h>
 /**
  * @file test.cpp
  * @brief Host tests for TimeSynchronizationDriver.
@@ -6,39 +5,62 @@
  * @version 1.0
  */
 
-#include <cstdio>
+#include <atomic>
 #include <cassert>
 #include <cstdint>
-#include <time.h>
+#include <cstdio>
+#include <thread>
 
 // Minimal millis() mock for this test, avoiding Arduino.h include chain
 // that triggers macOS SDK <atomic>/<time.h> ordering bugs
-static unsigned long testFakeMillis = 0;
-extern "C" unsigned long millis() { return testFakeMillis; }
+static std::atomic<unsigned long> testFakeMillis{0};
+extern "C" unsigned long millis() { return testFakeMillis.load(); }
 
 #include "TimeSynchronizationDriver.h"
 #include "TimeMock.h"
 
+class TimeSynchronizationDriverTestAccess {
+public:
+    static void reset() {
+        TimeSynchronizationDriver::rtcSavedTimestamp.store(0);
+        TimeSynchronizationDriver::synchronized.store(false);
+        TimeSynchronizationDriver::systemTimeAvailable.store(false);
+    }
+
+    static void markNtpSynchronized(const uint32_t timestamp) {
+        TimeSynchronizationDriver::rtcSavedTimestamp.store(timestamp);
+        TimeSynchronizationDriver::markNtpSynchronized();
+    }
+};
+
+void resetDriverState() {
+    resetMockTimeState();
+    testFakeMillis.store(0);
+    TimeSynchronizationDriverTestAccess::reset();
+}
+
 /** @name Test: getCurrentTimestamp returns millis-based fallback before initialization */
 void test_getCurrentTimestamp_returns_millis_fallback_before_init() {
-    resetMockTimeState();
+    resetDriverState();
+    testFakeMillis.store(1234000UL);
     // isSynchronized() returns false by default before any initialize() call
     assert(TimeSynchronizationDriver::isSynchronized() == false);
 
     uint32_t timestamp = TimeSynchronizationDriver::getCurrentTimestamp();
+    assert(timestamp == 1234u);
     printf("  Fallback timestamp: %u seconds since boot\n", timestamp);
 }
 
 /** @name Test: isSynchronized returns false before initialization */
 void test_isSynchronized_returns_false_before_init() {
-    resetMockTimeState();
+    resetDriverState();
     // Driver starts unsynchronized
     assert(TimeSynchronizationDriver::isSynchronized() == false);
 }
 
 /** @name Test: initialize does not auto-sync on host builds */
 void test_initialize_does_not_auto_sync_on_host() {
-    resetMockTimeState();
+    resetDriverState();
     assert(TimeSynchronizationDriver::isSynchronized() == false);
 
     TimeSynchronizationDriver::initialize("UTC", "pool.ntp.org");
@@ -50,7 +72,7 @@ void test_initialize_does_not_auto_sync_on_host() {
 
 /** @name Test: initialize with alternative server */
 void test_initialize_with_alternative_server() {
-    resetMockTimeState();
+    resetDriverState();
 
     TimeSynchronizationDriver::initialize("EST5EDT", "time.nist.gov", "pool.ntp.org");
 
@@ -61,7 +83,7 @@ void test_initialize_with_alternative_server() {
 
 /** @name Test: saveToRtc with unsynchronized state */
 void test_saveToRtc_unsynchronized() {
-    resetMockTimeState();
+    resetDriverState();
     assert(TimeSynchronizationDriver::isSynchronized() == false);
 
     TimeSynchronizationDriver::saveToRtc();
@@ -73,16 +95,62 @@ void test_saveToRtc_unsynchronized() {
 
 /** @name Test: restoreFromRtc with zero timestamp is no-op */
 void test_restoreFromRtc_zero_timestamp_is_noop() {
-    resetMockTimeState();
+    resetDriverState();
 
     TimeSynchronizationDriver::restoreFromRtc();
 
     // No crash expected when RTC timestamp is zero
 }
 
+/** @name Test: restoreFromRtc keeps the saved time available before NTP sync */
+void test_restoreFromRtc_uses_saved_timestamp_as_fallback() {
+    resetDriverState();
+    testFakeMillis.store(1700000000UL);
+    TimeSynchronizationDriver::saveToRtc();
+
+    testFakeMillis.store(3500000000UL);
+    TimeSynchronizationDriver::restoreFromRtc();
+
+    assert(TimeSynchronizationDriver::isSynchronized() == false);
+    assert(TimeSynchronizationDriver::getCurrentTimestamp() == 1700000u);
+}
+
+/** @name Test: delayed NTP completion updates synchronization state */
+void test_delayed_ntp_sync_updates_state() {
+    resetDriverState();
+    TimeSynchronizationDriver::initialize("UTC", "pool.ntp.org");
+    assert(TimeSynchronizationDriver::isSynchronized() == false);
+
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(1700000123u);
+
+    assert(TimeSynchronizationDriver::isSynchronized());
+    assert(TimeSynchronizationDriver::getCurrentTimestamp() == 1700000123u);
+}
+
+/** @name Test: concurrent calls do not corrupt shared time state */
+void test_concurrent_time_operations() {
+    resetDriverState();
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(1700000000u);
+
+    std::thread readers[4];
+    for (std::thread& reader : readers) {
+        reader = std::thread([] {
+            for (uint32_t iteration = 0; iteration < 1000; ++iteration) {
+                (void) TimeSynchronizationDriver::getCurrentTimestamp();
+                (void) TimeSynchronizationDriver::isSynchronized();
+                TimeSynchronizationDriver::saveToRtc();
+                TimeSynchronizationDriver::restoreFromRtc();
+            }
+        });
+    }
+    for (std::thread& reader : readers) {
+        reader.join();
+    }
+}
+
 /** @name Test: full sync cycle simulation using public API only */
 void test_full_sync_cycle_simulation() {
-    resetMockTimeState();
+    resetDriverState();
 
     // Step 1: Initial state — unsynchronized, fallback timestamp
     assert(TimeSynchronizationDriver::isSynchronized() == false);
@@ -101,7 +169,7 @@ void test_full_sync_cycle_simulation() {
 
 /** @name Test: timestamp type consistency */
 void test_timestamp_type_consistency() {
-    resetMockTimeState();
+    resetDriverState();
 
     // Verify return type is uint32_t (fits in captureTimestamp field)
     uint32_t timestamp = TimeSynchronizationDriver::getCurrentTimestamp();
@@ -118,6 +186,9 @@ int main() {
     test_initialize_with_alternative_server();
     test_saveToRtc_unsynchronized();
     test_restoreFromRtc_zero_timestamp_is_noop();
+    test_restoreFromRtc_uses_saved_timestamp_as_fallback();
+    test_delayed_ntp_sync_updates_state();
+    test_concurrent_time_operations();
     test_full_sync_cycle_simulation();
     test_timestamp_type_consistency();
 

@@ -375,5 +375,26 @@ public:
         modest_iot::setLogSink(nullptr);
     }
 
+    // 19. Oversized responses stream through bounded storage without getString()
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        driver.connect();
+        WiFi.setStatus(WL_CONNECTED);
+        constexpr size_t oversizedBodyLength = 8192;
+        constexpr size_t expectedStoredLength = 511;
+        const std::string oversizedResponse(oversizedBodyLength, 'r');
+        HTTPClient::simulateSuccessResponse(200, oversizedResponse);
+
+        HttpGatewayClient gatewayClient(driver, "http://example.com/api");
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(gatewayClient.getResponseBodyLength() == expectedStoredLength);
+        assert(std::string(gatewayClient.getResponseBody()) ==
+               oversizedResponse.substr(0, expectedStoredLength));
+        assert(HTTPClient::writeToStreamCallCount == 1);
+        assert(HTTPClient::getStringCallCount == 0);
+        assert(HTTPClient::responseBytesStreamed == oversizedBodyLength);
+    }
+
     return 0;
 }

@@ -4,8 +4,10 @@
 #include "JsonTelemetryWriter.h"
 #include "../../examples/HomeSecurityDevice/SecurityTelemetryPackages.h"
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 
 namespace {
@@ -441,6 +443,28 @@ public:
         assert(writer.hasOverflow());
         assert(std::string(writer.getString()).empty());
         std::printf("  Escaped string overflow: PASS\n");
+    }
+
+    // Test 25: Non-finite float values invalidate JSON serialization
+    {
+        const float nonFiniteValues[] = {
+            std::numeric_limits<float>::quiet_NaN(),
+            std::numeric_limits<float>::infinity(),
+            -std::numeric_limits<float>::infinity()
+        };
+        for (const float value : nonFiniteValues) {
+            JsonTelemetryWriter writer;
+            writer.field("value", value);
+            writer.finalize();
+            assert(writer.hasOverflow());
+            assert(std::string(writer.getString()).empty());
+        }
+
+        JsonTelemetryWriter finiteWriter;
+        finiteWriter.field("value", 12.345f);
+        finiteWriter.finalize();
+        assert(std::string(finiteWriter.getString()) == "{\"value\":12.35}");
+        std::printf("  Non-finite telemetry numbers rejected: PASS\n");
     }
 
     std::printf("All telemetry serialization tests passed.\n");
