@@ -23,7 +23,7 @@ SamplingScheduler::SamplingScheduler(const uint32_t baseTickInMilliseconds)
 }
 
 uint32_t SamplingScheduler::calculateCeilingDivision(const uint32_t numerator, const uint32_t denominator) {
-    return (numerator + denominator - 1) / denominator;
+    return numerator / denominator + (numerator % denominator != 0 ? 1u : 0u);
 }
 
 SamplingScheduler::AddResult SamplingScheduler::add(EventHandler* handler, const int eventIdentifier,
@@ -132,8 +132,8 @@ uint32_t SamplingScheduler::baseTickInMilliseconds() const {
     return baseTickIntervalInMilliseconds;
 }
 
-uint32_t SamplingScheduler::effectivePeriodInMilliseconds(const uint8_t index) const {
-    return slots[index].periodInTicks * baseTickIntervalInMilliseconds;
+uint64_t SamplingScheduler::effectivePeriodInMilliseconds(const uint8_t index) const {
+    return static_cast<uint64_t>(slots[index].periodInTicks) * baseTickIntervalInMilliseconds;
 }
 
 uint32_t SamplingScheduler::ticksUntilNextDue() const {

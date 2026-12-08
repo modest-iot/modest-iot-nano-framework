@@ -126,10 +126,10 @@ public:
     /**
      * @brief Returns the effective period in milliseconds for a slot.
      * @param index Slot index (0-based).
-     * @return Effective period in milliseconds (periodInTicks * baseTickInMilliseconds).
+     * @return Exact effective period in milliseconds (periodInTicks * baseTickInMilliseconds).
      * @pre index < count()
      */
-    uint32_t effectivePeriodInMilliseconds(uint8_t index) const;
+    uint64_t effectivePeriodInMilliseconds(uint8_t index) const;
 
     /**
      * @brief Returns the minimum ticksUntilDue across all registered slots.
