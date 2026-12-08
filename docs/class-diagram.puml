@@ -62,7 +62,7 @@ package "Core" #FAFAFA {
     +count() const : uint8_t
     +slotAt(index : uint8_t) const : const Slot&
     +baseTickInMilliseconds() const : uint32_t
-    +effectivePeriodInMilliseconds(index : uint8_t) const : uint32_t
+    +effectivePeriodInMilliseconds(index : uint8_t) const : uint64_t
     +ticksUntilNextDue() const : uint32_t
   }
 
