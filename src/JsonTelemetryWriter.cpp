@@ -1,5 +1,6 @@
 #include "JsonTelemetryWriter.h"
 #include "ModestLog.h"
+#include <cmath>
 
 namespace {
 static constexpr char LOG_TAG[] = "TelemetryWriter";
@@ -107,8 +108,14 @@ void JsonTelemetryWriter::field(const char* name, const int32_t value) {
 }
 
 void JsonTelemetryWriter::field(const char* name, const float value) {
-    if (!writeFieldName(name)) return;
     if (overflow) return;
+    if (!std::isfinite(value)) {
+        overflow = true;
+        buffer[position] = '\0';
+        MODEST_LOG_E(LOG_TAG, "Non-finite float value for JSON field: %s", name != nullptr ? name : "(null)");
+        return;
+    }
+    if (!writeFieldName(name)) return;
 
     const int written = snprintf(buffer + position, JSON_TELEMETRY_BUFFER_SIZE - position, "%.*f", JSON_FLOAT_DECIMAL_PRECISION, value);
     if (written < 0 || static_cast<size_t>(written) >= JSON_TELEMETRY_BUFFER_SIZE - position) {
