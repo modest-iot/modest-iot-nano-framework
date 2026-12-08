@@ -67,6 +67,7 @@ target_compile_definitions(${PROJECT_NAME} PUBLIC
 )
 
 file(GLOB ESP32_COMPONENT_INCLUDES "${ESP32_TOOLS_BASE}/include/*/include")
+file(GLOB ESP32_APP_INCLUDES "${ESP32_TOOLS_BASE}/include/*/include/apps")
 file(GLOB ESP32_PORT_INCLUDES "${ESP32_TOOLS_BASE}/include/*/port/include")
 
 target_include_directories(${PROJECT_NAME} PUBLIC
@@ -89,6 +90,7 @@ target_include_directories(${PROJECT_NAME} PUBLIC
         "${ESP32_PLATFORM_BASE}/libraries/ArduinoOTA/src"
         "${ARDUINO_CORE_PATH}"
         ${ESP32_COMPONENT_INCLUDES}
+        ${ESP32_APP_INCLUDES}
         ${ESP32_PORT_INCLUDES}
         "${ARDUINO_ESP32_LIBS_INCLUDE_PATH}"
         "${ARDUINO_ESP32_FREERTOS_INCLUDE_PATH}"
