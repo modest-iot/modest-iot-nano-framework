@@ -77,6 +77,26 @@ int main() {
         assert_false(JsonParser::parseInt32("{\"a\":1}", "a", nullptr), "parseInt32 should fail with null outValue");
     }
 
+    // Optional int32 parsing distinguishes missing fields from invalid values
+    {
+        int32_t value = 17;
+        assert_true(JsonParser::parseOptionalInt32("{\"commandId\":1}", "payload", &value) ==
+                        JsonParser::OptionalInt32Result::Missing,
+                    "parseOptionalInt32 should report a missing field");
+        assert_equal_int(17, static_cast<int>(value), "missing optional field should preserve output");
+
+        assert_true(JsonParser::parseOptionalInt32("{\"payload\":-2147483648}", "payload", &value) ==
+                        JsonParser::OptionalInt32Result::Valid,
+                    "parseOptionalInt32 should accept int32 minimum");
+        assert_equal_int(-2147483647 - 1, static_cast<int>(value), "parseOptionalInt32 should return int32 minimum");
+
+        value = 23;
+        assert_true(JsonParser::parseOptionalInt32("{\"payload\":2147483648}", "payload", &value) ==
+                        JsonParser::OptionalInt32Result::Invalid,
+                    "parseOptionalInt32 should reject out-of-range values");
+        assert_equal_int(23, static_cast<int>(value), "invalid optional field should preserve output");
+    }
+
     // Test 7: parseFloat
     {
         const char* json = "{\"temperature\": 23.5, \"humidity\": 60.2}";
