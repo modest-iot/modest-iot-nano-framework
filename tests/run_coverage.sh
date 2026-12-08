@@ -582,20 +582,14 @@ INFO_FILE="${COVERAGE_DIR}/coverage.info"
 echo "Capturing coverage data..."
 # .gcda files are created next to the compiled binaries (in COVERAGE_DIR),
 # not next to the source files. Point lcov at the build directory.
-# Capture only project source files. GCC standard library headers (e.g.,
-# /opt/homebrew/Cellar/gcc/.../include/c++/16/bits/) are compiled with
-# coverage flags and produce .gcno files, but we exclude them so they
-# don't appear in the report. The --exclude patterns match common system
-# include paths across macOS (Homebrew), Ubuntu, and other Linux distros.
+# Restrict capture to the framework source tree. This avoids host-specific
+# system-header exclusions and their unused-pattern diagnostics.
 if ! lcov --capture \
     --directory "${COVERAGE_DIR}" \
     --output-file "${INFO_FILE}" \
     --gcov-tool "${GCOV_WRAPPER}" \
-    --ignore-errors inconsistent,mismatch,unused \
-    --exclude '/opt/homebrew/*' \
-    --exclude '/usr/include/*' \
-    --exclude '/usr/local/*' \
-    --exclude '/Applications/Xcode*/*'; then
+    --ignore-errors inconsistent,mismatch \
+    --include "${PROJECT_ROOT}/src/*"; then
     echo "ERROR: lcov capture failed using ${GCOV_TOOL} (${GCOV_VERSION}); see the diagnostics above."
     exit 1
 fi
@@ -606,23 +600,15 @@ if [[ ! -s "${INFO_FILE}" ]]; then
     exit 1
 fi
 
-# Remove test code, fakes, and platform-specific files from coverage.
-# Platform-specific files use Arduino.h, FreeRTOS, or LittleFS APIs that cannot
-# execute in host tests. Excluding them gives an accurate picture of testable code.
-echo "Filtering out test code and platform-specific files..."
-lcov --remove "${INFO_FILE}" \
-    '*/tests/*' \
-    '*/OneWireTemperatureSensor.cpp' \
-    '*/DhtSensor.cpp' \
-    '*/UltrasonicSensor.cpp' \
-    '*/LoadCellAmplifier.cpp' \
-    '*/ImuSensor.cpp' \
-    '*/TelemetryBuffer.cpp' \
-    '*/PowerManager.cpp' \
+# Remove framework code that is not part of the coverage target.
+echo "Filtering out excluded framework code..."
+if ! lcov --remove "${INFO_FILE}" \
     '*/GatewayClient.h' \
     --output-file "${INFO_FILE}.clean" \
-    --ignore-errors inconsistent,mismatch,unused \
-    2>/dev/null || cp "${INFO_FILE}" "${INFO_FILE}.clean"
+    --ignore-errors inconsistent,mismatch; then
+    echo "ERROR: lcov filtering failed; see the diagnostics above."
+    exit 1
+fi
 mv "${INFO_FILE}.clean" "${INFO_FILE}"
 
 # Delete .gcda and .gcno files for platform-specific sources so that genhtml
