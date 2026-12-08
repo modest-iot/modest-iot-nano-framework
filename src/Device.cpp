@@ -227,7 +227,7 @@ bool Device::initializeAsynchronousEngine(const EngineConfiguration &engineConfi
     }
     return true;
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 bool Device::isAsynchronousEngineStarted() const {
     return engineStarted.load(std::memory_order_acquire);
@@ -377,7 +377,7 @@ void Device::assignEnvelopeMetadata(TelemetryPackage* package) const {
     package->setVersionMetadata(schemaVersion.isEmpty() ? nullptr : schemaVersion.c_str(),
                                 firmwareVersion.isEmpty() ? nullptr : firmwareVersion.c_str());
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — FreeRTOS queue operations, cannot run in host tests
 void Device::drainTelemetryQueue(QueueHandle_t& queueHandle) {
@@ -389,7 +389,7 @@ void Device::drainTelemetryQueue(QueueHandle_t& queueHandle) {
     vQueueDelete(queueHandle);
     queueHandle = nullptr;
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — FreeRTOS queue operations, cannot run in host tests
 bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetryPackageStandardUniquePointer) const {
@@ -462,7 +462,7 @@ bool Device::enqueueHighPriorityPayload(std::unique_ptr<TelemetryPackage> highPr
     }
     return false;
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — FreeRTOS task context, cannot run in host tests
 void Device::executeHardwareSamplingContext(void *taskParameters) {
@@ -669,7 +669,7 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
     self->networkDispatcherWorkerExited.store(true, std::memory_order_release);
     vTaskDelete(nullptr);
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 /**
  * @brief Handles framework-internal commands before dispatching to handle().
@@ -891,7 +891,7 @@ bool Device::appendToBothSchedulers(Sensor *targetSensorInstance,
     return true;
 }
 /** @} */
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 /**
  * @name Command Marshaling
@@ -948,7 +948,7 @@ void Device::processPendingCommands() const {
     }
 }
 /** @} */
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — FreeRTOS stack high-water marks, cannot run in host tests
 DiagnosticsSnapshot Device::collectDiagnostics() const {
@@ -993,7 +993,7 @@ DiagnosticsSnapshot Device::collectDiagnostics() const {
 
     return snapshot;
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — ESP32 power management, cannot run in host tests
 /**
@@ -1105,7 +1105,7 @@ void Device::reportWakeReason() {
     (void)0; // Suppress unused warning in host builds
 #endif
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 void Device::setTelemetryGateway(GatewayClient* gateway) {
     telemetryGateway.store(gateway, std::memory_order_release);
@@ -1268,4 +1268,4 @@ void Device::stopAsynchronousEngine() {
     }
     engineShutdownComplete.store(true, std::memory_order_release);
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
