@@ -25,6 +25,11 @@
  */
 class JsonParser {
 public:
+    enum class OptionalInt32Result : uint8_t {
+        Missing,
+        Valid,
+        Invalid
+    };
     /**
      * @brief Extracts an integer value for the given key from a JSON string.
      * @param jsonString The null-terminated JSON string.
@@ -42,6 +47,16 @@ public:
      * @return True if the field was found and parsed successfully.
      */
     static bool parseInt32(const char* jsonString, const char* key, int32_t* outValue);
+
+    /**
+     * @brief Parses an optional int32_t field while distinguishing absence from invalid data.
+     * @param jsonString The null-terminated JSON string.
+     * @param key The field name to search for.
+     * @param outValue The pointer to store the extracted value.
+     * @return `Missing` if the field is absent, `Valid` if parsed, or `Invalid` if present but invalid.
+     */
+    static OptionalInt32Result parseOptionalInt32(const char* jsonString, const char* key,
+                                                  int32_t* outValue);
 
     /**
      * @brief Extracts a float value for the given key from a JSON string.

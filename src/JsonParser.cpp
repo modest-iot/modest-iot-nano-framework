@@ -238,7 +238,11 @@ void appendUtf8CodePoint(const uint32_t codePoint, char* output, const size_t bu
  * @param key The field name to search for.
  * @return Pointer to the value start position, or nullptr if not found.
  */
-static const char* findJsonValueByKey(const char* jsonString, const char* key) {
+static const char* findJsonValueByKey(const char* jsonString, const char* key,
+                                      bool* keyFound = nullptr) {
+    if (keyFound != nullptr) {
+        *keyFound = false;
+    }
     if (!jsonString || !key) {
         return nullptr;
     }
@@ -251,6 +255,15 @@ static const char* findJsonValueByKey(const char* jsonString, const char* key) {
 
         if (const size_t keyLen = static_cast<size_t>(keyEnd - keyStart);
             strlen(key) == keyLen && strncmp(keyStart, key, keyLen) == 0) {
+            const char* precedingToken = openingQuote;
+            while (precedingToken > jsonString && isJsonWhitespace(precedingToken[-1])) {
+                --precedingToken;
+            }
+            const bool isObjectKey = precedingToken > jsonString &&
+                                     (precedingToken[-1] == '{' || precedingToken[-1] == ',');
+            if (keyFound != nullptr && isObjectKey) {
+                *keyFound = true;
+            }
             // Found the key — accept JSON whitespace around the colon.
             const char* separator = skipJsonWhitespace(keyEnd + 1);
             if (*separator == ':') {
@@ -283,22 +296,28 @@ bool JsonParser::parseInt(const char* jsonString, const char* key, int* outValue
     return true;
 }
 
-bool JsonParser::parseInt32(const char* jsonString, const char* key, int32_t* outValue) {
-    if (!outValue) {
-        return false;
+JsonParser::OptionalInt32Result JsonParser::parseOptionalInt32(
+    const char* jsonString, const char* key, int32_t* outValue) {
+    if (!jsonString || !key || !outValue) {
+        return OptionalInt32Result::Invalid;
     }
-    const char* valueStart = findJsonValueByKey(jsonString, key);
+    bool keyFound = false;
+    const char* valueStart = findJsonValueByKey(jsonString, key, &keyFound);
     if (valueStart == nullptr) {
-        return false;
+        return keyFound ? OptionalInt32Result::Invalid : OptionalInt32Result::Missing;
     }
     long parsedValue;
     if (!parseSignedIntegerToken(valueStart, &parsedValue) ||
         parsedValue < std::numeric_limits<int32_t>::min() ||
         parsedValue > std::numeric_limits<int32_t>::max()) {
-        return false;
+        return OptionalInt32Result::Invalid;
     }
     *outValue = static_cast<int32_t>(parsedValue);
-    return true;
+    return OptionalInt32Result::Valid;
+}
+
+bool JsonParser::parseInt32(const char* jsonString, const char* key, int32_t* outValue) {
+    return parseOptionalInt32(jsonString, key, outValue) == OptionalInt32Result::Valid;
 }
 
 bool JsonParser::parseFloat(const char* jsonString, const char* key, float* outValue) {
