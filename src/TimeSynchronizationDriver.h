@@ -10,6 +10,7 @@
 #ifndef MODEST_IOT_NANO_FRAMEWORK_TIME_SYNCHRONIZATION_DRIVER_H
 #define MODEST_IOT_NANO_FRAMEWORK_TIME_SYNCHRONIZATION_DRIVER_H
 
+#include <atomic>
 #include <cstdint>
 
 /**
@@ -20,8 +21,8 @@
  * to maintain approximate time across reboots.
  *
  * All methods are static — the component is a singleton infrastructure service.
- * Falls back to `millis() / 1000` when NTP is unavailable or not initialized,
- * preserving backward compatibility with existing code.
+ * Falls back to `millis() / 1000` when neither NTP nor a restored RTC timestamp
+ * provides a usable system clock, preserving backward compatibility with existing code.
  *
  * @par Threading
  * @runs_on{any} — all methods are thread-safe; safe to call from any task.
@@ -33,16 +34,16 @@ public:
      * @param tz Timezone identifier (e.g., "UTC", "EST5EDT", "PST8PDT").
      * @param defaultNtpServer Primary NTP server address (e.g., "pool.ntp.org").
      * @param alternativeNtpServer Optional fallback NTP server address.
-     * @note On ESP32, this calls `configTzTime()` internally. On host builds,
-     *       this is a no-op that marks the driver as initialized.
+     * @note On ESP32, this calls `configTzTime()` internally and records a later
+     *       synchronization through the SNTP callback. Host builds do not perform NTP.
      */
     static void initialize(const char* tz, const char* defaultNtpServer,
                            const char* alternativeNtpServer = nullptr);
 
     /**
      * @brief Returns the current timestamp as Unix epoch seconds.
-     * @return Current Unix epoch seconds, or `millis() / 1000` as fallback if
-     *         NTP is not synchronized.
+     * @return Current Unix epoch seconds when NTP or a restored RTC clock is
+     *         available; otherwise returns `millis() / 1000`.
      * @note The fallback returns seconds (not milliseconds) to maintain type
      *       consistency with the `captureTimestamp` field in TelemetryPackage.
      */
@@ -55,7 +56,7 @@ public:
     [[nodiscard]] static bool isSynchronized();
 
     /**
-     * @brief Saves the current Unix time to RTC memory for deep-sleep persistence.
+     * @brief Saves the current usable system time to RTC memory for deep-sleep persistence.
      * @note Call this before entering deep sleep. The saved timestamp survives
      *       device reboots via `RTC_DATA_ATTR` storage.
      */
@@ -69,18 +70,28 @@ public:
     static void restoreFromRtc();
 
 private:
+    static void markNtpSynchronized();
+
+    friend class TimeSynchronizationDriverTestAccess;
+
 #if defined(ARDUINO_ARCH_ESP32)
     /** @brief Persisted Unix timestamp across deep-sleep reboots. */
-    static uint32_t rtcSavedTimestamp;
+    static std::atomic<uint32_t> rtcSavedTimestamp;
 
     /** @brief Tracks whether NTP synchronization has completed. */
-    static bool synchronized;
+    static std::atomic<bool> synchronized;
+
+    /** @brief Tracks whether the system clock can provide a useful timestamp. */
+    static std::atomic<bool> systemTimeAvailable;
 #else
     /** @brief Host test simulated RTC timestamp. */
-    static uint32_t rtcSavedTimestamp;
+    static std::atomic<uint32_t> rtcSavedTimestamp;
 
     /** @brief Host test simulated sync flag. */
-    static bool synchronized;
+    static std::atomic<bool> synchronized;
+
+    /** @brief Host test simulated system-clock availability. */
+    static std::atomic<bool> systemTimeAvailable;
 #endif
 };
 
