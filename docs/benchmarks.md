@@ -325,7 +325,7 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following s
 
 - **v2.0.0 release record**: The 2026-12-01 host run passed 54/54 and its 2026-11-30 filtered report measured 90.9% line / 84.1% function coverage. These are historical release results.
 - **v2.1.0 local release-preparation checks**: `tests/run_all.sh` passed 54/54 with ASan/UBSan on 2026-12-09; `tests/run_coverage.sh` passed all 54 runners and measured 89.2% line / 85.6% function coverage using GCC 16.2.0. The three v2.1.0 sketch sizes above were rebuilt locally with core 4.0.0.
-- **Hosted CI**: The latest observed `develop` run was not fully green: Ubuntu tests and lint passed, macOS tests were cancelled, coverage passed, and example compilation was still running when inspected. Recheck the latest run before sign-off. Release-branch workflows have not run because `release/v2.1.0` has not been published.
+- **Hosted CI**: On `develop` commit `086d171`, Lint and Compile Examples passed while Host Unit Tests failed. On remote `release/v2.1.0` commit `f3fc5e8`, Host Unit Tests (including Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples passed. The local release branch is at `5ec5135`, six documentation-only commits ahead of that remote head; those commits have no hosted CI result and must be pushed and revalidated before sign-off.
 - **Runtime/performance**: Host tests, builds, and coverage do not measure ESP32 latency, runtime heap, or physical behavior; those remain unmeasured.
 
 ---
@@ -344,7 +344,7 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following s
 | **~73% Flash reduction** | Projected ESP-IDF variant: ~180 KB vs ~680 KB | Projection only |
 | **~40 KB RAM saved** | Projected ESP-IDF variant: ~270 KB vs ~230 KB free heap | Projection only |
 | **140 ms faster boot** | Projected ESP-IDF variant: ~180 ms vs ~320 ms | Projection only |
-| **54 registered CTest cases / 54 shell runners** | CTest, sanitizer, and coverage entry points include `I2cBus`; current filtered coverage is 89.2% line / 85.6% function | ✓ Local release-preparation evidence; hosted release CI pending |
+| **54 registered CTest cases / 54 shell runners** | CTest, sanitizer, and coverage entry points include `I2cBus`; current filtered coverage is 89.2% line / 85.6% function | ✓ Local evidence; hosted release CI passed at `f3fc5e8`, current local head pending |
 | **28 examples** | `examples/` directory count | ✓ Verified |
 | **62 headers** | `src/*.h` file count | ✓ Verified |
 | **89.2% line / 85.6% function coverage** | GCC 16.2.0/gcov/lcov run from 2026-12-09, all 54 runners including `I2cBus` | Recorded filtered local release-preparation result |
@@ -375,7 +375,7 @@ These implementation and validation facts describe the v2.0.0 release and are se
 
 #### v2.1.0 release record (2026-12-09)
 
-These are local pre-publication software checks and compiler reports; hosted release-branch CI and physical qualification are not yet confirmed:
+These are local pre-publication software checks and compiler reports. Hosted release-branch CI passed at `f3fc5e8`, but the current local head has not been validated by hosted CI; physical qualification remains deferred:
 
 - **Host tests**: 54/54 suites passed with sanitizers.
 - **Coverage**: 89.2% line / 85.6% function on the filtered 54-runner report.
