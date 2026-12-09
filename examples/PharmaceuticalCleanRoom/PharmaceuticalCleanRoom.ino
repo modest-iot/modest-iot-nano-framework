@@ -527,17 +527,19 @@ public:
         // only reads its digital input while processing a measurement request.
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToTriggeringScheduler(
-            &doorSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE);
-
         // Sensor registrations resolve each sensor's own effective interval; DHT22 is
         // clamped to its 2-second minimum while the scheduler polls at a finer tick.
-        appendSensorToScheduler(
-            &pressureSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        appendSensorToScheduler(
-            &tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        appendSensorToScheduler(
-            &gasSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (appendSensorToTriggeringScheduler(
+                &doorSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            !appendSensorToScheduler(
+                &pressureSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
+            !appendSensorToScheduler(
+                &tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
+            !appendSensorToScheduler(
+                &gasSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[PharmaceuticalCleanRoom] Required sensor scheduler registration failed.");
+            return false;
+        }
 
         // Chain each aggregator through a diagnostic observer before the next level.
         aggregatorLevel1.setOutputHandler(&level1EventObserver);
