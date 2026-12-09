@@ -109,11 +109,13 @@ public:
 
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        // PIR sensor uses interrupt-driven operation (CHANGE edge) for zero-latency motion detection
-        appendSensorToTriggeringScheduler(&motionSensor,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
+        if (!appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
+            appendSensorToTriggeringScheduler(&motionSensor,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0) {
+            Serial.println("[OutdoorSecurityLightController] Required sensor scheduler registration failed.");
+            return false;
+        }
 
         const bool engineStarted = initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
         if (engineStarted) {
