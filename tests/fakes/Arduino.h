@@ -266,6 +266,11 @@ inline UBaseType_t uxQueueMessagesWaiting(QueueHandle_t queue) {
     return static_cast<UBaseType_t>(handle->items.size());
 }
 inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t) { return 0; }
+inline TickType_t xTaskGetTickCount() {
+    const auto elapsedMilliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    return static_cast<TickType_t>(elapsedMilliseconds);
+}
 inline TickType_t pdMS_TO_TICKS(std::uint32_t ms) { return ms; }
 
 // Mock ESP32 heap diagnostics (matches real EspClass from Esp.h)
