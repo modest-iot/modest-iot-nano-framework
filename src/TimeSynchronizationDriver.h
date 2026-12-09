@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
 /**
  * @brief Manages time synchronization for telemetry timestamps.
@@ -29,6 +30,8 @@
  */
 class TimeSynchronizationDriver {
 public:
+    static constexpr uint64_t MICROSECONDS_PER_SECOND = 1000000ULL; ///< Microseconds in one second.
+
     /**
      * @brief Initializes NTP time synchronization.
      * @param tz Timezone identifier (e.g., "UTC", "EST5EDT", "PST8PDT").
@@ -58,25 +61,43 @@ public:
     /**
      * @brief Saves the current usable system time to RTC memory for deep-sleep persistence.
      * @note Call this before entering deep sleep. The saved timestamp survives
-     *       device reboots via `RTC_DATA_ATTR` storage.
+     *       device reboots via `RTC_DATA_ATTR` storage. This overload does not
+     *       estimate elapsed sleep time on wake.
      */
     static void saveToRtc();
 
     /**
+     * @brief Saves the current time and expected timer-wake sleep duration to RTC memory.
+     * @param expectedTimerWakeDurationSeconds Programmed timer sleep duration in seconds.
+     *        It is applied only when the device reports a timer wake; the estimate is
+     *        limited to whole seconds and may differ slightly from actual elapsed time.
+     */
+    static void saveToRtc(uint64_t expectedTimerWakeDurationSeconds);
+
+    /**
      * @brief Restores the system clock from RTC memory after a deep-sleep wake.
      * @note Call this early in setup() after reporting the wake reason.
-     *       The restored time is approximate until the next NTP synchronization.
+     *       The programmed timer interval is added only after a timer wake. Other
+     *       wake causes restore the saved anchor without guessing elapsed time. The
+     *       restored time is approximate until the next NTP synchronization, and a
+     *       completed NTP synchronization is never replaced by an older RTC value.
      */
     static void restoreFromRtc();
 
 private:
     static void markNtpSynchronized();
+    static void restoreFromRtc(bool timerWakeup);
 
     friend class TimeSynchronizationDriverTestAccess;
+
+    static std::mutex rtcStateMutex; ///< Serializes updates to the retained time state.
 
 #if defined(ARDUINO_ARCH_ESP32)
     /** @brief Persisted Unix timestamp across deep-sleep reboots. */
     static std::atomic<uint32_t> rtcSavedTimestamp;
+
+    /** @brief Requested timer-wake duration retained with the timestamp. */
+    static std::atomic<uint32_t> rtcExpectedTimerWakeDurationSeconds;
 
     /** @brief Tracks whether NTP synchronization has completed. */
     static std::atomic<bool> synchronized;
@@ -86,6 +107,9 @@ private:
 #else
     /** @brief Host test simulated RTC timestamp. */
     static std::atomic<uint32_t> rtcSavedTimestamp;
+
+    /** @brief Host test simulated timer-wake duration. */
+    static std::atomic<uint32_t> rtcExpectedTimerWakeDurationSeconds;
 
     /** @brief Host test simulated sync flag. */
     static std::atomic<bool> synchronized;
