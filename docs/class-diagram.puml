@@ -258,21 +258,30 @@ package "Core" #FAFAFA {
     -{static} batteryPin : uint8_t = 0
     -{static} dividerRatio : float = 1.0
     -{static} vccReferenceInMillivolts : uint32_t = 1100
+    -{static} adcMaximumValue : uint16_t = 4095
     -{static} lowBatteryThresholdInMillivolts : uint32_t = 3300
     -{static} minVoltageInMillivolts : uint32_t = 3000
     -{static} maxVoltageInMillivolts : uint32_t = 4200
     -{static} initialized : bool = false
-    +{static} begin(batteryPin : uint8_t, dividerRatio : float, vccReferenceInMillivolts : uint32_t = 1100) : void
+    +{static} begin(batteryPin : uint8_t, dividerRatio : float, vccReferenceInMillivolts : uint32_t = DEFAULT_VCC_REFERENCE_IN_MILLIVOLTS, adcMaximumValue : uint16_t = ADC_MAX_VALUE) : bool
     +{static} isInitialized() : bool
+    +{static} getBatteryMeasurement() : BatteryMeasurement
     +{static} getBatteryVoltageInMillivolts() : uint32_t
     +{static} getBatteryLevelInPercentage() : float
+    +{static} getBatteryLevelInPercentage(measurement : const BatteryMeasurement&) : float
     +{static} isLowBattery() : bool
-    +{static} setLowBatteryThresholdInMillivolts(thresholdInMillivolts : uint32_t) : void
+    +{static} setLowBatteryThresholdInMillivolts(thresholdInMillivolts : uint32_t) : bool
     +{static} getLowBatteryThresholdInMillivolts() : uint32_t
-    +{static} setBatteryVoltageRange(minimumVoltageInMillivolts : uint32_t, maximumVoltageInMillivolts : uint32_t) : void
+    +{static} setBatteryVoltageRange(minimumVoltageInMillivolts : uint32_t, maximumVoltageInMillivolts : uint32_t) : bool
     +{static} getMinVoltageInMillivolts() : uint32_t
     +{static} getMaxVoltageInMillivolts() : uint32_t
   }
+
+  class BatteryMeasurement <<struct>> {
+    +valid : bool = false
+    +voltageInMillivolts : uint32_t = 0
+  }
+  PowerManager ..> BatteryMeasurement : returns / calculates from
 
   class TelemetryPacketClaim <<struct>> {
     +packetId : uint32_t = 0
@@ -346,9 +355,10 @@ package "Core" #FAFAFA {
     +{static} DIAGNOSTICS_COMMAND_IDENTIFIER : int = 300
     +NotificationBitFlag : enum {TimerTickArrived, TerminationSignal, SensorTrigger, CommandAvailable}
     +PowerMode : enum {Periodic, Tickless, DeepSleep}
-    +TriggerEntry : struct {sensor, eventIdentifier, interruptMode, wasTriggered, slotIndex}
+    -TriggerEntry : struct {sensor, owner, eventIdentifier, interruptMode, pin, interruptNumber, registrationActive, wasTriggered, interruptAttached, slotIndex}
     +CommandEntry : struct {targetHandler, command}
-    +triggerTable[MAX_TRIGGERED_SENSORS] : TriggerEntry {sensor, owner, registrationActive, wasTriggered}
+    +triggerTable[MAX_TRIGGERED_SENSORS] : TriggerEntry
+    +commandQueueHandle : QueueHandle_t
     -highPriorityQueueHandle : QueueHandle_t
     -telemetryQueueHandle : QueueHandle_t
     +{static} handleSensorTrigger(triggerContext : void*) : void
@@ -364,7 +374,9 @@ package "Core" #FAFAFA {
     +getTelemetryGateway() const : GatewayClient*
     +setPowerMode(mode : PowerMode) : void
     +getPowerMode() const : PowerMode
-    +enterDeepSleep() const : void
+    #DeepSleepDecision : enum {Proceed, Defer}
+    #prepareForDeepSleep() : DeepSleepDecision
+    #enterDeepSleep() const : void
     +{static} reportWakeReason() : void
     +requestAsynchronousEngineStop() : void
     +waitForAsynchronousEngineStop(timeoutMilliseconds : uint32_t) : bool
@@ -405,7 +417,7 @@ package "Core" #FAFAFA {
     +setSamplingIntervalInMilliseconds(interval : uint32_t) : void
     +getSamplingIntervalInMilliseconds() const : uint32_t
     +setMinimalSamplingIntervalInMilliseconds(interval : uint32_t) : void
-    +getMinimalSamplingIntervalInMilliseconds() const : uint32_t
+    +getEffectiveMinimalSamplingIntervalInMilliseconds() const : uint32_t
     +setFaultThreshold(threshold : uint8_t) : void
     +hasValidReading() const : bool
     +getLastSuccessfulReadAgeInMilliseconds() const : uint32_t
@@ -413,6 +425,8 @@ package "Core" #FAFAFA {
     +isReadFaultActive() const : bool
     +DataValidity : enum {NoValidSample, Fresh, Stale}
     #processEvent(event : Event&) : void
+    #getDefaultSamplingIntervalInMilliseconds() const : uint32_t
+    #getMinimalSamplingIntervalInMilliseconds() const : uint32_t
   }
 
   abstract class Actuator {
@@ -1349,7 +1363,12 @@ package "User Application (Sketch)" #FFFDF3 {
     +on(event : Event) : void
     +handle(command : Command) : void
     #processQueuedTelemetryData(rawQueueItemPayload : const TelemetryPackage*) : void
+    #dispatchQueuedTelemetryData(rawQueueItemPayload : const TelemetryPackage*) const : DeliveryDisposition
   }
+  note right of CustomDevice
+    The legacy telemetry hook is retained as a compatibility fallback.
+    New subclasses should override dispatchQueuedTelemetryData().
+  end note
 
   class IndoorAirQualityDisplay <<example Device>> {
     -i2cBus : ArduinoI2cBus
