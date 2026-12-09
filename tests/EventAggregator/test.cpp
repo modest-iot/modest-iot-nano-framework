@@ -361,6 +361,10 @@ void test_invalid_pattern_parameters() {
     // Too many identifiers should fail
     assert(aggregator.addAllMatchPattern((int[]){1, 2, 3, 4, 5}, 5, 5, 400) == false);
 
+    // A positive identifier count requires a valid identifier array
+    assert(aggregator.addAllMatchPattern(nullptr, 1, 5, 400) == false);
+    assert(aggregator.addAnyMatchPattern(nullptr, 1, 5, 401) == false);
+
     // Valid pattern should succeed
     assert(aggregator.addAllMatchPattern((int[]){30}, 1, 5, 400) == true);
     std::printf("    Invalid pattern parameters: PASS\n");
