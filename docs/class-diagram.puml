@@ -5,7 +5,7 @@ skinparam classFontStyle bold
 skinparam packageStyle rectangle
 skinparam linetype ortho
 skinparam shadowing false
-title Modest IoT Nano Framework — Class Diagram (v2.0.0 release baseline)
+title Modest IoT Nano Framework — Class Diagram (v2.1.0 release candidate)
 
 ' Includes shared I²C composition and sensor/event/actuator contracts; Wokwi scenarios are test assets, not runtime classes.
 
@@ -434,14 +434,22 @@ package "Core" #FAFAFA {
   }
 
   class JsonParser {
+    +OptionalInt32Result : enum {Missing, Valid, Invalid}
     +parseInt(json : const char*, key : const char*, outValue : int*) : bool
     +parseInt32(json : const char*, key : const char*, outValue : int32_t*) : bool
+    +parseOptionalInt32(json : const char*, key : const char*, outValue : int32_t*) : OptionalInt32Result
     +parseFloat(json : const char*, key : const char*, outValue : float*) : bool
     +parseBool(json : const char*, key : const char*, outValue : bool*) : bool
     +parseString(json : const char*, key : const char*, outBuffer : char*, bufferSize : size_t) : bool
   }
+  JsonParser ..> JsonParser::OptionalInt32Result : distinguishes missing from invalid
 
   class JsonTelemetryWriter {
+    -buffer : char[JSON_TELEMETRY_BUFFER_SIZE]
+    -position : size_t
+    -firstField : bool
+    -overflow : bool
+    -finalized : bool
     +JsonTelemetryWriter()
     +field(name : const char*, value : int32_t) : void
     +field(name : const char*, value : float) : void
@@ -778,6 +786,11 @@ package "Sensors" #EEF6EE {
     AccurateMode
   }
 
+  enum GasSensor_DigitalInputPolarity <<GasSensor::DigitalInputPolarity>> {
+    ActiveHigh
+    ActiveLow
+  }
+
   enum GasSensor_GasType <<GasSensor::GasType>> {
     None
     LPG
@@ -804,12 +817,13 @@ package "Sensors" #EEF6EE {
     -cachedRsR0Ratio : float
     -r0InKiloOhm : float
     -digitalInputPin : int
+    -digitalInputPolarity : DigitalInputPolarity
     -cachedDigitalGasDetected : bool
     -currentMode : OperatingMode
     -targetGasType : GasType
     +{static} DIGITAL_GAS_DETECTED_EVENT_IDENTIFIER : int = 40
     +{static} DIGITAL_GAS_DETECTED_EVENT : Event
-    +GasSensor(analogInputGpioPin : int, digitalInputGpioPin : int = -1, parentHandler : EventHandler* = nullptr, initialMode : OperatingMode = RawMode)
+    +GasSensor(analogInputGpioPin : int, digitalInputGpioPin : int = -1, parentHandler : EventHandler* = nullptr, initialMode : OperatingMode = RawMode, digitalInputPolarity : DigitalInputPolarity = ActiveHigh)
     +startCalibration() : void
     +setR0(cleanAirResistanceInKiloOhm : float) : void
     +setTargetGas(gasType : GasType) : bool
@@ -822,6 +836,7 @@ package "Sensors" #EEF6EE {
     +isGasDetected() const : bool
     #processEvent(event : Event&) : void
   }
+  GasSensor ..> GasSensor_DigitalInputPolarity : interprets digital threshold level
 
   class LocationData <<struct>> {
     +latitudeInDegrees : float
@@ -1064,16 +1079,24 @@ package "Connectivity" #EDF3FF {
   }
 
   class WiFiConnectivityDriver {
-    -networkSsidIdentifier : const char*
-    -networkPasswordCredential : const char*
+    +{static} MAX_NETWORK_SSID_LENGTH : size_t = 32
+    +{static} MAX_NETWORK_PASSWORD_LENGTH : size_t = 64
+    -{static} DEFAULT_RECONNECT_INTERVAL_MILLISECONDS : unsigned long = 10000
+    -networkSsidIdentifier : char[33] (owned)
+    -networkPasswordCredential : char[65] (owned)
+    -configurationValid : bool
     -provisioningRequested : volatile bool
+    -lastConnectAttemptTimestamp : unsigned long
+    -reconnectIntervalMilliseconds : unsigned long
     -hardwareSocket : WiFiClient*
     -activeNetworkSocket : NetworkClient*
     -secureSocket : NetworkClientSecure*
     -secureNetworkSocket : SecureNetworkSocket
     +WiFiConnectivityDriver(ssid : const char*, password : const char*)
+    +{deleted} copy/move construction and assignment
     +connect() : void
     +isConnected() : bool
+    +isConfigurationValid() const : bool
     +canTransmit() : bool
     +getNetworkSocket() const : NetworkClient&
     +configureSecureSocket(caCertificate : const char*) : bool
@@ -1125,7 +1148,7 @@ package "Connectivity" #EDF3FF {
   }
 
   class BleConnectivityDriver {
-    -localDeviceName : const char*
+    -localDeviceName : std::string (owned)
     -deviceConnected : volatile bool
     -advertisingActive : bool
     -initialized : bool
@@ -1184,7 +1207,9 @@ package "Gateway" #FFF8EE {
 
   abstract class GatewayClient {
     #communicationTransportDriver : ConnectivityDriver&
-    #serviceEndpointUrl : const char*
+    +{static} MAX_SERVICE_ENDPOINT_URL_LENGTH : size_t = 511
+    #serviceEndpointUrl : char[512] (owned)
+    #serviceEndpointUrlConfigured : bool
     +GatewayClient(transportDriver : ConnectivityDriver&, targetEndpoint : const char*)
     +sendTelemetryRecord(telemetryPackage : const TelemetryPackage&) : bool
     +sendTelemetryRecordWithDisposition(telemetryPackage : const TelemetryPackage&) : DeliveryDisposition
@@ -1193,6 +1218,8 @@ package "Gateway" #FFF8EE {
     +isConnected() : bool
     +getStatistics() const : GatewayStatistics
     +setServiceEndpointUrl(targetEndpoint : const char*) : void
+    +trySetServiceEndpointUrl(targetEndpoint : const char*) : bool
+    +isServiceEndpointUrlConfigured() const : bool
   }
 
   class HttpGatewayClient {
@@ -1235,10 +1262,11 @@ package "Gateway" #FFF8EE {
 
   class BleGatewayClient {
     -serializationBuffer : char[512]
-    -sendsSucceededCount : uint32_t
-    -sendsFailedCount : uint32_t
+    -sendsSucceededCount : atomic<uint32_t>
+    -sendsFailedCount : atomic<uint32_t>
     +BleGatewayClient(transportDriver : ConnectivityDriver&, deviceName : const char*)
     +sendTelemetryRecord(payload : const TelemetryPackage&) : bool
+    +sendTelemetryRecordWithDisposition(payload : const TelemetryPackage&) : DeliveryDisposition
     +service() : void
     +loop() : void
     +isConnected() : bool
@@ -1246,30 +1274,64 @@ package "Gateway" #FFF8EE {
   }
 
   class MqttGatewayClient {
+    +{static} MAX_BROKER_HOST_LENGTH : size_t = 253
+    +{static} MAX_TOPIC_LENGTH : size_t = 127
+    +{static} MAX_CLIENT_IDENTIFIER_LENGTH : size_t = 63
+    -{static} DEFAULT_RECONNECT_INTERVAL_MILLISECONDS : uint16_t = 5000
+    -{static} DEFAULT_OPERATION_TIMEOUT_MILLISECONDS : uint16_t = 5000
+    -{static} DEFAULT_QOS_LEVEL : uint8_t = 0
+    -{static} MAXIMUM_QOS_LEVEL : uint8_t = 2
+    -{static} MAX_TELEMETRY_PAYLOAD_SIZE : size_t = 512
+    -{static} MAX_SUBSCRIBE_PAYLOAD_SIZE : size_t = 256
     -mqttClient : MQTTClient
+    -networkSocket : Client&
     -operationTimeoutMilliseconds : uint16_t
-    -clientIdentifier : const char*
-    -publishTopic : const char*
-    -subscribeTopic : const char*
+    -lastReconnectAttemptTimestamp : unsigned long
+    -reconnectIntervalInMilliseconds : unsigned long
+    -brokerHostIdentifier : char[254] (owned)
+    -clientIdentifier : char[64] (owned)
+    -publishTopic : char[128] (owned)
+    -subscribeTopic : char[128] (owned)
+    -subscriptionEnabled : bool
+    -networkConfigurationValid : bool
+    -configurationMutex : std::mutex
+    -configurationFrozen : atomic<bool>
     -targetDevice : Device*
+    -sendsSucceededCount : atomic<uint32_t>
+    -sendsFailedCount : atomic<uint32_t>
+    -lastTelemetryFailurePermanent : bool
     -commandsRejectedCount : atomic<uint32_t>
+    -commandSubscriptionReady : atomic<bool>
+    -firstFailureLogged : bool
+    -serializationBuffer : char[512]
+    -subscribePayloadBuffer : char[256]
     -publishQoS : uint8_t
     -subscribeQoS : uint8_t
+    -publishQoSConfigurationValid : bool
+    -subscribeQoSConfigurationValid : bool
     -retained : bool
-    +MqttGatewayClient(transportDriver : ConnectivityDriver&, networkClient : Client&, brokerIpAddress : const char*, brokerPort : uint16_t, publishTopic : const char*, subscribeTopic : const char*, targetDevice : Device*, deviceId : const char* = "ModestIotNode")
+    +MqttGatewayClient(transportDriver : ConnectivityDriver&, networkClient : Client&, brokerIpAddress : const char*, brokerPort : uint16_t, publishTopic : const char*, subscribeTopic : const char*, targetDevice : Device*, deviceId : const char* = "ModestIotNode", publishQos : uint8_t = 0, subscribeQos : uint8_t = 0, retainedFlag : bool = false)
+    +MqttGatewayClient(transportDriver : ConnectivityDriver&, networkClient : Client&, brokerIpAddress : const char*, brokerPort : uint16_t, topic : const char*, deviceId : const char* = "ModestIotNode", publishQosLevel : uint8_t = 0, retainedFlag : bool = false)
     +sendTelemetryRecord(telemetryPackage : const TelemetryPackage&) : bool
     +sendTelemetryRecordWithDisposition(telemetryPackage : const TelemetryPackage&) : DeliveryDisposition
     +service() : void
     +loop() : void
     +isConnected() : bool
+    +isCommandSubscriptionReady() const : bool
+    +isNetworkConfigurationValid() const : bool
     +getClientState() : int
     +setReconnectInterval(intervalMilliseconds : unsigned long) : void
+    +trySetReconnectInterval(intervalMilliseconds : unsigned long) : bool
     +getReconnectInterval() const : unsigned long
     +setPublishQoSLevel(qos : uint8_t) : void
+    +trySetPublishQoSLevel(qos : uint8_t) : bool
     +getPublishQoSLevel() const : uint8_t
     +setSubscribeQoSLevel(qos : uint8_t) : void
+    +trySetSubscribeQoSLevel(qos : uint8_t) : bool
     +getSubscribeQoSLevel() const : uint8_t
+    +isQoSConfigurationValid() const : bool
     +setRetainedFlag(retain : bool) : void
+    +trySetRetainedFlag(retain : bool) : bool
     +getRetainedFlag() const : bool
     +getStatistics() const : GatewayStatistics
     +getSubscribeTopic() const : const char*
