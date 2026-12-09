@@ -64,6 +64,7 @@ private:
     RelayActuator emergencyVentilationController;
     EventAggregator eventAggregator;
     RulesEngine rulesEngine;
+    bool sensorRegistrationsSucceeded = false;
 
 public:
     explicit SmartFactoryAlarm(int waterLeakPin, int doorWindowPin, int buzzerPin,
@@ -77,16 +78,25 @@ public:
         , rulesEngine()
     {
         // Register sensors with the triggering scheduler before starting the engine
-        appendSensorToTriggeringScheduler(
-            &waterLeakSensor, WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
-            &doorWindowSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE);
+        const bool waterLeakRegistered = appendSensorToTriggeringScheduler(
+            &waterLeakSensor, WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, CHANGE) != 0;
+        const bool doorWindowRegistered = appendSensorToTriggeringScheduler(
+            &doorWindowSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE) != 0;
+        sensorRegistrationsSucceeded = waterLeakRegistered && doorWindowRegistered;
+        if (!sensorRegistrationsSucceeded) {
+            Serial.println((String(LOG_PREFIX) + " required sensor interrupt registration failed.").c_str());
+            return;
+        }
 
         // Wire EventAggregator to Device (this) as output handler
         eventAggregator.setOutputHandler(this);
     }
 
     bool start() {
+        if (!sensorRegistrationsSucceeded) {
+            Serial.println((String(LOG_PREFIX) + " cannot start without required sensor registrations.").c_str());
+            return false;
+        }
         if (isAsynchronousEngineStarted()) {
             return true;
         }
