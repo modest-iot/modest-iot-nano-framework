@@ -51,7 +51,7 @@ The checked-in sketch drives an **external LED on GPIO 27**, not the board's onb
 
    - **What this means**: The first line confirms the framework booted successfully — the asynchronous engine is running with background FreeRTOS tasks. Each "Timer event caught" line means the hardware timer fired, the event was dispatched through the framework's event queue, and the LED toggle command was routed to the actuator. These messages repeat every 500ms.
 3. Observe the **LED toggling every 500ms** in the visual circuit view.
-   - **What you'll see**: The simulated LED on the ESP32 board visually blinks — turning on and off twice per second. This confirms the actuator command routing is working: timer event → event handler → LED toggle command → GPIO state change.
+   - **What you'll see**: The external LED in the Wokwi circuit visually blinks — turning on and off twice per second. This confirms the actuator command routing is working: timer event → event handler → LED toggle command → GPIO state change.
 
 The simulation is now running continuously. Click **Stop** to halt the simulation, or modify the code and click **Simulate** again to test changes.
 
@@ -234,7 +234,7 @@ Now that your first device is running, explore the following resources:
 
 ### Recommended Examples to Try Next
 
-1. **HomeSecurityDevice** — Demonstrates the high-priority telemetry lane: routine sensor state uses `enqueueTelemetryPayload()` while critical alerts (water leak, door opened) bypass the standard queue via `enqueueHighPriorityPayload()`. The network task processes high-priority packets first, ensuring alerts reach the MQTT broker before routine telemetry.
+1. **HomeSecurityDevice** — Demonstrates the high-priority telemetry lane: routine sensor state uses `enqueueTelemetryPayload()` while critical alerts (water leak, door opened) bypass the standard queue via `enqueueHighPriorityPayload()`. The network task prioritizes pending high-priority packets for dispatch; broker delivery still depends on queue admission, connectivity, and successful transport, and is not guaranteed by priority alone.
 2. **CropMonitoringStation** — Add real sensors (DHT, BH1750, soil moisture) with the framework's sampling scheduler and MQTT telemetry.
 3. **[AirQualityMonitor](../examples/AirQualityMonitor/)** — Publish gas-sensor telemetry over MQTT and exercise keep-alive and reconnection behavior.
 4. **IntrusionDetector** — Composite event pattern matching using `EventAggregator`: motion and door opened within a time window triggers an intrusion alert.
