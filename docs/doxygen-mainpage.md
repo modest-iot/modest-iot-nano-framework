@@ -33,9 +33,10 @@ For sketch-level use, include:
 #include <ModestIoT.h>
 ```
 
-This umbrella header imports all 62 source headers: core engine contracts, connectivity
-adapters, gateway clients, and 18 concrete sensor implementations plus 7 concrete actuator
-implementations. Abstract base classes are excluded from these counts.
+This umbrella header currently imports 55 framework headers covering core engine contracts,
+connectivity adapters, gateway clients, and built-in hardware components. The API includes
+18 concrete sensor implementations and 7 concrete actuator implementations; abstract base
+classes are excluded from these component counts.
 
 ## Module Navigation
 
