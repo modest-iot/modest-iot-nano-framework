@@ -5,6 +5,7 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 ## [Unreleased]
 
 ### Fixed
+- **Asynchronous engine shutdown observability**: Add a nonblocking stop request and timed completion wait that never release worker-owned resources on timeout. Keep `stopAsynchronousEngine()` as the blocking compatibility API, reject queue admissions after shutdown begins, and report telemetry/command work discarded during final cleanup.
 - **MQTT runtime configuration concurrency**: Synchronize configuration setters with the first valid network operation, then reject updates to reconnect timing, QoS, retained mode, and operation timeout so the network worker cannot race configuration changes or mutate an active MQTT/socket client.
 - **Network configuration string ownership**: `WiFiConnectivityDriver` now copies and validates SSID/password values, gateways own bounded endpoint and MQTT broker/topic/client-ID strings, and invalid required settings fail closed. Wi-Fi accepts 1–32-byte SSIDs, empty passwords, 1–63-byte passphrases, and 64-character hexadecimal PSKs; endpoint and MQTT capacity limits are documented, and HTTP endpoint updates now have an additive checked setter.
 - **MQTT QoS configuration validation**: Reject QoS levels outside `0`–`2`, preserve accepted values after invalid updates, and keep the gateway from connecting or sending until invalid constructor configuration is corrected. Added checked setters and a validity query while preserving existing setter signatures.
