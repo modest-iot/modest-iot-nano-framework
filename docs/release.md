@@ -64,8 +64,8 @@ The Git Flow Helper Plugin in CLion provides the following release commands:
 
 1. **Release Start**
    - In CLion: `Git → Git Flow → Release Start`
-   - Specify the version tag (for this release: `v2.0.0`)
-   - This creates the `release/v2.0.0` branch from `develop`
+   - Specify the version tag (for example, `vX.Y.Z`)
+   - This creates the matching `release/vX.Y.Z` branch from `develop`
 
 2. **Prepare the Release**
    - Update version numbers (see [Version Bump](#version-bump))
@@ -83,11 +83,11 @@ The Git Flow Helper Plugin in CLion provides the following release commands:
    ```bash
    # Merge into main
    git checkout main
-   git merge --no-ff release/v2.0.0
+   git merge --no-ff release/vX.Y.Z
    
    # Merge into develop
    git checkout develop
-   git merge --no-ff release/v2.0.0
+   git merge --no-ff release/vX.Y.Z
    
    # Push both branches
    git push origin main develop
@@ -95,8 +95,8 @@ The Git Flow Helper Plugin in CLion provides the following release commands:
 
 5. **Release Finish**
    - In CLion: `Git → Git Flow → Release Finish`
-   - Select the release branch (`release/v2.0.0`)
-   - This closes the branch, creates the tag (`v2.0.0`), and deletes the branch
+   - Select the release branch (`release/vX.Y.Z`)
+   - This closes the branch, creates the tag (`vX.Y.Z`), and deletes the branch
    - **The tag push triggers the automated Release workflow**
 
 6. **Publish to PlatformIO Registry**
@@ -134,7 +134,7 @@ When the tag is pushed by **Release Finish**, the `.github/workflows/release.yml
 ### Job Flow
 
 ```
-Tag push (v2.0.0)
+Tag push (vX.Y.Z)
   │
   ├──→ doxygen ──→ release
   │    (HTML)      (GitHub Release)
@@ -201,67 +201,68 @@ Before finalizing the release, review all documentation for effects of the chang
 ## Pre-Release Checklist
 <!--! @anchor pre-release-checklist -->
 
-Before starting the release process, verify:
+Current checklist for the v2.1.0 release candidate, based on evidence reviewed on 2026-12-09. Recheck every item against the final release-branch commit; local results do not substitute for hosted release-branch CI.
 
-- [ ] All feature branches are merged into `develop`
-- [x] `CHANGELOG.md` has the v2.0.0 release entry and retains a new `[Unreleased]` section
-- [ ] All CI workflows pass on `develop` (host tests, coverage, compile examples, lint)
-- [ ] Run applicable Wokwi scenarios for changed examples when simulator access and models are available; record unsupported or manual paths. Scenario results are simulated evidence, not physical-hardware validation, and an unavailable simulator credential must not block unrelated build checks.
-- [ ] Confirm physical-only validation is tracked for a later hardware-enabled release; do not describe the current software release as physically validated or hardware-ready.
-- [x] `library.properties` version is updated to `2.0.0`
-- [x] `library.json` version is updated to `2.0.0`
-- [x] `docs/Doxyfile` `PROJECT_NUMBER` is updated to `2.0.0`
-- [x] `CMakeLists.txt` `VERSION` is updated to `2.0.0`
-- [x] Align the test entry points: CMake/CTest, `tests/run_all.sh`, and `tests/run_coverage.sh` include all 54 suites, including `I2cBus`; the refreshed filtered coverage baseline is 90.9% line and 84.1% function.
-- [x] `README.md` `**Version**` and `**Last updated**` date are updated
-- [x] `SECURITY.md` Supported Versions table is updated
-- [x] `docs/doxygen-mainpage.md` version and qualification statement are updated
-- [x] `docs/migration.md` documents the v1.3.0-to-v2.0.0 API and behavior changes
-- [ ] Doxygen API documentation is aligned with current codebase behavior and `doxygen docs/Doxyfile` succeeds
-- [x] `docs/benchmarks.md` preserves the dated v1.3.0 estimate baseline and separates v2.0.0 software-validation evidence
-- [ ] `docs/class-diagram.puml` matches the current codebase structure and relationships
-- [ ] `keywords.txt` entries match the current public API
-- [ ] Documentation alignment review is complete (see [Documentation Alignment](#documentation-alignment))
-- [ ] No blocking issues or open pull requests
-- [ ] Dependency status badges are current (check README badges)
+- [x] Release and `develop` heads both point to `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`; GitHub lists no other branches beyond `main`, `develop`, and `release/v2.1.0` as of 2026-12-09.
+- [x] `CHANGELOG.md` contains a dated v2.1.0 candidate entry and retains a fresh `[Unreleased]` section; confirm the date/section when the release is finalized.
+- [ ] Confirm all required workflows pass on the current `develop` and `release/v2.1.0` heads. On release commit `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4` (2026-12-09), lint, all four Compile Examples jobs, Ubuntu host tests, and coverage passed. The macOS host-test job remains queued; annotations from prior attempts report that no hosted runner was acquired after multiple attempts and note macOS arm64 capacity constraints. No macOS test result is available, so Host Unit Tests is not green overall. Recheck the workflow and require a completed green result.
+- [x] The checkout contains 27 scenario files across 26 examples; recorded deterministic local scenario runs pass. Live broker/API integrations for `RemoteLedController`, `ClimateDataUploader`, and `MqttTlsDevice` remain blocked without isolated test fixtures. Wokwi results are not physical-hardware validation.
+- [x] Physical-only validation is explicitly deferred to a later hardware-enabled release; do not describe this software release as hardware-qualified.
+- [x] `library.properties`, `library.json`, `docs/Doxyfile`, and `CMakeLists.txt` identify v2.1.0.
+- [x] CMake/CTest, `tests/run_all.sh`, and `tests/run_coverage.sh` include all 54 suites, including `I2cBus`.
+- [x] Local candidate host run passed 54/54 suites with ASan/UBSan; local filtered coverage measured 89.2% line and 85.6% function on 2026-12-09.
+- [x] `README.md` identifies v2.1.0 and the 2026-12-09 preparation date.
+- [x] `SECURITY.md` continues to list only published v2.0.0 as supported; update the table after v2.1.0 is actually released.
+- [x] `docs/doxygen-mainpage.md` identifies v2.1.0 candidate scope and retains the physical-qualification caveat.
+- [x] `docs/migration.md` documents v1.3.0→v2.0.0 and v2.0.0→v2.1.0 changes. The BME subclass identifier and `DeliveryDisposition` ordinal compatibility warnings remain unresolved and are tracked as a SemVer release blocker below.
+- [ ] Regenerate Doxygen after the latest documentation edits. A prior 2026-12-09 run completed, but two attempts during this review exited with signal 10 (Bus error) while scanning example build trees; successful generation for the current content is unverified.
+- [x] `docs/benchmarks.md` preserves historical v1.3.0/v2.0.0 records and reports v2.1.0 candidate build/coverage evidence separately.
+- [x] Updated and reviewed `docs/class-diagram.puml` for current network configuration, parser results, gas-input polarity, and delivery APIs; PlantUML validation passed on 2026-12-09.
+- [x] Updated `keywords.txt` for current public MQTT, parser, and gas-polarity APIs; no duplicate keywords found.
+- [ ] Complete final documentation alignment sign-off after Doxygen successfully generates from the current content; the current review updated release-status wording but does not close this validation gate.
+- [ ] Confirm there are no blocking issues or open pull requests; no open GitHub issues or PRs were found, but the SemVer/API compatibility decision below remains a release blocker.
+- [x] Dependency status badges reflect MQTT 2.6.0 and ESP32 core 4.0.0 (checked in the `develop` badge data on 2026-12-09).
+- [ ] Decide SemVer compatibility: the current candidate removes protected BME subclass identifiers and changes existing `DeliveryDisposition` ordinals. Preserve compatibility or select a major version before publishing v2.1.0.
+
+**Observed branch state on 2026-12-09:** GitHub hosts `release/v2.1.0`; its head and `develop` both point to `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. On the release branch, lint, all four example-build jobs, Ubuntu host tests, and coverage passed. The macOS host-test job remains queued; prior attempts reported hosted-runner acquisition failures and an arm64 capacity notice, so there is no macOS test result and the host workflow is not complete. The `develop` host workflow for this SHA failed after its macOS job was cancelled. The GitHub Release is not yet published. The 18 release-preparation edits in the current worktree are uncommitted and are not represented by that remote commit, so rerun CI after they are committed and pushed. No open GitHub issues or pull requests were found; the SemVer decision remains open.
 
 **After pushing the release branch (Release Publish), verify:**
 
-- [ ] All CI workflows pass on the `release/*` branch
+- [ ] All CI workflows pass on the pushed `release/*` branch
 - [ ] Host CI: all 54 `tests/run_all.sh` runner entries pass on Ubuntu and macOS
 - [ ] Code coverage: 80% threshold met
 - [ ] Compile examples: All 28 examples compile for esp32 and esp32s3 on ESP32 Arduino cores 3.3.13 and 4.0.0
 - [ ] Lint: Strict compliance passes
 
-**Only proceed to the manual merge step after all CI checks pass on the release branch.**
+**Do not proceed to manual merge/tag/publish until every release gate above is resolved and CI passes on the pushed release branch.**
 
 ## Version Bump
 <!--! @anchor version-bump -->
 
-The release version is managed in four package/build metadata files and several release-facing documents. Keep them synchronized; do not relabel old benchmark measurements as v2.0.0 measurements.
+The release version is managed in four package/build metadata files and several release-facing documents. Keep them synchronized; do not relabel historical benchmark measurements as current-release measurements.
 
 **Core version files:**
 
 | File | Field | Example |
 |------|-------|---------|
-| `library.properties` | `version=2.0.0` | Arduino Library Manager |
-| `library.json` | `"version": "2.0.0"` | PlatformIO Registry |
-| `docs/Doxyfile` | `PROJECT_NUMBER = 2.0.0` | Doxygen API reference |
-| `CMakeLists.txt` | `VERSION 2.0.0` | CMake host test builds |
+| `library.properties` | `version=X.Y.Z` | Arduino Library Manager |
+| `library.json` | `"version": "X.Y.Z"` | PlatformIO Registry |
+| `docs/Doxyfile` | `PROJECT_NUMBER = X.Y.Z` | Doxygen API reference |
+| `CMakeLists.txt` | `VERSION X.Y.Z` | CMake host test builds |
 
 **Documentation version references:**
 
 | File | Field | Example |
 |------|-------|---------|
-| `README.md` | `**Version**: 2.0.0` | Front matter version |
-| `README.md` | `**Last updated**: 2026-12-02` | Front matter date |
-| `CHANGELOG.md` | `[2.0.0] - 2026-12-02` | Versioned release notes and fresh `[Unreleased]` heading |
+| `README.md` | `**Version**: X.Y.Z` | Front matter version |
+| `README.md` | Current release-preparation date | Front matter date |
+| `CHANGELOG.md` | `[X.Y.Z] - YYYY-MM-DD` | Versioned release notes and fresh `[Unreleased]` heading |
 | `SECURITY.md` | Supported Versions table | Current version row |
-| `docs/doxygen-mainpage.md` | v2.0.0 release scope | API reference and qualification statement |
-| `docs/migration.md` | v1.3.0 → v2.0.0 | Breaking API and behavior migration |
-| `docs/coverage.md` | 2026-11-30 recorded run | Complete 54-suite coverage evidence |
-| `docs/benchmarks.md` | v1.3.0 estimate baseline; v2.0.0 release validation record | Keep estimates and software validation distinct |
-| `docs/class-diagram.puml` | v2.0.0 release baseline | Architecture diagram |
+| `docs/doxygen-mainpage.md` | Current candidate/release scope | API reference and qualification statement |
+| `docs/migration.md` | Previous release → current release | API and behavior migration |
+| `docs/coverage.md` | Current report date/toolchain | Complete 54-suite coverage evidence |
+| `docs/benchmarks.md` | Historical baselines and current candidate measurements | Keep estimates and software validation distinct |
+| `docs/class-diagram.puml` | Current API structure | Architecture diagram |
 
 ### Version Bump Rules
 
@@ -277,7 +278,7 @@ After updating the version files, commit:
 
 ```bash
 git add library.properties library.json docs/Doxyfile CMakeLists.txt README.md CHANGELOG.md SECURITY.md docs/doxygen-mainpage.md docs/migration.md docs/coverage.md docs/benchmarks.md docs/class-diagram.puml
-git commit -m "chore(release): prepare v2.0.0 documentation and metadata"
+git commit -m "chore(release): prepare vX.Y.Z documentation and metadata"
 ```
 
 ## Registry Publishing
@@ -294,7 +295,7 @@ After the Release workflow completes (Doxygen + GitHub Release), publish to both
 
 **Fully automatic.** The Arduino Library Manager indexer checks repositories hourly for new tags. After the tag is pushed:
 
-1. The Arduino indexer detects the new tag (`v2.0.0`)
+1. The Arduino indexer detects the new tag (`vX.Y.Z`)
 2. The library is validated against the Arduino Library Manager requirements
 3. The new version appears in the Library Manager within ~1 hour
 
@@ -350,7 +351,7 @@ After the release is complete:
 2. **Verify Arduino Library Manager**: Check that the new version appears in the Library Manager within ~1 hour.
 3. **Verify PlatformIO Registry**: Check that the new version is available at [registry.platformio.org](https://registry.platformio.org/libraries/modest-iot/Modest-IoT-Nano-Framework).
 4. **Update CHANGELOG.md**: Add a new `[Unreleased]` section at the top for future changes.
-5. **Prepare the next development cycle**: Choose its version separately; update development metadata and release-facing docs only after that version is agreed. Preserve v2.0.0 changelog and migration history.
+5. **Prepare the next development cycle**: Choose its version separately; update development metadata and release-facing docs only after that version is agreed. Preserve the just-published changelog and migration history.
 6. **Announce the release**: Update any relevant communication channels (GitHub Discussions, social media, etc.).
 
 ### Post-Release Version Bump on develop
@@ -370,7 +371,7 @@ git push origin develop
 ### Release branch CI fails
 
 - Check the GitHub Actions run log for the specific workflow that failed on the `release/*` branch.
-- Fix the issues on the release branch and push again: `git push origin release/v2.0.0`
+- Fix the issues on the release branch and push again: `git push origin release/vX.Y.Z`
 - **Do not merge to `main` or `develop` until all CI checks pass on the release branch.**
 - If host tests fail, fix the tests and push the fix to the release branch.
 - If example compilation fails, verify the example compiles locally with `arduino-cli`.
