@@ -33,7 +33,7 @@ Try the framework without any hardware. Wokwi simulates an ESP32 board directly 
 
 ### Configure the LED Pin
 
-The example uses **GPIO 2** by default, which maps to the simulated onboard LED in Wokwi. No changes needed for the default simulation.
+The checked-in sketch drives an **external LED on GPIO 27**, not the board's onboard LED. For browser simulation, copy `diagram.json` from `examples/StatusIndicator/` with the sketch, or add and wire an external LED to GPIO 27; a blank Wokwi project does not automatically connect that GPIO to an LED.
 
 ### Run and Verify
 
@@ -162,42 +162,29 @@ The `StatusIndicator` example toggles an LED at a fixed interval using the frame
 
 #### Configure the LED Pin
 
-The example uses **GPIO 2** by default, which is the onboard LED on most ESP32 development boards. If your board uses a different pin, modify this line:
+The checked-in example uses an **external LED on GPIO 27**; it does not use or assume an onboard LED. For a different ESP32 board, confirm the pin is available and not a boot-strapping pin, then update the example's `SYSTEM_DIAGNOSTIC_LED_PIN` and wiring together:
 
 ```cpp
-static const int SYSTEM_DIAGNOSTIC_LED_PIN = 2;  // Change to your board's onboard LED pin
+static const int SYSTEM_DIAGNOSTIC_LED_PIN = 27;  // External LED signal pin for the example
 ```
-
-Common onboard LED pins:
-| Board | Onboard LED Pin |
-|-------|-----------------|
-| ESP32-DevKitC | GPIO 2 |
-| ESP32-S3-DevKitC | GPIO 8 |
-| ESP32-C3-DevKitC | GPIO 8 |
-| ESP32-WROVER | GPIO 2 |
 
 ### Wiring
 
-The `StatusIndicator` example uses only the **onboard LED** — no external components are needed.
+Connect an external LED with a series resistor. The example's default is GPIO 27:
 
 ```
-ESP32 Board
-├── Onboard LED (GPIO 2) — no wiring required
-└── USB cable — connect to your computer
+ESP32 GPIO 27 ──[220 Ω resistor]── LED anode (+)
+LED cathode (-) ── GND
 ```
 
-For an **external LED**, wire it as follows:
-
-```
-ESP32 GPIO 2 ──[220Ω resistor]── LED(+) ── LED(-) ── GND
-```
+Use the board's documented pinout and confirm its GPIO voltage and current limits. The Wokwi circuit and physical guide use the same GPIO 27 signal, but simulation is not electrical-safety validation.
 
 ### Upload and Verify
 
 #### Upload the Sketch
 
 1. Connect your ESP32 board via USB.
-   - **What you'll see**: The board's onboard LED may light up briefly. Your operating system detects the USB serial port (e.g., `/dev/ttyUSB0` on Linux, `/dev/cu.usbserial-*` on macOS, `COM3` on Windows).
+   - **What you'll see**: Some boards may flash a built-in status LED during reset; that behavior is board-specific and separate from the example's GPIO 27 LED. Your operating system detects the USB serial port (e.g., `/dev/ttyUSB0` on Linux, `/dev/cu.usbserial-*` on macOS, `COM3` on Windows).
 2. Select the correct **Board** and **Port**:
    - **Arduino IDE**: Tools > Board > ESP32 Arduino, then Tools > Port > (your board's port)
    - **PlatformIO (VS Code)**: Board is configured in `platformio.ini`; ensure the USB port is detected.
@@ -206,8 +193,8 @@ ESP32 GPIO 2 ──[220Ω resistor]── LED(+) ── LED(-) ── GND
    - **Arduino IDE**: Click **Upload**
    - **PlatformIO (VS Code)**: Run `pio run -t upload` or click the Upload button
    - **CLion**: Right-click `platformio.ini` > **Upload 'esp32dev'**
-   - **What you'll see**: The build output shows compilation progress — each `.cpp` file is compiled, then linked into a single firmware binary. After compilation, the upload begins: the board resets automatically (onboard LED flashes), enters bootloader mode, and receives the firmware. You'll see progress messages like "Writing at 0x00010000..." followed by "Leaving..." and "Hard resetting via DTR/RST". The entire process takes 10-30 seconds depending on the board.
-   - **After upload**: The board resets and starts running the sketch immediately. The onboard LED begins toggling at the configured interval.
+    - **What you'll see**: The build output shows compilation progress — each `.cpp` file is compiled, then linked into a single firmware binary. After compilation, the upload begins: the board resets automatically, enters bootloader mode, and receives the firmware. You'll see progress messages like "Writing at 0x00010000..." followed by "Leaving..." and "Hard resetting via DTR/RST". The entire process takes 10–30 seconds depending on the board.
+    - **After upload**: The board resets and starts running the sketch immediately. The external LED on GPIO 27 begins toggling at the configured interval.
 
 #### Verify the Output
 
@@ -227,8 +214,8 @@ ESP32 GPIO 2 ──[220Ω resistor]── LED(+) ── LED(-) ── GND
    ```
 
    - **What this means**: The first line confirms the framework booted — `setup()` completed, the asynchronous engine is running, and background FreeRTOS tasks are active. Each "Timer event caught" line means: the hardware timer fired (every 500ms), the event was placed in the queue, the background task processed it, and the LED toggle command was routed to the actuator. These messages repeat continuously, proving the event-driven pipeline is working.
-3. Observe the **onboard LED toggling every 500ms** (twice per second).
-   - **What you'll see**: The physical onboard LED blinks steadily — on for 500ms, off for 500ms. This confirms the full command chain: timer event → event handler → actuator command → GPIO state change → physical LED.
+3. Observe the **external LED toggling at the configured 500 ms interval**.
+    - **What you'll see**: The LED changes state as timer events are handled and routed to the actuator. This demonstrates the software event-to-command path; it does not certify timer precision or physical wiring/electrical behavior.
 
 The device is now running continuously. The `loop()` function is empty — all work is handled by FreeRTOS background tasks. This is the core benefit of the framework: your main loop stays clean while the framework manages scheduling, sensing, and networking.
 
@@ -240,6 +227,7 @@ Now that your first device is running, explore the following resources:
 
 - **Full README** — Overview, architecture, and feature list: [README.md](../README.md)
 - **Examples** — 28 examples covering sensors, actuators, MQTT, BLE, on-device ML, and automation: [examples/](../examples/)
+- **Choose an example by capability** — A learning path, capability index, prerequisites, and current Wokwi coverage: [Examples and learning guide](examples-guide.md)
 - **Documentation** — ADRs, user stories, evolution history, and API reference: [docs/](../docs/)
 - **Contributing Guide** — How to contribute to the framework: [CONTRIBUTING.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/v2.0.0/CONTRIBUTING.md)
 - **Improvements Roadmap** — Planned features and comparison tables: [docs/improvements.md](../docs/improvements.md)
