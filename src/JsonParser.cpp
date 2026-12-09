@@ -236,6 +236,8 @@ void appendUtf8CodePoint(const uint32_t codePoint, char* output, const size_t bu
  *        value start position (after the colon and any whitespace).
  * @param jsonString The null-terminated JSON string.
  * @param key The field name to search for.
+ * @param[out] keyFound Optional flag set when the matching object-key token is found,
+ *                      even if no valid colon or value follows.
  * @return Pointer to the value start position, or nullptr if not found.
  */
 static const char* findJsonValueByKey(const char* jsonString, const char* key,
