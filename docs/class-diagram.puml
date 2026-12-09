@@ -110,6 +110,15 @@ package "Core" #FAFAFA {
     +hasVolatileWork() const : bool
   }
 
+  class EngineShutdownSnapshot <<struct>> {
+    +stopRequested : bool
+    +complete : bool
+    +pendingCommands : uint32_t
+    +standardTelemetryDiscarded : uint32_t
+    +highPriorityTelemetryDiscarded : uint32_t
+    +commandsDiscarded : uint32_t
+  }
+
   class DiagnosticsTelemetryPackage {
     +{static} SCHEMA_VERSION : const char* = "1.0"
     +DiagnosticsTelemetryPackage(snapshot : const DiagnosticsSnapshot&)
@@ -348,11 +357,14 @@ package "Core" #FAFAFA {
     +collectDiagnostics() const : DiagnosticsSnapshot
     +getReadinessSnapshot() const : DeviceReadinessSnapshot
     +getPendingWorkSnapshot() const : PendingWorkSnapshot
+    +getEngineShutdownSnapshot() const : EngineShutdownSnapshot
     +getTelemetryGateway() const : GatewayClient*
     +setPowerMode(mode : PowerMode) : void
     +getPowerMode() const : PowerMode
     +enterDeepSleep() const : void
     +{static} reportWakeReason() : void
+    +requestAsynchronousEngineStop() : void
+    +waitForAsynchronousEngineStop(timeoutMilliseconds : uint32_t) : bool
     +stopAsynchronousEngine() : void
     +setTelemetryGateway(gateway : GatewayClient*) : void
     #initializeAsynchronousEngine(maximumQueueLength : uint8_t = 10) : bool
@@ -372,6 +384,7 @@ package "Core" #FAFAFA {
   }
   Device ..> DeviceReadinessSnapshot : returns
   Device ..> PendingWorkSnapshot : returns
+  Device ..> EngineShutdownSnapshot : returns
 
   abstract class Sensor {
     #pin : int
