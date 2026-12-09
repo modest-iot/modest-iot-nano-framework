@@ -86,6 +86,13 @@ SamplingScheduler::AddResult SamplingScheduler::add(EventHandler* handler, const
     return clampingResult;
 }
 
+void SamplingScheduler::clear() {
+    for (auto& slot : slots) {
+        slot = {};
+    }
+    slotCount = 0;
+}
+
 uint8_t SamplingScheduler::advance(const uint32_t elapsedTicks) {
     if (elapsedTicks == 0 || slotCount == 0) {
         return 0;

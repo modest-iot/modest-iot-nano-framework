@@ -94,6 +94,13 @@ public:
                   uint32_t minimumPeriodInMilliseconds = 0);
 
     /**
+     * @brief Removes all registered slots and resets their scheduling phase.
+     *
+     * Must not be called during `advance()` or from a dispatched handler.
+     */
+    void clear();
+
+    /**
      * @brief Advances time by `elapsedTicks` and dispatches every due slot.
      * @param elapsedTicks Number of ticks since the last advance call (>= 1).
      * @return Number of slots dispatched.
