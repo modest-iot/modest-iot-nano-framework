@@ -133,8 +133,11 @@ public:
     {
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&heartRateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        appendSensorToScheduler(&skinTempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendSensorToScheduler(&heartRateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
+            !appendSensorToScheduler(&skinTempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[BleVitalsTransmitter] Failed to register a sensor with the sampler.");
+            return;
+        }
 
         if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
             return;
@@ -159,6 +162,7 @@ public:
      */
     bool start() {
         if (!isAsynchronousEngineStarted()) {
+            Serial.println("[BleVitalsTransmitter] Required sensor setup or asynchronous engine startup failed.");
             return false;
         }
         Device::setFirmwareVersion("BVT-100 FW 1.0.0");
