@@ -189,12 +189,15 @@ public:
         }
 
         // 2. Register buttons for interrupt-driven operation (FALLING edge)
-        appendSensorToTriggeringScheduler(&targetTemperatureUpButton,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          FALLING);
-        appendSensorToTriggeringScheduler(&targetTemperatureDownButton,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          FALLING);
+        if (appendSensorToTriggeringScheduler(&targetTemperatureUpButton,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              FALLING) == 0 ||
+            appendSensorToTriggeringScheduler(&targetTemperatureDownButton,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              FALLING) == 0) {
+            Serial.println("[AC Device] Button interrupt registration failed.");
+            return false;
+        }
 
         // 4. Initial rendering pass to populate both display lines
         updateCurrentMeasureDisplay();
