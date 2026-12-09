@@ -74,7 +74,53 @@ public:
         assert(gatewayClient.getResponseBodyLength() == 0);
     }
 
-    // 2. sendTelemetryRecord fails when transport cannot transmit
+    // 2. Endpoint configuration is copied, bounded, and rejects invalid initial values
+    {
+        HTTPClient::resetMockState();
+        WiFiConnectivityDriver driver("test_ssid", "test_password");
+        driver.connect();
+        WiFi.setStatus(WL_CONNECTED);
+
+        char endpoint[] = "http://example.com/original";
+        HttpGatewayClient gatewayClient(driver, endpoint);
+        std::strcpy(endpoint, "http://example.com/changed");
+        assert(gatewayClient.isServiceEndpointUrlConfigured());
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastUrl == "http://example.com/original");
+
+        char replacementEndpoint[] = "http://example.com/replacement";
+        assert(gatewayClient.trySetServiceEndpointUrl(replacementEndpoint));
+        std::strcpy(replacementEndpoint, "http://example.com/changed");
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastUrl == "http://example.com/replacement");
+
+        char maximumEndpoint[HttpGatewayClient::MAX_SERVICE_ENDPOINT_URL_LENGTH + 1];
+        std::memset(maximumEndpoint, 'u', sizeof(maximumEndpoint) - 1);
+        maximumEndpoint[sizeof(maximumEndpoint) - 1] = '\0';
+        assert(gatewayClient.trySetServiceEndpointUrl(maximumEndpoint));
+        maximumEndpoint[0] = 'x';
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastUrl.size() == HttpGatewayClient::MAX_SERVICE_ENDPOINT_URL_LENGTH);
+        const std::string acceptedEndpoint = HTTPClient::lastUrl;
+
+        char oversizedEndpoint[HttpGatewayClient::MAX_SERVICE_ENDPOINT_URL_LENGTH + 2];
+        std::memset(oversizedEndpoint, 'o', sizeof(oversizedEndpoint) - 1);
+        oversizedEndpoint[sizeof(oversizedEndpoint) - 1] = '\0';
+        assert(!gatewayClient.trySetServiceEndpointUrl(oversizedEndpoint));
+        assert(gatewayClient.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::lastUrl == acceptedEndpoint);
+
+        HttpGatewayClient invalidGateway(driver, oversizedEndpoint);
+        assert(!invalidGateway.isServiceEndpointUrlConfigured());
+        TestTelemetryPayload payload;
+        assert(invalidGateway.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::PermanentFailure);
+        assert(!invalidGateway.sendRequest(HttpGatewayClient::HttpMethod::Get));
+        assert(HTTPClient::beginCount == 4);
+        WiFi.setStatus(WL_DISCONNECTED);
+    }
+
+    // 3. sendTelemetryRecord fails when transport cannot transmit
     {
         WiFiConnectivityDriver driver("test_ssid", "test_password");
         HttpGatewayClient gatewayClient(driver, "http://example.com/api");

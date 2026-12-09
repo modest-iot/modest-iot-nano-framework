@@ -999,6 +999,110 @@ public:
         assert(MQTTClient::publishCount == 0);
     }
 
+    // Test 32: MQTT connection strings are copied and remain stable after caller mutation
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        char brokerHost[40] = "broker.example.test";
+        char publishTopic[40] = "telemetry/original";
+        char subscribeTopic[40] = "commands/original";
+        char clientIdentifier[40] = "Node-original";
+        MqttGatewayClient gateway(mockDriver, fakeSocket, brokerHost, 1883,
+                                  publishTopic, subscribeTopic, &mockDevice, clientIdentifier);
+
+        std::strcpy(brokerHost, "changed.example.test");
+        std::strcpy(publishTopic, "telemetry/changed");
+        std::strcpy(subscribeTopic, "commands/changed");
+        std::strcpy(clientIdentifier, "Node-changed");
+
+        assert(gateway.isNetworkConfigurationValid());
+        assert(MQTTClient::beginCallCount == 1);
+        assert(MQTTClient::lastServerHost == "broker.example.test");
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+        assert(MQTTClient::lastClientId == "Node-original");
+        assert(MQTTClient::lastTopic == "telemetry/original");
+        assert(MQTTClient::lastSubscribeTopic == "commands/original");
+        assert(std::string(gateway.getSubscribeTopic()) == "commands/original");
+    }
+
+    // Test 33: MQTT connection-string capacities and invalid configuration are enforced
+    {
+        char maximumBroker[MqttGatewayClient::MAX_BROKER_HOST_LENGTH + 1];
+        std::memset(maximumBroker, 'b', sizeof(maximumBroker) - 1);
+        maximumBroker[sizeof(maximumBroker) - 1] = '\0';
+        char maximumTopic[MqttGatewayClient::MAX_TOPIC_LENGTH + 1];
+        std::memset(maximumTopic, 't', sizeof(maximumTopic) - 1);
+        maximumTopic[sizeof(maximumTopic) - 1] = '\0';
+        char maximumClientId[MqttGatewayClient::MAX_CLIENT_IDENTIFIER_LENGTH + 1];
+        std::memset(maximumClientId, 'c', sizeof(maximumClientId) - 1);
+        maximumClientId[sizeof(maximumClientId) - 1] = '\0';
+
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient boundaryGateway(mockDriver, fakeSocket, maximumBroker, 1883,
+                                          maximumTopic, maximumClientId);
+        assert(boundaryGateway.isNetworkConfigurationValid());
+        assert(MQTTClient::lastServerHost.size() == MqttGatewayClient::MAX_BROKER_HOST_LENGTH);
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(boundaryGateway.sendTelemetryRecord(package));
+        assert(MQTTClient::lastTopic.size() == MqttGatewayClient::MAX_TOPIC_LENGTH);
+        assert(MQTTClient::lastClientId.size() == MqttGatewayClient::MAX_CLIENT_IDENTIFIER_LENGTH);
+
+        char oversizedBroker[MqttGatewayClient::MAX_BROKER_HOST_LENGTH + 2];
+        std::memset(oversizedBroker, 'b', sizeof(oversizedBroker) - 1);
+        oversizedBroker[sizeof(oversizedBroker) - 1] = '\0';
+        char oversizedTopic[MqttGatewayClient::MAX_TOPIC_LENGTH + 2];
+        std::memset(oversizedTopic, 't', sizeof(oversizedTopic) - 1);
+        oversizedTopic[sizeof(oversizedTopic) - 1] = '\0';
+        char oversizedClientId[MqttGatewayClient::MAX_CLIENT_IDENTIFIER_LENGTH + 2];
+        std::memset(oversizedClientId, 'c', sizeof(oversizedClientId) - 1);
+        oversizedClientId[sizeof(oversizedClientId) - 1] = '\0';
+
+        const auto assertInvalidConfiguration = [](const char* broker, const uint16_t port,
+                                                    const char* telemetryTopic, const char* commandTopic,
+                                                    Device* target, const char* clientId) {
+            MQTTClient::resetMockState();
+            MockConnectivityDriver driver;
+            Client socket;
+            MqttGatewayClient gateway(driver, socket, broker, port, telemetryTopic,
+                                      commandTopic, target, clientId);
+            assert(!gateway.isNetworkConfigurationValid());
+            assert(MQTTClient::beginCallCount == 0);
+            gateway.service();
+            SampleTelemetryPackage invalidPackage(1, 1.0f);
+            assert(gateway.sendTelemetryRecordWithDisposition(invalidPackage) ==
+                   DeliveryDisposition::PermanentFailure);
+            assert(MQTTClient::connectAttemptCount == 0);
+            assert(MQTTClient::publishCount == 0);
+            assert(MQTTClient::subscribeCount == 0);
+        };
+
+        MockDevice targetDevice;
+        assertInvalidConfiguration(oversizedBroker, 1883, "telemetry/out", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, oversizedTopic, nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", nullptr, nullptr,
+                                   oversizedClientId);
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", oversizedTopic,
+                                   &targetDevice, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", "commands/in",
+                                   nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 0, "telemetry/out", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("", 1883, "telemetry/out", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", "", &targetDevice, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", nullptr, nullptr, "");
+        assertInvalidConfiguration(nullptr, 1883, "telemetry/out", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, nullptr, nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", nullptr, nullptr, nullptr);
+    }
+
     std::printf("All MqttGatewayClient and WiFi Reconnection tests passed successfully!\n");
     return 0;
 }

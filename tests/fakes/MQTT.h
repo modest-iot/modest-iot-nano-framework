@@ -40,6 +40,9 @@ public:
     static inline std::string lastTopic = "";
     static inline std::string lastPayload = "";
     static inline std::string lastClientId = "";
+    static inline std::string lastServerHost = "";
+    static inline int lastServerPort = 0;
+    static inline int beginCallCount = 0;
 
     // Publish QoS and retained simulation controls
     static inline int lastPublishQos = 0;
@@ -64,6 +67,9 @@ public:
         lastTopic.clear();
         lastPayload.clear();
         lastClientId.clear();
+        lastServerHost.clear();
+        lastServerPort = 0;
+        beginCallCount = 0;
         lastPublishQos = 0;
         lastPublishRetained = false;
         subscribeCount = 0;
@@ -99,6 +105,9 @@ public:
         begin(client);
         serverHost = host ? host : "";
         serverPort = port;
+        lastServerHost = serverHost;
+        lastServerPort = port;
+        beginCallCount++;
     }
 
     /**
