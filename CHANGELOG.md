@@ -4,6 +4,10 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-09
+
+> Release-candidate record; v2.1.0 has not been published. Finalize this entry only after the release gates in `docs/release.md` pass.
+
 ### Documentation
 - **Example learning resources**: Add a capability-to-example guide, document BLE NUS setup and Wokwi limits, and correct the `StatusIndicator` quick-start wiring to match its external GPIO 27 LED. Keep the ten-scenario v2.0.0 release baseline distinct from the current checkout's 27 scenarios across 26 examples.
 
@@ -11,7 +15,9 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 - **Grouped sensor-registration rollback**: Clear periodic slots, deadband state, and interrupt registrations when a required example startup registration fails, allowing a clean retry without stale or duplicate sensor paths.
 - **Example scheduler startup checks**: Keep asynchronous workers inactive when required sensor, interrupt, or hybrid scheduler registration fails in affected examples.
 - **AirQualityMonitor hardware pin**: Move the MQ-2 digital threshold input from classic ESP32 strapping GPIO2 to GPIO25 and align the Wokwi circuit and wiring guide.
+- **DHT22 negative-temperature support**: Decode the signed temperature value so below-zero DHT22 readings used by `ColdChainMonitor` are not reported as large positive temperatures.
 - **BLE device-name ownership**: Copy the configured local BLE name into driver-owned storage so caller-buffer mutation or release cannot change the later advertised name.
+- **Wi-Fi driver ownership**: Make `WiFiConnectivityDriver` non-copyable and non-movable because it owns network sockets and gateways may retain references to those transports.
 - **BLE telemetry disposition and diagnostics**: Treat a locally accepted NUS notification as unconfirmed best-effort handoff rather than peer-confirmed delivery; retain temporary transport failures for retry, discard permanent serialization overflows instead of retrying, and report local send-attempt counters periodically.
 - **EventAggregator pattern registration**: Reject null event-identifier arrays for positive pattern sizes instead of dereferencing them; null source filters remain valid and match any source.
 - **Asynchronous engine lifecycle race**: Serialize engine startup with stop requests so a stop cannot be lost while queues, timer, and workers are being created. Timed stop waits also retain their deadline when startup holds the lifecycle lock.
@@ -56,6 +62,7 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ### Changed
 - **BME sensor extension constants**: Renamed protected register, oversampling, filter, propagation-suppression, and compensation constants to describe their roles. Custom BME-derived classes using the previous identifiers should update to the new names.
+- **BLE vitals sampling cadence**: Sample pulse input on a 20 ms scheduler tick and limit telemetry snapshots to one every five seconds; the DHT22 keeps its independent two-second minimum interval. Simulated or physical BPM remains unvalidated as a medical measurement.
 
 ## [2.0.0] - 2026-12-02
 
