@@ -157,6 +157,10 @@ public:
         return enqueueTelemetryPayload(std::move(packet));
     }
 
+    void setDispatchDisposition(const DeliveryDisposition disposition) {
+        dispatchDisposition.store(disposition, std::memory_order_relaxed);
+    }
+
     bool waitForDispatchedPackets(const std::size_t count) const {
         std::unique_lock<std::mutex> lock(dispatchedPacketsMutex);
         return dispatchedPacketsCondition.wait_for(lock, std::chrono::seconds(5), [this, count]() {
@@ -180,13 +184,14 @@ protected:
             dispatchedPackets.push_back(packet->toJsonString());
         }
         dispatchedPacketsCondition.notify_all();
-        return DeliveryDisposition::Delivered;
+        return dispatchDisposition.load(std::memory_order_relaxed);
     }
 
 private:
     mutable std::mutex dispatchedPacketsMutex;
     mutable std::condition_variable dispatchedPacketsCondition;
     mutable std::vector<std::string> dispatchedPackets;
+    std::atomic<DeliveryDisposition> dispatchDisposition{DeliveryDisposition::Delivered};
 };
 
 class ConcurrentTelemetryPackage final : public TelemetryPackage {
@@ -392,6 +397,27 @@ void testEngineStartupRollbackAndRetry() {
         }
         assertNoAllocatedEngineResources();
     }
+}
+
+void testAcceptedUnconfirmedDeliveryCompletesQueueItem() {
+    resetFakeFreeRtosState();
+    fakeFreeRtosState.allowQueueSends = true;
+    {
+        EngineLifecycleDevice device;
+        device.setDispatchDisposition(DeliveryDisposition::AcceptedUnconfirmed);
+        assert(device.startEngine());
+        assert(device.enqueueForTest(std::make_unique<TestTelemetryPackage>()));
+        assert(device.waitForDispatchedPackets(1));
+        device.stopEngine();
+
+        const PendingWorkSnapshot pendingWork = device.getPendingWorkSnapshot();
+        assert(!pendingWork.hasVolatileWork());
+
+        const DiagnosticsSnapshot diagnostics = device.collectDiagnostics();
+        assert(diagnostics.deliveryRetries == 0);
+        assert(diagnostics.deliveryPermanentFailures == 0);
+    }
+    assertNoAllocatedEngineResources();
 }
 
 void testStopRequestDuringStartupIsNotLost() {
@@ -774,6 +800,7 @@ int main() {
     std::printf("Running Device tests...\n");
     testSamplerWorkDurationAndCoalescedTicks();
     testEngineStartupRollbackAndRetry();
+    testAcceptedUnconfirmedDeliveryCompletesQueueItem();
     testStopRequestDuringStartupIsNotLost();
     testTogglableLedDeviceProcessesButtonReleaseEdges();
     testReadinessSeparatesLocalStartupFromNetworkConnectivity();

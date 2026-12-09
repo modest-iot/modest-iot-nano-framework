@@ -10,6 +10,7 @@
 #include "Event.h"
 #include "Sensor.h"
 #include "PulseSensor.h"
+#include "../../examples/BleVitalsTransmitter/TelemetrySnapshotCadence.h"
 #include <cassert>
 #include <cstdio>
 
@@ -214,6 +215,22 @@ int main() {
         assert(capture.lastEvent.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER);
         assert(capture.lastEvent.sourceId == 11);
         std::printf("  [PASS] Successful heartbeat events identify their source GPIO\n");
+    }
+
+    // Test 9: Fast sensor events are throttled to the telemetry snapshot cadence
+    {
+        constexpr uint32_t TELEMETRY_INTERVAL_IN_MILLISECONDS = 5000;
+        TelemetrySnapshotCadence cadence(TELEMETRY_INTERVAL_IN_MILLISECONDS);
+        assert(cadence.isDue(100));
+
+        cadence.recordQueuedAt(100);
+        assert(!cadence.isDue(5099));
+        assert(cadence.isDue(5100));
+
+        cadence.recordQueuedAt(UINT32_MAX - 2499);
+        assert(!cadence.isDue(2499));
+        assert(cadence.isDue(2500));
+        std::printf("  [PASS] Fast sensor events are throttled to telemetry cadence\n");
     }
 
     std::printf("All PulseSensor tests passed successfully!\n");
