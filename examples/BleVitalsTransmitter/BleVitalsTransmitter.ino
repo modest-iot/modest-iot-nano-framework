@@ -92,21 +92,13 @@ private:
         enqueueTelemetryPayload(std::move(packet));
     }
 
-    /**
-     * @brief Reports BLE transmission statistics to Serial.
-     */
-    void reportStatistics() {
-        GatewayStatistics stats = gatewayClient.getStatistics();
-        Serial.printf("%s BLE stats -> succeeded: %lu, failed: %lu\n",
-                      BLE_VITALS_TRANSMITTER_LOG_PREFIX,
-                      stats.sendsSucceeded, stats.sendsFailed);
-    }
-
 protected:
-    void processQueuedTelemetryData(const TelemetryPackage* rawQueueItemPayload) const override {
-        if (rawQueueItemPayload != nullptr) {
-            gatewayClient.sendTelemetryRecord(*rawQueueItemPayload);
+    DeliveryDisposition dispatchQueuedTelemetryData(
+        const TelemetryPackage* rawQueueItemPayload) const override {
+        if (rawQueueItemPayload == nullptr) {
+            return DeliveryDisposition::PermanentFailure;
         }
+        return gatewayClient.sendTelemetryRecordWithDisposition(*rawQueueItemPayload);
     }
 
     void maintainNetworkServices() const override {
@@ -172,6 +164,17 @@ public:
         Serial.println((String(BLE_VITALS_TRANSMITTER_LOG_PREFIX) + " BLE vitals transmitter online. Pair with your phone.").c_str());
         return true;
     }
+
+    /**
+     * @brief Reports cumulative BLE transmission statistics to Serial.
+     */
+    void reportStatistics() const {
+        const GatewayStatistics stats = gatewayClient.getStatistics();
+        Serial.printf("%s BLE stats -> succeeded: %lu, failed: %lu\n",
+                      BLE_VITALS_TRANSMITTER_LOG_PREFIX,
+                      static_cast<unsigned long>(stats.sendsSucceeded),
+                      static_cast<unsigned long>(stats.sendsFailed));
+    }
 };
 //@} // Application Mediator Implementation
 
@@ -211,9 +214,11 @@ void setup() {
 }
 
 void loop() {
-    // The master loop is completely clean and empty.
-    // The framework handles all timing, sensor sampling, and BLE telemetry transmission.
-    // vTaskDelay clarifies that this loop yields to FreeRTOS — the device is loopless.
+    // Framework workers handle timing, sensor sampling, and BLE telemetry transmission.
+    // This loop yields and reports cumulative send statistics once per minute.
     vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_DELAY_IN_MILLISECONDS));
+    if (vitalsApplication != nullptr && vitalsApplication->isAsynchronousEngineStarted()) {
+        vitalsApplication->reportStatistics();
+    }
 }
 //@} // Top-Level Declarative Canvas

@@ -15,7 +15,7 @@ Build and upload `BleVitalsTransmitter.ino` for a supported ESP32 board using th
 
 1. Scan for and connect to `VitalsBand`.
 2. Subscribe to the NUS TX notification characteristic.
-3. Inspect the newline-delimited JSON records containing the heart-rate and temperature fields. The central must remain connected for notifications to be delivered; check the example's send statistics when diagnosing failed sends.
+3. Inspect the newline-delimited JSON records containing the heart-rate and temperature fields. The central must remain connected for notifications to be delivered. Failed sends are retained for framework retry, and cumulative success/failure statistics are printed to Serial about once per minute.
 
 This is a framework transport demonstration, not a medical device or validated skin-temperature monitor.
 
