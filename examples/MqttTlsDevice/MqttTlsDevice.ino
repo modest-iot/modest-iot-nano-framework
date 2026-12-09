@@ -140,7 +140,10 @@ class MqttTlsDevice : public Device {
 
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&environmentalSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendSensorToScheduler(&environmentalSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[MqttTlsDevice] Failed to register the BME280 sensor with the sampler.");
+            return false;
+        }
 
         return initializeAsynchronousEngine(MQTT_TLS_SAMPLER_QUEUE_LENGTH);
     }
