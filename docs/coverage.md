@@ -9,7 +9,7 @@
 
 ## Overview
 
-The host CMake/CTest configuration has **54 registered test cases**, and the 2026-12-09 local run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`. The current filtered coverage run measures 89.2% line and 85.6% function coverage. Hosted release-branch Host Unit Tests and coverage passed at remote commit `f3fc5e8`; the current local head `5ec5135` is six documentation-only commits ahead and has no hosted workflow result.
+The host CMake/CTest configuration has **54 registered test cases**, and the 2026-12-09 local run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`. The current filtered coverage run measures 89.2% line and 85.6% function coverage. Hosted release-branch Host Unit Tests and coverage passed at remote commit `f3fc5e8`; the current local head `a236e04` is seven documentation-only commits ahead and has no hosted workflow result.
 
 ## Running Coverage Locally
 

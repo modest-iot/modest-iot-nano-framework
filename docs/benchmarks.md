@@ -325,7 +325,7 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following s
 
 - **v2.0.0 release record**: The 2026-12-01 host run passed 54/54 and its 2026-11-30 filtered report measured 90.9% line / 84.1% function coverage. These are historical release results.
 - **v2.1.0 local release-preparation checks**: `tests/run_all.sh` passed 54/54 with ASan/UBSan on 2026-12-09; `tests/run_coverage.sh` passed all 54 runners and measured 89.2% line / 85.6% function coverage using GCC 16.2.0. The three v2.1.0 sketch sizes above were rebuilt locally with core 4.0.0.
-- **Hosted CI**: On `develop` commit `086d171`, Lint and Compile Examples passed while Host Unit Tests failed. On remote `release/v2.1.0` commit `f3fc5e8`, Host Unit Tests (including Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples passed. The local release branch is at `5ec5135`, six documentation-only commits ahead of that remote head; those commits have no hosted CI result and must be pushed and revalidated before sign-off.
+- **Hosted CI**: On `develop` commit `086d171`, the Host Unit Tests rerun succeeded; Lint and Compile Examples also passed. On remote `release/v2.1.0` commit `f3fc5e8`, Host Unit Tests (including Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples passed. The local release branch is at `a236e04`, seven documentation-only commits ahead of that remote head; those commits have no hosted CI result and must be pushed and revalidated before sign-off.
 - **Runtime/performance**: Host tests, builds, and coverage do not measure ESP32 latency, runtime heap, or physical behavior; those remain unmeasured.
 
 ---
@@ -375,7 +375,7 @@ These implementation and validation facts describe the v2.0.0 release and are se
 
 #### v2.1.0 release record (2026-12-09)
 
-These are local pre-publication software checks and compiler reports. Hosted release-branch CI passed at `f3fc5e8`, but the current local head has not been validated by hosted CI; physical qualification remains deferred:
+These are local pre-publication software checks and compiler reports. Hosted release-branch CI passed at `f3fc5e8`, but the current local head `a236e04` (seven documentation-only commits ahead) has not been validated by hosted CI; physical qualification remains deferred:
 
 - **Host tests**: 54/54 suites passed with sanitizers.
 - **Coverage**: 89.2% line / 85.6% function on the filtered 54-runner report.
