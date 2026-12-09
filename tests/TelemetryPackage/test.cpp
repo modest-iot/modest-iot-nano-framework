@@ -467,6 +467,28 @@ public:
         std::printf("  Non-finite telemetry numbers rejected: PASS\n");
     }
 
+    // Test 26: Finalization is idempotent and prevents subsequent field writes
+    {
+        JsonTelemetryWriter writer;
+        writer.field("value", static_cast<int32_t>(1));
+        writer.finalize();
+        const std::string finalizedJson = writer.getString();
+
+        writer.finalize();
+        const bool repeatedFinalizePreservedJson = std::string(writer.getString()) == finalizedJson;
+
+        writer.field("integer", static_cast<int32_t>(2));
+        writer.field("float", 2.5f);
+        writer.field("boolean", true);
+        writer.field("string", "later");
+        const bool postFinalizeFieldsPreservedJson = std::string(writer.getString()) == finalizedJson;
+
+        assert(repeatedFinalizePreservedJson);
+        assert(postFinalizeFieldsPreservedJson);
+        assert(!writer.hasOverflow());
+        std::printf("  JsonTelemetryWriter finalization lifecycle: PASS\n");
+    }
+
     std::printf("All telemetry serialization tests passed.\n");
     return 0;
 }
