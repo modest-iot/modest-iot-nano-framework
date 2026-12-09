@@ -10,7 +10,7 @@
   ],
   "connections": [
     [ "mq2:AO", "esp:D34", "orange", [ "h95", "v85", "h100" ] ],
-    [ "mq2:DO", "esp:D2", "green", [ "h115", "v65", "h100" ] ],
+    [ "mq2:DO", "esp:D25", "green", [ "h115", "v65", "h100" ] ],
     [ "mq2:VCC", "esp:VIN", "red", [ "h135", "v45", "h90" ] ],
     [ "mq2:GND", "esp:GND.1", "black", [ "h155", "v25", "h80" ] ],
     [ "lcd:SDA", "esp:D21", "green", [ "v-35", "h-40", "", "h35" ] ],

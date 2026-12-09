@@ -244,7 +244,10 @@ public:
         // Append sensors to the scheduler
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&gasSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendSensorToScheduler(&gasSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[AirQualityMonitor] Failed to register the gas sensor with the sampler.");
+            return false;
+        }
 
         // Initialize asynchronous engine
         return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
@@ -329,8 +332,8 @@ public:
 /** @brief Hardware Pin Definitions */
 /// @brief Analog pin for the gas sensor (ADC input).
 static const int GAS_ANALOG_PIN = 34; // Example: ESP32 ADC1_CH6
-/// @brief Digital pin for the gas sensor's threshold output (digital I/O).
-static const int GAS_DIGITAL_PIN = 2; // Example: ESP32 GPIO2 (D0 on some MQ boards)
+/// @brief Non-strapping digital input for the gas sensor's threshold output.
+static const int GAS_DIGITAL_PIN = 25; // Example: ESP32 GPIO25 (D0 on some MQ boards)
 /// @brief GPIO pin for the buzzer (PWM output).
 static const int BUZZER_PIN = 13; // Example: ESP32 GPIO13
 

@@ -10,7 +10,7 @@ This example samples an MQ-2-style gas sensor, averages clean-air resistance dur
 
 ## Wokwi simulation
 
-The circuit uses an ESP32 DevKit V1, a custom MQ-2-style signal source, a 16×2 I²C LCD, and a buzzer. The custom chip's `outputVoltage` control drives GPIO34 (ADC input) from 0 to 3.3 V; its separate `gasDetected` control drives GPIO2 HIGH when active. The scenario holds the analog signal at 1.0 V through the firmware's 30-second/10-reading clean-air calibration, changes it to 0.8 V to cross the simulated `Rs/R0` detection threshold, then restores 1.0 V to check recovery. These voltages are chosen to exercise software thresholds, not to represent MQ-2 concentrations.
+The circuit uses an ESP32 DevKit V1, a custom MQ-2-style signal source, a 16×2 I²C LCD, and a buzzer. The custom chip's `outputVoltage` control drives GPIO34 (ADC input) from 0 to 3.3 V; its separate `gasDetected` control drives GPIO25 HIGH when active. GPIO25 avoids the classic ESP32 strapping pins. The scenario holds the analog signal at 1.0 V through the firmware's 30-second/10-reading clean-air calibration, changes it to 0.8 V to cross the simulated `Rs/R0` detection threshold, then restores 1.0 V to check recovery. These voltages are chosen to exercise software thresholds, not to represent MQ-2 concentrations.
 
 ### Run the project in Wokwi's website editor
 
@@ -46,12 +46,12 @@ The scenario checks the calibration prompt, sensor mode/detection diagnostics, s
 
 ## Physical ESP32 wiring and limitations
 
-The firmware pin assignments are GPIO34 for analog input, GPIO2 for the digital threshold input, GPIO13 for the buzzer, and GPIO21/GPIO22 for I²C SDA/SCL. Check the exact ESP32 board pinout and boot-strapping requirements before using these pins.
+The firmware pin assignments are GPIO34 for analog input, GPIO25 for the digital threshold input, GPIO13 for the buzzer, and GPIO21/GPIO22 for I²C SDA/SCL. GPIO25 avoids classic ESP32 boot-strapping pins; still check the exact target-board pinout before wiring.
 
 | Device signal | ESP32 connection | Important condition |
 |---|---|---|
 | MQ-2 module `A0` | GPIO34 through a suitable analog interface | Ensure the maximum voltage at the ESP32 ADC is within the board's input limits. |
-| MQ-2 module `D0` | GPIO2 through a suitable level interface | Verify the module's polarity and output type; configure `GasSensor::DigitalInputPolarity` if using its digital mode. |
+| MQ-2 module `D0` | GPIO25 through a suitable level interface | Verify the module's polarity and output type; configure `GasSensor::DigitalInputPolarity` if using its digital mode. |
 | MQ-2 module supply | Separate regulated supply as required by the exact module; common ground with ESP32 | MQ-2 heaters commonly require 5 V and substantial current. Do not power the heater from an ESP32 GPIO or assume a 3.3 V rail is adequate. |
 | I²C LCD SDA/SCL | GPIO21/GPIO22 | Use pull-ups or a level shifter that keeps bus signals within ESP32-safe voltage limits; some 5 V LCD backpacks pull SDA/SCL up to 5 V. |
 | Passive buzzer signal/ground | GPIO13 / GND | Use a suitable transistor driver if the buzzer current exceeds the GPIO rating. |
