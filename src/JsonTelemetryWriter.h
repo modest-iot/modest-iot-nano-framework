@@ -83,7 +83,7 @@ public:
      * @brief Finalizes the JSON object by closing the brace.
      *
      * Must be called after all field() calls to produce valid JSON.
-     * No further fields may be added after finalize().
+     * Repeated calls and field writes after finalization have no effect.
      */
     void finalize();
 
@@ -129,7 +129,7 @@ private:
     /**
      * @brief Writes the field name with quotes and colon.
      * @param name The field name.
-     * @return False if buffer overflow occurred.
+     * @return False if serialization has overflowed or has been finalized.
      */
     bool writeFieldName(const char* name);
 };
