@@ -23,6 +23,7 @@ class TimeSynchronizationDriverTestAccess {
 public:
     static void reset() {
         TimeSynchronizationDriver::rtcSavedTimestamp.store(0);
+        TimeSynchronizationDriver::rtcExpectedTimerWakeDurationSeconds.store(0);
         TimeSynchronizationDriver::synchronized.store(false);
         TimeSynchronizationDriver::systemTimeAvailable.store(false);
     }
@@ -30,6 +31,15 @@ public:
     static void markNtpSynchronized(const uint32_t timestamp) {
         TimeSynchronizationDriver::rtcSavedTimestamp.store(timestamp);
         TimeSynchronizationDriver::markNtpSynchronized();
+    }
+
+    static void simulateReboot() {
+        TimeSynchronizationDriver::synchronized.store(false);
+        TimeSynchronizationDriver::systemTimeAvailable.store(false);
+    }
+
+    static void restoreFromTimerWake() {
+        TimeSynchronizationDriver::restoreFromRtc(true);
     }
 };
 
@@ -115,6 +125,83 @@ void test_restoreFromRtc_uses_saved_timestamp_as_fallback() {
     assert(TimeSynchronizationDriver::getCurrentTimestamp() == 1700000u);
 }
 
+/** @name Test: timer wake advances restored time by the requested sleep duration */
+void test_timer_wake_advances_restored_time() {
+    resetDriverState();
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(1700000000u);
+    TimeSynchronizationDriver::saveToRtc(3600u);
+
+    TimeSynchronizationDriverTestAccess::simulateReboot();
+    TimeSynchronizationDriverTestAccess::restoreFromTimerWake();
+
+    assert(!TimeSynchronizationDriver::isSynchronized());
+    assert(TimeSynchronizationDriver::getCurrentTimestamp() == 1700003600u);
+}
+
+/** @name Test: non-timer wake does not assume the programmed duration elapsed */
+void test_non_timer_wake_does_not_advance_restored_time() {
+    resetDriverState();
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(1700000000u);
+    TimeSynchronizationDriver::saveToRtc(3600u);
+
+    TimeSynchronizationDriverTestAccess::simulateReboot();
+    TimeSynchronizationDriver::restoreFromRtc();
+
+    assert(TimeSynchronizationDriver::getCurrentTimestamp() == 1700000000u);
+}
+
+/** @name Test: a pending timer duration is applied at most once */
+void test_timer_wake_duration_is_consumed_once() {
+    resetDriverState();
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(1700000000u);
+    TimeSynchronizationDriver::saveToRtc(60u);
+
+    TimeSynchronizationDriverTestAccess::simulateReboot();
+    TimeSynchronizationDriverTestAccess::restoreFromTimerWake();
+    TimeSynchronizationDriver::restoreFromRtc();
+
+    assert(TimeSynchronizationDriver::getCurrentTimestamp() == 1700000060u);
+}
+
+/** @name Test: RTC fallback timestamp addition saturates instead of wrapping */
+void test_timer_wake_timestamp_addition_saturates() {
+    resetDriverState();
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(UINT32_MAX - 10u);
+    TimeSynchronizationDriver::saveToRtc(60u);
+
+    TimeSynchronizationDriverTestAccess::simulateReboot();
+    TimeSynchronizationDriverTestAccess::restoreFromTimerWake();
+
+    assert(TimeSynchronizationDriver::getCurrentTimestamp() == UINT32_MAX);
+}
+
+/** @name Test: later NTP synchronization replaces the restored estimate */
+void test_later_ntp_sync_replaces_restored_estimate() {
+    resetDriverState();
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(1700000000u);
+    TimeSynchronizationDriver::saveToRtc(60u);
+
+    TimeSynchronizationDriverTestAccess::simulateReboot();
+    TimeSynchronizationDriverTestAccess::restoreFromTimerWake();
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(1700009999u);
+
+    assert(TimeSynchronizationDriver::isSynchronized());
+    assert(TimeSynchronizationDriver::getCurrentTimestamp() == 1700009999u);
+}
+
+/** @name Test: restoring RTC does not overwrite a completed NTP synchronization */
+void test_restore_does_not_overwrite_ntp_sync() {
+    resetDriverState();
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(1700000000u);
+    TimeSynchronizationDriver::saveToRtc(60u);
+
+    TimeSynchronizationDriverTestAccess::markNtpSynchronized(1700009999u);
+    TimeSynchronizationDriverTestAccess::restoreFromTimerWake();
+
+    assert(TimeSynchronizationDriver::isSynchronized());
+    assert(TimeSynchronizationDriver::getCurrentTimestamp() == 1700009999u);
+}
+
 /** @name Test: delayed NTP completion updates synchronization state */
 void test_delayed_ntp_sync_updates_state() {
     resetDriverState();
@@ -187,6 +274,12 @@ int main() {
     test_saveToRtc_unsynchronized();
     test_restoreFromRtc_zero_timestamp_is_noop();
     test_restoreFromRtc_uses_saved_timestamp_as_fallback();
+    test_timer_wake_advances_restored_time();
+    test_non_timer_wake_does_not_advance_restored_time();
+    test_timer_wake_duration_is_consumed_once();
+    test_timer_wake_timestamp_addition_saturates();
+    test_later_ntp_sync_replaces_restored_estimate();
+    test_restore_does_not_overwrite_ntp_sync();
     test_delayed_ntp_sync_updates_state();
     test_concurrent_time_operations();
     test_full_sync_cycle_simulation();
