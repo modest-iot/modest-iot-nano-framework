@@ -5,7 +5,7 @@ This example demonstrates the framework's BLE peripheral and telemetry-gateway p
 ## Framework capabilities illustrated
 
 - `BleConnectivityDriver` starts the BLE peripheral and advertises the configured device name.
-- `BleGatewayClient` serializes telemetry and sends it as NUS notifications; the gateway exposes send success/failure statistics.
+- `BleGatewayClient` serializes telemetry and sends it as NUS notifications; success means the local BLE driver accepted the notification request, not that the central confirmed receipt.
 - `PulseSensor` and `DhtSensor` provide sensor events that the `Device` subclass packages into telemetry.
 - The example keeps its Arduino `loop()` out of the sensing and telemetry workflow, which is handled by framework tasks.
 
@@ -15,13 +15,13 @@ Build and upload `BleVitalsTransmitter.ino` for a supported ESP32 board using th
 
 1. Scan for and connect to `VitalsBand`.
 2. Subscribe to the NUS TX notification characteristic.
-3. Inspect the newline-delimited JSON records containing the heart-rate and temperature fields. The central must remain connected for notifications to be delivered. Failed sends are retained for framework retry, and cumulative success/failure statistics are printed to Serial about once per minute.
+3. Inspect the newline-delimited JSON records containing the heart-rate and temperature fields. The central must remain connected and subscribed to the TX characteristic. BLE notifications have no peer receipt acknowledgment, so a locally accepted notification is removed from the framework queue on a best-effort basis; actual central receipt is not guaranteed. Temporary disconnection or transmit failures remain eligible for framework retry, while payloads too large for the fixed serialization buffer are rejected permanently instead of retrying. Cumulative local send-attempt success/failure statistics are printed to Serial about once per minute.
 
 This is a framework transport demonstration, not a medical device or validated skin-temperature monitor.
 
-## Important pulse-sampling limitation
+## Pulse sampling and telemetry cadence
 
-The current sketch configures a 2,000 ms device scheduler tick, while `PulseSensor` documents that approximately 20 ms sampling is needed to resolve a pulse waveform. The current cadence is too slow for reliable BPM detection, so treat its heart-rate output as illustrative only. To adapt it for pulse sensing, use a sufficiently short scheduler tick and separately limit telemetry packaging to a slower rate so every fast sensor sample does not become a BLE notification. `SmartBandMqtt` is the example with a 20 ms scheduler tick and controlled pulse-signal scenario.
+The device scheduler tick follows `PulseSensor`'s 20 ms default so the pulse waveform is sampled at the documented resolution. The DHT22 retains its own 2,000 ms minimum interval, and telemetry snapshots are queued no more than once every 5 seconds even though pulse events arrive more frequently. This improves the example's sampling path but does not validate BPM accuracy for a physical pulse sensor; `SmartBandMqtt` has the controlled pulse-signal Wokwi scenario.
 
 ## Physical wiring and limitations
 
