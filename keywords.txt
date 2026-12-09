@@ -728,6 +728,7 @@ I2cStatus::ShortRead	LITERAL1
 
 # DeliveryDisposition values
 DeliveryDisposition::Delivered	LITERAL1
+DeliveryDisposition::AcceptedUnconfirmed	LITERAL1
 DeliveryDisposition::Retained	LITERAL1
 DeliveryDisposition::RetryableFailure	LITERAL1
 DeliveryDisposition::PermanentFailure	LITERAL1
