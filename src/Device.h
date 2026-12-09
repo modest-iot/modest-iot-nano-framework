@@ -650,8 +650,9 @@ protected:
     /**
      * @brief Dispatches a queued telemetry packet and returns its delivery outcome.
      * @param rawQueueItemPayload Packet to send or retain.
-     * @return Delivered or Retained completes the in-memory queue item; RetryableFailure
-     *         retains it for capped-backoff retry; PermanentFailure explicitly discards it.
+     * @return Delivered, AcceptedUnconfirmed, or Retained completes the in-memory queue item;
+     *         RetryableFailure retains it for capped-backoff retry; PermanentFailure explicitly
+     *         discards it. AcceptedUnconfirmed does not assert remote receipt.
      *
      * The default implementation calls the legacy `processQueuedTelemetryData()` hook and
      * assumes it completed successfully. New subclasses should override this method and

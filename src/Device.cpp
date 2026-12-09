@@ -597,6 +597,7 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
             self->dispatchQueuedTelemetryData(delivery.packet);
         switch (disposition) {
             case DeliveryDisposition::Delivered:
+            case DeliveryDisposition::AcceptedUnconfirmed:
             case DeliveryDisposition::Retained:
                 delete delivery.packet;
                 delivery.packet = nullptr;
