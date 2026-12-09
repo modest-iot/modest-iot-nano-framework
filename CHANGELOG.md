@@ -5,6 +5,7 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 ## [Unreleased]
 
 ### Fixed
+- **Grouped sensor-registration rollback**: Clear periodic slots, deadband state, and interrupt registrations when a required example startup registration fails, allowing a clean retry without stale or duplicate sensor paths.
 - **Example scheduler startup checks**: Keep asynchronous workers inactive when required sensor, interrupt, or hybrid scheduler registration fails in affected examples.
 - **AirQualityMonitor hardware pin**: Move the MQ-2 digital threshold input from classic ESP32 strapping GPIO2 to GPIO25 and align the Wokwi circuit and wiring guide.
 - **BLE device-name ownership**: Copy the configured local BLE name into driver-owned storage so caller-buffer mutation or release cannot change the later advertised name.
