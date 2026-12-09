@@ -4,7 +4,7 @@
 **Releases compared**: v2.0.0 and v2.1.0<br>
 **Baseline date**: 2026-11-27<br>
 **v2.0.0 release validation record**: 2026-12-01<br>
-**v2.1.0 release validation record**: 2026-12-09<br>
+**v2.1.0 release-branch validation record**: 2026-12-09<br>
 **Platform**: ESP32 (Arduino core 4.0.0)  
 **Methodology**: Source code analysis and static configuration values, compiler-reported v2.0.0 and v2.1.0 builds for three reference sketches, and host-test/example-build results. Runtime performance, free heap after startup, and power were not measured on target hardware.
 
@@ -321,11 +321,11 @@ When physical hardware is available, run the same three reference applications o
 
 ### CI Validation
 
-The release checklist (`docs/release.md`) defines the CI matrix. The following separates historical v2.0.0 evidence from current v2.1.0 release-preparation validation; neither establishes physical-device behavior.
+The release checklist (`docs/release.md`) defines the CI matrix. The following separates historical v2.0.0 evidence from v2.1.0 release-branch validation; neither establishes physical-device behavior.
 
 - **v2.0.0 release record**: The 2026-12-01 host run passed 54/54 and its 2026-11-30 filtered report measured 90.9% line / 84.1% function coverage. These are historical release results.
-- **v2.1.0 local release-preparation checks**: `tests/run_all.sh` passed 54/54 with ASan/UBSan on 2026-12-09; `tests/run_coverage.sh` passed all 54 runners and measured 89.2% line / 85.6% function coverage using GCC 16.2.0. The three v2.1.0 sketch sizes above were rebuilt locally with core 4.0.0.
-- **Hosted CI**: On `develop` commit `086d171`, the Host Unit Tests rerun succeeded; Lint and Compile Examples also passed. On remote `release/v2.1.0` commit `f3fc5e8`, Host Unit Tests (including Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples passed. The local release branch is at `a236e04`, seven documentation-only commits ahead of that remote head; those commits have no hosted CI result and must be pushed and revalidated before sign-off.
+- **v2.1.0 local validation**: `tests/run_all.sh` passed 54/54 with ASan/UBSan on 2026-12-09; `tests/run_coverage.sh` passed all 54 runners and measured 89.2% line / 85.6% function coverage using GCC 16.2.0. The three v2.1.0 sketch sizes above were rebuilt locally with core 4.0.0.
+- **Hosted CI**: On `develop` commit `086d171`, the Host Unit Tests rerun succeeded; Lint and Compile Examples also passed. On current remote `release/v2.1.0` head `8f54e7d`, Host Unit Tests (including Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples all passed. This closes the release-branch CI gate but does not resolve the SemVer compatibility decision or establish physical-device behavior.
 - **Runtime/performance**: Host tests, builds, and coverage do not measure ESP32 latency, runtime heap, or physical behavior; those remain unmeasured.
 
 ---
@@ -344,11 +344,11 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following s
 | **~73% Flash reduction** | Projected ESP-IDF variant: ~180 KB vs ~680 KB | Projection only |
 | **~40 KB RAM saved** | Projected ESP-IDF variant: ~270 KB vs ~230 KB free heap | Projection only |
 | **140 ms faster boot** | Projected ESP-IDF variant: ~180 ms vs ~320 ms | Projection only |
-| **54 registered CTest cases / 54 shell runners** | CTest, sanitizer, and coverage entry points include `I2cBus`; current filtered coverage is 89.2% line / 85.6% function | ✓ Local evidence; hosted release CI passed at `f3fc5e8`, current local head pending |
+| **54 registered CTest cases / 54 shell runners** | CTest, sanitizer, and coverage entry points include `I2cBus`; current filtered coverage is 89.2% line / 85.6% function | ✓ Local evidence; hosted release CI passed at `8f54e7d` |
 | **28 examples** | `examples/` directory count | ✓ Verified |
 | **62 headers** | `src/*.h` file count | ✓ Verified |
-| **89.2% line / 85.6% function coverage** | GCC 16.2.0/gcov/lcov run from 2026-12-09, all 54 runners including `I2cBus` | Recorded filtered local release-preparation result |
-| **BLE core compatibility** | `BleHal` supports ESP32 Arduino core 3.x and 4.x; CI matrix verification remains on release checklist | ✓ Implemented |
+| **89.2% line / 85.6% function coverage** | GCC 16.2.0/gcov/lcov run from 2026-12-09, all 54 runners including `I2cBus` | Recorded filtered local v2.1.0 result; hosted coverage workflow passed |
+| **BLE core compatibility** | `BleHal` supports ESP32 Arduino core 3.x and 4.x | ✓ Implemented; release compile matrix passed |
 
 ### Release-to-Release Comparison
 
@@ -373,9 +373,9 @@ These implementation and validation facts describe the v2.0.0 release and are se
 - **Coverage**: the 2026-11-30 filtered report covered all 54 runners and measured 90.9% line / 84.1% function coverage.
 - **Examples**: 28 included in the v2.0.0 release.
 
-#### v2.1.0 release record (2026-12-09)
+#### v2.1.0 release-branch validation record (2026-12-09)
 
-These are local pre-publication software checks and compiler reports. Hosted release-branch CI passed at `f3fc5e8`, but the current local head `a236e04` (seven documentation-only commits ahead) has not been validated by hosted CI; physical qualification remains deferred:
+The local software checks and compiler reports are supplemented by successful hosted release-branch CI on `8f54e7d`. No v2.1.0 tag or GitHub Release has been published, and physical qualification remains deferred:
 
 - **Host tests**: 54/54 suites passed with sanitizers.
 - **Coverage**: 89.2% line / 85.6% function on the filtered 54-runner report.

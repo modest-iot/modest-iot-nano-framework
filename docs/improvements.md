@@ -6,7 +6,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 >
 > **Internal planning**: A full internal planning document with detailed prioritization, cost/impact analysis, interdependency graphs, and implementation paths is maintained separately for framework maintainers.
 >
-> **v2.1.0 release preparation** (updated 2026-12-09): This roadmap describes the software-readiness scope; tier completion does not mean all platform-readiness or deployment gates are closed. Physical-board validation is deferred to a later hardware-enabled release.
+> **v2.1.0 release-branch status** (updated 2026-12-09): Required hosted CI passed on `release/v2.1.0` at `8f54e7d`. Publication remains pending the SemVer/API compatibility decision and release tagging; physical-board validation is deferred to a later hardware-enabled release.
 
 ## Document Map
 
@@ -16,7 +16,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 | Troubleshooting guide | [troubleshooting.md](troubleshooting.md) |
 | Migration guide | [migration.md](migration.md) |
 | Quick start & components | [README.md](../README.md) |
-| Version history | `CHANGELOG.md` — v2.1.0 release preparation and future unreleased entries |
+| Version history | `CHANGELOG.md` — v2.1.0 release entry and future unreleased changes |
 | Architecture decisions | [adrs.md](adrs.md) |
 | User stories | [user-stories.md](user-stories.md) |
 | Class diagram | [class-diagram.puml](class-diagram.puml) |
@@ -30,7 +30,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 | Tiers 0–5 and pre-release work (scoped items) | **Complete for the recorded scope** |
 | v1.3.0 release features (W29, W43, W47 and listed release items) | **Released; historical baseline** |
 | v2.0.0 software-readiness scope | **Released; historical baseline** |
-| v2.1.0 software-readiness scope | **Prepared for release; physical qualification deferred** |
+| v2.1.0 software-readiness scope | **Release-branch CI passed; publication awaits SemVer sign-off; physical qualification deferred** |
 | Hardware & Platform Readiness | **Split scope** — core Arduino software and selected simulator validation are implemented and host/build tested. The `RemoteLedController` startup rollback, diagnostics race/metadata isolation, and `I2cBus` test-runner gap are closed. A host signing-tool round trip passed and rejected a tampered image; application-specific command/safe-output policies, deployed OTA/trust evidence, and physical-board qualification remain open, with physical checks deferred to a later hardware-enabled release. |
 | Other planned improvements below | **Open unless explicitly marked implemented or released** |
 
@@ -49,11 +49,11 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 - **Validation evidence**: 54 host suites, the configured ESP32/ESP32-S3 build matrix, and ten selective Wokwi scenarios. These do not establish physical wiring, electrical safety, calibration, or hardware behavior.
 - **Deferred qualification**: physical ESP32 validation, deployed OTA/rollback evidence, and application-specific command authorization remain open; see [release guidance](release.md).
 
-## v2.1.0 Release Preparation
+## v2.1.0 Release Status
 
 - **Reliability and example updates**: Includes the post-v2.0.0 fixes and examples recorded under `[2.1.0]` in the changelog, including expanded simulator coverage, safer lifecycle/queue behavior, and sensor/gateway corrections.
 - **Validation evidence**: Local host test run passed all 54 suites; the current filtered coverage run measured 89.2% line and 85.6% function coverage. Three reference sketches were rebuilt for current flash/global-data figures in `docs/benchmarks.md`.
-- **Open gates**: All observed release-branch workflows passed at remote commit `f3fc5e8` (Host Unit Tests including Ubuntu, macOS, and Code Coverage; Lint; and Compile Examples). On `develop` at `086d171`, the Host Unit Tests rerun succeeded, and Lint and Compile Examples passed. The local branch is at `a236e04`, seven documentation-only commits ahead of the remote release branch; these commits have no hosted CI result. Doxygen 1.18.0 generated the current local documentation successfully without warnings or errors. GitHub's latest published release remains v2.0.0. Selected service-backed Wokwi runs depend on isolated fixtures, and public API/extension compatibility needs final SemVer review.
+- **Open gates**: Host Unit Tests (Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples all passed on remote `release/v2.1.0` head `8f54e7d`; `develop` validation also passed on `086d171`. Doxygen 1.18.0 generated the current documentation without warnings or errors. The SemVer/API compatibility decision for protected BME subclass identifiers and `DeliveryDisposition` ordinals remains unresolved and must be resolved before publication. No `v2.1.0` tag or GitHub Release exists yet; v2.0.0 remains the latest published release. Some service-backed Wokwi runs still depend on isolated fixtures, and physical ESP32 qualification remains deferred.
 - **Qualification boundary**: Physical ESP32 testing remains deferred; no wiring, electrical safety, calibration, physical actuator, power, or deployed OTA claim is made.
 
 ## Planned Improvements
@@ -76,7 +76,7 @@ The current release scope does not claim physical-device qualification. When sup
 
 **✓ Implemented in v2.0.0.** Read-capable sensors expose validity, freshness age, and latched read-fault state while preserving cached readings on failures; fault/recovery notifications are delivered independently of data-event suppression. `EventAggregator` forwards each raw event once and emits a composite only when a newly received event contributes to the match. The additive checked-command path preserves existing `void` handlers, reports `Unknown` when a handler cannot verify acceptance, and exposes rule-action results; `ServoMotor` separates requested targets from LEDC-accepted output and does not claim measured physical movement. Sampler diagnostics now report measured synchronous work duration and coalesced missed ticks without introducing a hard real-time guarantee.
 
-**v2.0.0 release-baseline validation**: All 54 host coverage runners passed; the 2026-11-30 filtered report measured 90.9% line and 84.1% function. The configured Arduino example-build workflows passed for ESP32 and ESP32-S3 on cores 3.3.13 and 4.0.0. This historical evidence does not replace the current v2.1.0 release-preparation results above. No physical sensor recovery, PWM response, load-safe-state, or electrical validation is claimed.
+**v2.0.0 release-baseline validation**: All 54 host coverage runners passed; the 2026-11-30 filtered report measured 90.9% line and 84.1% function. The configured Arduino example-build workflows passed for ESP32 and ESP32-S3 on cores 3.3.13 and 4.0.0. This historical evidence does not replace the current v2.1.0 release-branch validation above. No physical sensor recovery, PWM response, load-safe-state, or electrical validation is claimed.
 
 ### ArduinoJson Removal (W46) ✓
 
@@ -164,7 +164,7 @@ Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53
 ### Process & Release
 
 - **✓ Automated Release Workflow**: Release validation and artifact generation are documented in `docs/release.md` and implemented in the release workflows.
-- **✓ Code Coverage Reporting**: gcov/lcov reporting is integrated in CI, and all 54 suites including `I2cBus` are in the coverage runner. The v2.0.0 baseline measured 90.9% line / 84.1% function; the v2.1.0 local release-preparation report measures 89.2% line / 85.6% function. Hosted release-branch CI remains a release gate.
+- **✓ Code Coverage Reporting**: gcov/lcov reporting is integrated in CI, and all 54 suites including `I2cBus` are in the coverage runner. The v2.0.0 baseline measured 90.9% line / 84.1% function; the v2.1.0 local report measures 89.2% line / 85.6% function, and hosted release-branch coverage passed at `8f54e7d`.
 - **✓ Dependency Update Monitoring**: GitHub Actions and dependency status workflows are present; the supported Arduino core compile matrix is explicitly pinned.
 - **✓ Benchmark Table**: `docs/benchmarks.md` publishes estimates and a validation methodology; physical measurements remain distinct from source/build estimates.
 
@@ -191,7 +191,7 @@ Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53
 
 ## Comparison with traditional development
 
-The tables below preserve the historical comparison between a traditional Arduino `loop()` app, Modest IoT v1.2.1, and v1.3.0. They are not updated measurements for v2.0.0 or v2.1.0; current v2.1.0 release-preparation evidence is summarized above.
+The tables below preserve the historical comparison between a traditional Arduino `loop()` app, Modest IoT v1.2.1, and v1.3.0. They are not updated measurements for v2.0.0 or v2.1.0; current v2.1.0 release-branch validation evidence is summarized above.
 
 > **Note**: The tables below preserve the v1.3.0 comparison as historical context. The v2.0.0 release baseline and v2.1.0 release scope and software validation are summarized above. Hardware resource and performance figures remain estimates until the validation methodology below is run on physical boards.
 

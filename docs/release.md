@@ -201,17 +201,17 @@ Before finalizing the release, review all documentation for effects of the chang
 ## Pre-Release Checklist
 <!--! @anchor pre-release-checklist -->
 
-Current checklist for preparing the v2.1.0 release, based on evidence reviewed on 2026-12-09. Recheck every item against the final release-branch commit; local results do not substitute for hosted release-branch CI.
+Current v2.1.0 release-readiness checklist, updated 2026-12-09 after hosted CI completed. The release-branch CI gate is passed; publication remains blocked until the SemVer/API compatibility decision is resolved and the release is tagged and published.
 
-- [x] Remote `release/v2.1.0` points to `f3fc5e8ed898e5ab54109fb2be3c8b4a3005ccfd` and `develop` points to `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. Local `release/v2.1.0` is at `a236e04`, seven documentation-only commits ahead of the remote release head.
+- [x] Remote `release/v2.1.0` points to `8f54e7d4247bb6cc17f0670a496f34893dcb5b9c`; `develop` points to `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. The local release checkout is clean and synchronized with the remote.
 - [x] `CHANGELOG.md` contains a dated `[2.1.0]` release entry and retains a fresh `[Unreleased]` section; confirm the date/section when the release is finalized.
-- [ ] Confirm required workflows pass on the current release-branch head. On remote release commit `f3fc5e8ed898e5ab54109fb2be3c8b4a3005ccfd`, Host Unit Tests (Ubuntu and macOS tests plus Code Coverage on Ubuntu), Lint, and Compile Examples completed successfully. On `develop` commit `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`, Host Unit Tests passed on rerun, and Lint and Compile Examples passed. Local `release/v2.1.0` is at `a236e04`, seven documentation-only commits ahead of the tested release commit, and has no hosted workflow result; push and rerun CI before signing off.
+- [x] Required workflows passed on the current release-branch head `8f54e7d4247bb6cc17f0670a496f34893dcb5b9c`: Host Unit Tests (including Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples. On `develop` commit `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`, Host Unit Tests passed on rerun, as did Lint and Compile Examples.
 - [x] The checkout contains 27 scenario files across 26 examples; recorded deterministic local scenario runs pass. Live broker/API integrations for `RemoteLedController`, `ClimateDataUploader`, and `MqttTlsDevice` remain blocked without isolated test fixtures. Wokwi results are not physical-hardware validation.
 - [x] Physical-only validation is explicitly deferred to a later hardware-enabled release; do not describe this software release as hardware-qualified.
 - [x] `library.properties`, `library.json`, `docs/Doxyfile`, and `CMakeLists.txt` identify v2.1.0.
 - [x] CMake/CTest, `tests/run_all.sh`, and `tests/run_coverage.sh` include all 54 suites, including `I2cBus`.
-- [x] Local release-preparation host run passed 54/54 suites with ASan/UBSan; local filtered coverage measured 89.2% line and 85.6% function on 2026-12-09.
-- [x] `README.md` identifies v2.1.0 and the 2026-12-09 preparation date.
+- [x] Local v2.1.0 host run passed 54/54 suites with ASan/UBSan; local filtered coverage measured 89.2% line and 85.6% function on 2026-12-09.
+- [x] `README.md` identifies v2.1.0 and was updated for the 2026-12-09 release-branch validation.
 - [x] `SECURITY.md` continues to list only published v2.0.0 as supported; update the table after v2.1.0 is actually released.
 - [x] `docs/doxygen-mainpage.md` identifies the v2.1.0 release scope and retains the physical-qualification caveat.
 - [x] `docs/migration.md` documents v1.3.0→v2.0.0 and v2.0.0→v2.1.0 changes. The BME subclass identifier and `DeliveryDisposition` ordinal compatibility warnings remain unresolved and are tracked as a SemVer release blocker below.
@@ -224,15 +224,15 @@ Current checklist for preparing the v2.1.0 release, based on evidence reviewed o
 - [x] Dependency status badges reflect MQTT 2.6.0 and ESP32 core 4.0.0 (checked in the `develop` badge data on 2026-12-09).
 - [ ] Decide SemVer compatibility: the current v2.1.0 changes remove protected BME subclass identifiers and change existing `DeliveryDisposition` ordinals. Preserve compatibility or select a major version before publishing v2.1.0.
 
-**Observed branch state on 2026-12-09:** Remote `release/v2.1.0` is at `f3fc5e8ed898e5ab54109fb2be3c8b4a3005ccfd`, and `develop` is at `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. The release-branch Host Unit Tests workflow (Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples all completed successfully on `f3fc5e8`. On `develop`, the Host Unit Tests rerun succeeded on `086d171`; Lint and Compile Examples also passed. Local `release/v2.1.0` is at `a236e04`, seven documentation-only commits ahead of the tested remote release head, with no hosted CI result for the local head. The latest published GitHub Release remains v2.0.0. Doxygen 1.18.0 generated the current local documentation successfully without warnings or errors. A GitHub query on 2026-12-09 found no open issues or pull requests. The SemVer decision remains open.
+**Observed branch state on 2026-12-09:** Remote `release/v2.1.0` is at `8f54e7d4247bb6cc17f0670a496f34893dcb5b9c`, and `develop` is at `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. Host Unit Tests (Ubuntu and macOS, including Code Coverage), Lint, and Compile Examples all completed successfully on the current release head. The `develop` rerun also passed its host tests, lint, and example builds. No `v2.1.0` tag or GitHub Release exists yet; v2.0.0 remains the latest published release. Doxygen 1.18.0 generated the current documentation without warnings or errors, and the 2026-12-09 GitHub query found no open issues or pull requests. The SemVer/API compatibility decision remains the outstanding publication blocker.
 
-**After pushing the release branch (Release Publish), verify:**
+**Release-branch CI validation (completed on `8f54e7d`):**
 
-- [ ] All CI workflows pass on the pushed `release/*` branch
-- [ ] Host CI: all 54 `tests/run_all.sh` runner entries pass on Ubuntu and macOS
-- [ ] Code coverage: 80% threshold met
-- [ ] Compile examples: All 28 examples compile for esp32 and esp32s3 on ESP32 Arduino cores 3.3.13 and 4.0.0
-- [ ] Lint: Strict compliance passes
+- [x] All required CI workflows pass on the pushed `release/v2.1.0` branch
+- [x] Host CI: all 54 test suites pass on Ubuntu and macOS
+- [x] Code coverage workflow passes its configured threshold
+- [x] Compile Examples workflow passes for the supported ESP32/ESP32-S3 and Arduino-core matrix
+- [x] Lint workflow passes
 
 **Do not proceed to manual merge/tag/publish until every release gate above is resolved and CI passes on the pushed release branch.**
 

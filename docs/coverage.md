@@ -1,15 +1,15 @@
 # Modest IoT Nano Framework — Code Coverage
 
-**Release scope**: v2.1.0 release preparation<br>
+**Release scope**: v2.1.0 release-branch validation<br>
 **Recorded coverage run**: 2026-12-09<br>
 **Toolchain**: GCC 16.2.0, compiler-matched gcov, lcov/genhtml<br>
-**Platform**: Local release-preparation run on macOS; the latest hosted `develop` coverage job passed on Ubuntu.
+**Platform**: Local coverage run on macOS; hosted release-branch coverage passed on Ubuntu.
 
 ---
 
 ## Overview
 
-The host CMake/CTest configuration has **54 registered test cases**, and the 2026-12-09 local run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`. The current filtered coverage run measures 89.2% line and 85.6% function coverage. Hosted release-branch Host Unit Tests and coverage passed at remote commit `f3fc5e8`; the current local head `a236e04` is seven documentation-only commits ahead and has no hosted workflow result.
+The host CMake/CTest configuration has **54 registered test cases**, and the 2026-12-09 local run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`. The local filtered coverage run measures 89.2% line and 85.6% function coverage. Hosted Host Unit Tests and coverage passed on the current remote release head `8f54e7d`.
 
 ## Running Coverage Locally
 
@@ -166,7 +166,7 @@ The runner captures only `src/` with `lcov --include`, removes `GatewayClient.h`
 |-------|---------------|-----------|  
 | **Testable code (filtered; all 54 coverage runners; 2026-12-09)** | **89.2%** | **85.6%** |
 
-The filtered coverage (89.2% line, 85.6% function) is the current local release-preparation result, excluding test code, GCC standard library headers, `GatewayClient.h`, and the eight platform-specific files listed above. The 2026-12-09 run included all 54 runners, including `I2cBus`. `lcov --capture` uses `--include <repository>/src/*` so only project source files are captured; `lcov --remove` excludes `GatewayClient.h`. The HTML report reflects the filtered trace; the script also removes raw platform-specific coverage artifacts before generating HTML.
+The filtered coverage (89.2% line, 85.6% function) is the recorded local v2.1.0 validation result, excluding test code, GCC standard library headers, `GatewayClient.h`, and the eight platform-specific files listed above. The 2026-12-09 run included all 54 runners, including `I2cBus`. Hosted release-branch coverage also passed on `8f54e7d`. `lcov --capture` uses `--include <repository>/src/*` so only project source files are captured; `lcov --remove` excludes `GatewayClient.h`. The HTML report reflects the filtered trace; the script also removes raw platform-specific coverage artifacts before generating HTML.
 
 ## Adding Coverage to New Tests
 
