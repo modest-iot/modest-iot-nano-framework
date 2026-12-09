@@ -5,8 +5,8 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 ## [Unreleased]
 
 ### Fixed
+- **Example scheduler startup checks**: Keep asynchronous workers inactive when required sensor, interrupt, or hybrid scheduler registration fails in affected examples.
 - **AirQualityMonitor hardware pin**: Move the MQ-2 digital threshold input from classic ESP32 strapping GPIO2 to GPIO25 and align the Wokwi circuit and wiring guide.
-- **Example scheduler startup checks**: Prevent AirQualityMonitor, BleVitalsTransmitter, ClimateDataUploader, DriverAssistantDevice, and MqttTlsDevice from reporting or entering active operation when required sensor scheduler registrations fail.
 - **BLE device-name ownership**: Copy the configured local BLE name into driver-owned storage so caller-buffer mutation or release cannot change the later advertised name.
 - **EventAggregator pattern registration**: Reject null event-identifier arrays for positive pattern sizes instead of dereferencing them; null source filters remain valid and match any source.
 - **Asynchronous engine lifecycle race**: Serialize engine startup with stop requests so a stop cannot be lost while queues, timer, and workers are being created. Timed stop waits also retain their deadline when startup holds the lifecycle lock.
