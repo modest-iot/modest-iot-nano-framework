@@ -24,8 +24,8 @@ static constexpr size_t JSON_TELEMETRY_BUFFER_SIZE = 512;
 /**
  * @brief snprintf-based JSON implementation of TelemetryWriter.
  *
- * Serializes telemetry fields to a fixed-size stack buffer using snprintf,
- * eliminating all heap allocation. The configured buffer capacity is sufficient
+ * Serializes telemetry fields into a fixed-size member buffer using snprintf,
+ * without internal heap allocation. The configured buffer capacity is sufficient
  * for the framework's typical telemetry payloads (3-5 scalar fields).
  *
  * Usage:
