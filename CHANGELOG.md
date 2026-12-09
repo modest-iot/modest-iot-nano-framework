@@ -4,6 +4,9 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ## [Unreleased]
 
+### Documentation
+- **Example learning resources**: Add a capability-to-example guide, document BLE NUS setup and Wokwi limits, and correct the `StatusIndicator` quick-start wiring to match its external GPIO 27 LED. Keep the ten-scenario v2.0.0 release baseline distinct from the current checkout's 27 scenarios across 26 examples.
+
 ### Fixed
 - **Grouped sensor-registration rollback**: Clear periodic slots, deadband state, and interrupt registrations when a required example startup registration fails, allowing a clean retry without stale or duplicate sensor paths.
 - **Example scheduler startup checks**: Keep asynchronous workers inactive when required sensor, interrupt, or hybrid scheduler registration fails in affected examples.
