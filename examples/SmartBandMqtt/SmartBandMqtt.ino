@@ -158,11 +158,13 @@ class SmartBandDevice : public Device {
             &userActionButton, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
 
         if (!pulseSensorRegistered || !climateSensorRegistered || !buttonRegistered) {
+            rollbackSensorRegistrations();
             Serial.println("[SmartBand] Sensor scheduler registration failed.");
             return false;
         }
 
         if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            rollbackSensorRegistrations();
             Serial.println("[SmartBand] Asynchronous engine startup failed.");
             return false;
         }

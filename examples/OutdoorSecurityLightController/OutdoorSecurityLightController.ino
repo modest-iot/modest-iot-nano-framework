@@ -113,6 +113,7 @@ public:
             appendSensorToTriggeringScheduler(&motionSensor,
                                               Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
                                               CHANGE) == 0) {
+            rollbackSensorRegistrations();
             Serial.println("[OutdoorSecurityLightController] Required sensor scheduler registration failed.");
             return false;
         }
@@ -120,6 +121,8 @@ public:
         const bool engineStarted = initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
         if (engineStarted) {
             Serial.println("[OutdoorSecurityLightController] Ready.");
+        } else {
+            rollbackSensorRegistrations();
         }
         return engineStarted;
     }

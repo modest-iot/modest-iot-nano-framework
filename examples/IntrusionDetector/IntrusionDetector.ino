@@ -225,6 +225,7 @@ public:
                 &doorWindowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
             appendSensorToTriggeringScheduler(
                 &waterLeakSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0) {
+            rollbackSensorRegistrations();
             Serial.println("[IntrusionDetector] Required sensor interrupt registration failed.");
             return;
         }

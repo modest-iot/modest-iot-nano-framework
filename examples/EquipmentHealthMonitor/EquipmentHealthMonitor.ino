@@ -166,6 +166,7 @@ public:
         // the engine start guard rejects any registration after the engine is running.
         if (!appendToBothSchedulers(&vibrationSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING) ||
             !appendSensorToScheduler(&tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            rollbackSensorRegistrations();
             Serial.println("[EquipmentHealthMonitor] Required sensor scheduler registration failed.");
             return;
         }

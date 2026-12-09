@@ -184,6 +184,7 @@ public:
         humidityAndTemperatureSensor.setFaultThreshold(1);
         if (!appendSensorToScheduler(&humidityAndTemperatureSensor,
                                      Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            rollbackSensorRegistrations();
             Serial.println("[AC Device] DHT22 scheduler registration failed.");
             return false;
         }
@@ -195,6 +196,7 @@ public:
             appendSensorToTriggeringScheduler(&targetTemperatureDownButton,
                                               Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
                                               FALLING) == 0) {
+            rollbackSensorRegistrations();
             Serial.println("[AC Device] Button interrupt registration failed.");
             return false;
         }
@@ -202,14 +204,20 @@ public:
         // 4. Initial rendering pass to populate both display lines
         updateCurrentMeasureDisplay();
         if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            rollbackSensorRegistrations();
             return false;
         }
         updateTargetMeasureDisplay();
         if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
+            rollbackSensorRegistrations();
             return false;
         }
 
-        return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            rollbackSensorRegistrations();
+            return false;
+        }
+        return true;
     }
 
     /**

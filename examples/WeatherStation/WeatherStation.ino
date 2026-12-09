@@ -305,6 +305,7 @@ public:
                                      TEMPERATURE_DEADBAND_CELSIUS) ||
             !appendSensorToScheduler(&pthSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
             !appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            rollbackSensorRegistrations();
             Serial.printf("%s Required sensor scheduler registration failed; sampling was not started.\n",
                           WEATHER_STATION_LOG_PREFIX);
             return false;
@@ -339,7 +340,11 @@ public:
         }
 
         // Launch internal background task workers with a small queue for battery operation
-        return initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
+        if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
+            rollbackSensorRegistrations();
+            return false;
+        }
+        return true;
     }
 
     /**

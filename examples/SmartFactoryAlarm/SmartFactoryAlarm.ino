@@ -64,7 +64,6 @@ private:
     RelayActuator emergencyVentilationController;
     EventAggregator eventAggregator;
     RulesEngine rulesEngine;
-    bool sensorRegistrationsSucceeded = false;
 
 public:
     explicit SmartFactoryAlarm(int waterLeakPin, int doorWindowPin, int buzzerPin,
@@ -77,30 +76,25 @@ public:
         , eventAggregator()
         , rulesEngine()
     {
-        // Register sensors with the triggering scheduler before starting the engine
-        const bool waterLeakRegistered = appendSensorToTriggeringScheduler(
-            &waterLeakSensor, WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, CHANGE) != 0;
-        const bool doorWindowRegistered = appendSensorToTriggeringScheduler(
-            &doorWindowSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE) != 0;
-        sensorRegistrationsSucceeded = waterLeakRegistered && doorWindowRegistered;
-        if (!sensorRegistrationsSucceeded) {
-            Serial.println((String(LOG_PREFIX) + " required sensor interrupt registration failed.").c_str());
-            return;
-        }
-
         // Wire EventAggregator to Device (this) as output handler
         eventAggregator.setOutputHandler(this);
     }
 
     bool start() {
-        if (!sensorRegistrationsSucceeded) {
-            Serial.println((String(LOG_PREFIX) + " cannot start without required sensor registrations.").c_str());
-            return false;
-        }
         if (isAsynchronousEngineStarted()) {
             return true;
         }
         Serial.println((String(LOG_PREFIX) + " starting...").c_str());
+
+        // Register sensors before configuring the rules and starting workers.
+        if (appendSensorToTriggeringScheduler(
+                &waterLeakSensor, WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(
+                &doorWindowSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE) == 0) {
+            rollbackSensorRegistrations();
+            Serial.println((String(LOG_PREFIX) + " required sensor interrupt registration failed.").c_str());
+            return false;
+        }
 
         // Configure the alarm output before any rule can dispatch its command.
         buzzer.setTone(ALARM_TONE_FREQUENCY_IN_HERTZ, ALARM_TONE_DURATION_IN_MILLISECONDS);
@@ -114,6 +108,7 @@ public:
         if (!eventAggregator.addAllMatchPattern(
                 eventIds, ALARM_PATTERN_EVENT_COUNT, PATTERN_TIME_WINDOW_SECONDS,
                 WATER_AND_DOOR_COMPOSITE_EVENT_ID)) {
+            rollbackSensorRegistrations();
             Serial.println((String(LOG_PREFIX) + " failed to register the alarm event pattern.").c_str());
             return false;
         }
@@ -130,6 +125,7 @@ public:
                                          RelayActuator::RELAY_ON_COMMAND_IDENTIFIER)) {
             rulesEngine.cleanupRules();
             eventAggregator.cleanupPatterns();
+            rollbackSensorRegistrations();
             Serial.println((String(LOG_PREFIX) + " failed to register alarm actions.").c_str());
             return false;
         }
@@ -138,6 +134,7 @@ public:
         if (!initializeAsynchronousEngine()) {
             rulesEngine.cleanupRules();
             eventAggregator.cleanupPatterns();
+            rollbackSensorRegistrations();
             Serial.println((String(LOG_PREFIX) + " asynchronous engine startup failed.").c_str());
             return false;
         }

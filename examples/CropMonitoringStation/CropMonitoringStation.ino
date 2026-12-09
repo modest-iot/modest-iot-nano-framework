@@ -265,12 +265,17 @@ public:
                                      airSamplingIntervalInMilliseconds, 0) ||
             !appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
                                      lightSamplingIntervalInMilliseconds, 0)) {
+            rollbackSensorRegistrations();
             Serial.println("[CropMonitoringStation] Sensor scheduler registration failed.");
             return false;
         }
 
         // Launch internal background task workers with a small queue for battery operation
-        return initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
+        if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
+            rollbackSensorRegistrations();
+            return false;
+        }
+        return true;
     }
 
     /**

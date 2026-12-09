@@ -135,6 +135,7 @@ public:
         // the engine start guard rejects any registration after the engine is running.
         if (!appendSensorToScheduler(&heartRateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
             !appendSensorToScheduler(&skinTempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            rollbackSensorRegistrations();
             Serial.println("[BleVitalsTransmitter] Failed to register a sensor with the sampler.");
             return;
         }

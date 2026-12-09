@@ -111,7 +111,6 @@ private:
     Buzzer buzzer;
     std::unique_ptr<WiFiConnectivityDriver> transportDriver;
     std::unique_ptr<MqttGatewayClient> gatewayClient;
-    bool requiredSensorRegistrationsSucceeded = false;
 
     /// @brief Current door/window state (cached for telemetry).
     bool doorOpenState = false;
@@ -166,20 +165,7 @@ public:
         , doorWindowSensor(doorPin, this)
         , pirSensor(pirPin, this)
         , buzzer(buzzerPin, this)
-    {
-        // Register all sensors with interrupt-driven operation (CHANGE edge)
-        // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
-        // the engine start guard rejects any registration after the engine is running.
-        const bool waterLeakRegistered = appendSensorToTriggeringScheduler(
-            &waterLeakSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) != 0;
-        const bool doorWindowRegistered = appendSensorToTriggeringScheduler(
-            &doorWindowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) != 0;
-        const bool motionRegistered = appendSensorToTriggeringScheduler(
-            &pirSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) != 0;
-        requiredSensorRegistrationsSucceeded =
-            waterLeakRegistered && doorWindowRegistered && motionRegistered;
-
-    }
+    {}
 
     /**
      * @brief Post-construction startup hook.
@@ -189,13 +175,22 @@ public:
      * and alarm behavior enabled without a network gateway.
      */
     bool start() {
-        if (!requiredSensorRegistrationsSucceeded) {
-            Serial.println("[HomeSecurityDevice] Required sensor interrupt registration failed.");
-            return false;
-        }
         if (isAsynchronousEngineStarted()) {
             return false;
         }
+
+        // Register all sensors before asynchronous processing starts.
+        if (appendSensorToTriggeringScheduler(
+                &waterLeakSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(
+                &doorWindowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(
+                &pirSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0) {
+            rollbackSensorRegistrations();
+            Serial.println("[HomeSecurityDevice] Required sensor interrupt registration failed.");
+            return false;
+        }
+
         Device::setFirmwareVersion(HOME_SECURITY_FIRMWARE_VERSION);
         Serial.println((String(HOME_SECURITY_LOG_PREFIX) + " Initializing home security system...").c_str());
 
@@ -218,6 +213,7 @@ public:
         }
 
         if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            rollbackSensorRegistrations();
             gatewayClient.reset();
             transportDriver.reset();
             return false;

@@ -537,6 +537,7 @@ public:
                 &tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
             !appendSensorToScheduler(
                 &gasSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            rollbackSensorRegistrations();
             Serial.println("[PharmaceuticalCleanRoom] Required sensor scheduler registration failed.");
             return false;
         }
@@ -557,6 +558,7 @@ public:
 
         // Launch internal background task workers
         if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            rollbackSensorRegistrations();
             return false;
         }
         Serial.println((String(PHARMA_CLEAN_ROOM_LOG_PREFIX) + " Ready.").c_str());

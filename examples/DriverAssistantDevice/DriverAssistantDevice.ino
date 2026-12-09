@@ -187,11 +187,16 @@ public:
         if (!appendSensorToScheduler(&gpsSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
             !appendSensorToScheduler(&frontSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
             !appendSensorToScheduler(&rearSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            rollbackSensorRegistrations();
             Serial.println("[DriverAssistant] Failed to register a sensor with the sampler.");
             return false;
         }
 
-        return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            rollbackSensorRegistrations();
+            return false;
+        }
+        return true;
     }
 
     /**

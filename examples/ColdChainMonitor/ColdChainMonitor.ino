@@ -339,6 +339,7 @@ public:
                 &loadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING) ||
             !appendSensorToScheduler(
                 &tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            rollbackSensorRegistrations();
             Serial.println("[ColdChainMonitor] Required sensor scheduler registration failed.");
             return;
         }

@@ -150,6 +150,7 @@ public:
             appendSensorToTriggeringScheduler(&westCornerPir,
                                               Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
                                               CHANGE) == 0) {
+            rollbackSensorRegistrations();
             Serial.println("[PerimeterMonitor] Required PIR interrupt registration failed.");
             return false;
         }
@@ -157,6 +158,7 @@ public:
         static const char* TITLE_MESSAGE = "Perimeter Status";
         statusDisplay.setLineBuffer(0, TITLE_MESSAGE);
         if (!updateStatusDisplay()) {
+            rollbackSensorRegistrations();
             Serial.println("[PerimeterMonitor] Startup display update failed.");
             return false;
         }
@@ -164,6 +166,8 @@ public:
         const bool engineStarted = initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
         if (engineStarted) {
             Serial.println("[PerimeterMonitor] Ready.");
+        } else {
+            rollbackSensorRegistrations();
         }
         return engineStarted;
     }
