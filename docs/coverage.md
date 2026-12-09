@@ -1,15 +1,15 @@
 # Modest IoT Nano Framework — Code Coverage
 
-**Release scope**: v2.0.0<br>
-**Recorded coverage run**: 2026-11-30<br>
-**Toolchain**: GCC gcov + lcov/genhtml  
-**Platform**: Ubuntu CI coverage run; host tests also validated on macOS
+**Release scope**: v2.1.0 release preparation<br>
+**Recorded coverage run**: 2026-12-09<br>
+**Toolchain**: GCC 16.2.0, compiler-matched gcov, lcov/genhtml<br>
+**Platform**: Local candidate run on macOS; the latest hosted `develop` coverage job passed on Ubuntu.
 
 ---
 
 ## Overview
 
-The host CMake/CTest configuration has **54 registered test cases**, and the recorded CTest run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`; the sanitizer and coverage runners passed after this alignment. The latest filtered coverage report for the complete 54-runner suite measures 90.9% line and 84.1% function coverage.
+The host CMake/CTest configuration has **54 registered test cases**, and the 2026-12-09 local run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`. The current filtered coverage run measures 89.2% line and 85.6% function coverage. This is local release-candidate evidence; hosted release-branch CI has not yet passed.
 
 ## Running Coverage Locally
 
@@ -151,21 +151,22 @@ The coverage report excludes files that use Arduino.h, FreeRTOS, or LittleFS API
 | DhtSensor.cpp | DHT sensor protocol (GPIO timing) |
 | UltrasonicSensor.cpp | Ultrasonic timing (GPIO, delays) |
 | LoadCellAmplifier.cpp | ADC calibration (hardware-specific) |
+| ImuSensor.cpp | ESP32-specific I²C/timing paths are not exercised by host tests |
 | TelemetryBuffer.cpp | LittleFS file operations |
 | PowerManager.cpp | ESP32 deep sleep API |
 | GatewayClient.h | Abstract interface (pure-virtual methods) |
 
-Additionally, `LCOV_EXCL_START/END` markers in `Device.cpp` exclude FreeRTOS-specific functions (ISR, task creation, queue operations, power management) that cannot run in host tests.
+Additionally, `LCOV_EXCL_START/LCOV_EXCL_STOP` markers in `Device.cpp` exclude FreeRTOS-specific functions (ISR, task creation, queue operations, power management) that cannot run in host tests.
 
-The coverage script ensures these exclusions are visible in the final HTML report by deleting the raw `.gcda`/`.gcno` files for excluded sources before `genhtml` runs, preventing `genhtml` from re-discovering them.
+The runner captures only `src/` with `lcov --include`, removes `GatewayClient.h` from the trace, and deletes raw `.gcda`/`.gcno` files for the eight platform-specific sources before `genhtml` runs. The latter prevents `genhtml` from re-discovering excluded files from the build directory.
 
 ### Current Coverage Numbers
 
 | Scope | Line Coverage | Functions |
 |-------|---------------|-----------|  
-| **Testable code (filtered; all 54 coverage runners)** | **90.9%** | **84.1%** |
+| **Testable code (filtered; all 54 coverage runners; 2026-12-09)** | **89.2%** | **85.6%** |
 
-The filtered coverage (90.9% line, 84.1% function) is the latest recorded result, excluding test code, GCC standard library headers, and the 7 platform-specific files listed above. The 2026-11-30 run included all 54 runners, including `I2cBus`. The `lcov --capture` step uses `--exclude` patterns to filter system include paths (Homebrew GCC, Xcode SDK, Linux system headers) so only project source files appear in the report. The genhtml HTML report reflects only this filtered set — excluded files do not appear.
+The filtered coverage (89.2% line, 85.6% function) is the current local release-candidate result, excluding test code, GCC standard library headers, `GatewayClient.h`, and the eight platform-specific files listed above. The 2026-12-09 run included all 54 runners, including `I2cBus`. `lcov --capture` uses `--include <repository>/src/*` so only project source files are captured; `lcov --remove` excludes `GatewayClient.h`. The HTML report reflects the filtered trace; the script also removes raw platform-specific coverage artifacts before generating HTML.
 
 ## Adding Coverage to New Tests
 
