@@ -548,6 +548,17 @@ protected:
                                   float deadband);
 
     /**
+     * @brief Rolls back all sensor registrations before asynchronous startup.
+     * @return `true` when registrations were cleared, `false` if engine startup has begun or completed.
+     *
+     * Clears periodic scheduler slots, change-filter state, and interrupt registrations.
+     * Use this when a required multi-sensor startup registration fails so a later startup
+     * attempt does not inherit partial configuration. This operation is not safe during
+     * asynchronous dispatch and must be called from application startup context.
+     */
+    bool rollbackSensorRegistrations();
+
+    /**
      * @brief Registers a sensor for interrupt-driven operation.
      * @param targetSensorInstance Sensor to trigger on GPIO edge.
      * @param requestedEventIdentifier Event identifier to emit on trigger.

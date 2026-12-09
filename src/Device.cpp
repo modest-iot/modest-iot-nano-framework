@@ -307,6 +307,23 @@ bool Device::appendSensorToScheduler(Sensor *targetSensorInstance, const int req
                                    periodInMilliseconds, minimumPeriodInMilliseconds, deadband);
 }
 
+bool Device::rollbackSensorRegistrations() {
+    std::lock_guard<std::mutex> shutdownLock(engineShutdownMutex);
+    if (engineStarted.load(std::memory_order_acquire) ||
+        engineStopping.load(std::memory_order_acquire) ||
+        engineShutdownComplete.load(std::memory_order_acquire)) {
+        return false;
+    }
+
+    scheduler.clear();
+    floatChangeFilter.reset();
+    intChangeFilter.reset();
+    for (uint8_t triggerIndex = 0; triggerIndex < MAX_TRIGGERED_SENSORS; ++triggerIndex) {
+        removeSensorFromTriggeringScheduler(static_cast<uint32_t>(triggerIndex) + 1);
+    }
+    return true;
+}
+
 // LCOV_EXCL_START — FreeRTOS queue operations, cannot run in host tests
 bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerAddress) const {
     std::lock_guard<std::mutex> queueLock(engineResourceMutex);
