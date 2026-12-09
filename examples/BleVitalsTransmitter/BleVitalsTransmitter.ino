@@ -14,7 +14,7 @@
  * - `TelemetryPackage` subclass for custom data schema (heart rate, temperature)
  * - `PulseSensor` for heart rate measurement
  * - `DhtSensor` for skin temperature measurement
- * - `getStatistics()` for send success/failure tracking via `GatewayStatistics`
+ * - `getStatistics()` for local BLE send-attempt status via `GatewayStatistics`
  * - Loop-less, event-driven asynchronous execution via `initializeAsynchronousEngine()`
  *
  * @date 2026-11-12
@@ -29,6 +29,7 @@ static const int SAMPLER_QUEUE_LENGTH = 10;
 
 #include <Arduino.h>
 #include <memory>
+#include "TelemetrySnapshotCadence.h"
 #include "ModestIoT.h"
 
 /** @name Concrete Application Data Schema Specification */
@@ -59,6 +60,9 @@ static const unsigned long SERIAL_BAUD_RATE = 115200;
 /** @brief Delay in the main loop when no work is pending. */
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 
+/** @brief Minimum interval between queued telemetry snapshots. */
+static constexpr uint32_t TELEMETRY_SNAPSHOT_INTERVAL_IN_MILLISECONDS = 5000;
+
 /** @name Serial Output Configuration */
 //@{
 /** @brief Log prefix for all BleVitalsTransmitter serial output. */
@@ -80,16 +84,25 @@ private:
     PulseSensor heartRateSensor;
     DhtSensor skinTempSensor;
     BleGatewayClient& gatewayClient;
+    TelemetrySnapshotCadence telemetrySnapshotCadence{
+        TELEMETRY_SNAPSHOT_INTERVAL_IN_MILLISECONDS};
 
     /**
      * @brief Packages the latest sensor readings into a telemetry packet and queues it.
      */
     void packageAndQueueTelemetrySnapshot() {
+        const uint32_t currentTimeInMilliseconds = millis();
+        if (!telemetrySnapshotCadence.isDue(currentTimeInMilliseconds)) {
+            return;
+        }
+
         auto packet = std::make_unique<VitalsTelemetryPackage>(
             heartRateSensor.getBeatsPerMinute(),
             skinTempSensor.getTemperatureInCelsius()
         );
-        enqueueTelemetryPayload(std::move(packet));
+        if (enqueueTelemetryPayload(std::move(packet))) {
+            telemetrySnapshotCadence.recordQueuedAt(currentTimeInMilliseconds);
+        }
     }
 
 protected:
@@ -112,7 +125,7 @@ public:
      * @param pulsePin GPIO pin connected to the pulse sensor output.
      * @param tempPin GPIO pin connected to the DHT22 data line.
      * @param client Reference to the BLE gateway client.
-     * @param samplingIntervalInMilliseconds How often to sample sensors (ms).
+     * @param samplingIntervalInMilliseconds Scheduler tick used to sample sensors (ms).
      * @param timerGroupIndex Hardware timer group index (0-3).
      */
     BleVitalsTransmitter(int pulsePin, int tempPin, BleGatewayClient& client,
@@ -170,7 +183,7 @@ public:
      */
     void reportStatistics() const {
         const GatewayStatistics stats = gatewayClient.getStatistics();
-        Serial.printf("%s BLE stats -> succeeded: %lu, failed: %lu\n",
+        Serial.printf("%s BLE stats -> accepted locally (unconfirmed): %lu, failed: %lu\n",
                       BLE_VITALS_TRANSMITTER_LOG_PREFIX,
                       static_cast<unsigned long>(stats.sendsSucceeded),
                       static_cast<unsigned long>(stats.sendsFailed));
@@ -186,7 +199,8 @@ static const int SKIN_TEMPERATURE_PIN = 4;
 
 static const char* BLE_DEVICE_NAME = "VitalsBand";
 
-static const unsigned long SAMPLING_INTERVAL_IN_MILLISECONDS = 2000;
+/** @brief Pulse waveform sampling tick, matching the documented PulseSensor default. */
+static constexpr unsigned long SAMPLER_TICK_INTERVAL_IN_MILLISECONDS = 20;
 static const uint8_t HARDWARE_TIMER_CHANNEL_INDEX = 0;
 
 static BleConnectivityDriver* transportDriver = nullptr;
@@ -203,7 +217,7 @@ void setup() {
         PULSE_SENSOR_PIN,
         SKIN_TEMPERATURE_PIN,
         *gatewayClient,
-        SAMPLING_INTERVAL_IN_MILLISECONDS,
+        SAMPLER_TICK_INTERVAL_IN_MILLISECONDS,
         HARDWARE_TIMER_CHANNEL_INDEX
     );
 
