@@ -219,12 +219,15 @@ public:
         // Register all sensors with interrupt-driven operation (CHANGE edge)
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToTriggeringScheduler(
-            &pirSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
-            &doorWindowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
-            &waterLeakSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
+        if (appendSensorToTriggeringScheduler(
+                &pirSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(
+                &doorWindowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(
+                &waterLeakSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0) {
+            Serial.println("[IntrusionDetector] Required sensor interrupt registration failed.");
+            return;
+        }
 
         // Configure the EventAggregator to send composite events to this Device
         aggregator.setOutputHandler(this);
