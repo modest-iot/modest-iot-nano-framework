@@ -1103,6 +1103,70 @@ public:
         assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", nullptr, nullptr, nullptr);
     }
 
+    // Test 34: runtime configuration cannot change after MQTT service begins
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/configuration", "commands/configuration", &mockDevice,
+                                  "Node-configuration-freeze", 0, 0, false);
+
+        assert(gateway.trySetReconnectInterval(2500));
+        assert(gateway.trySetPublishQoSLevel(1));
+        assert(gateway.trySetSubscribeQoSLevel(1));
+        assert(gateway.trySetRetainedFlag(true));
+        assert(gateway.setOperationTimeoutMilliseconds(1200));
+        assert(fakeSocket.getTimeoutMilliseconds() == 1200);
+
+        gateway.service();
+        assert(gateway.isCommandSubscriptionReady());
+
+        assert(!gateway.trySetReconnectInterval(9000));
+        gateway.setReconnectInterval(9000);
+        assert(!gateway.trySetPublishQoSLevel(2));
+        assert(!gateway.trySetSubscribeQoSLevel(2));
+        assert(!gateway.trySetRetainedFlag(false));
+        gateway.setRetainedFlag(false);
+        assert(!gateway.setOperationTimeoutMilliseconds(3500));
+
+        assert(gateway.getReconnectInterval() == 2500);
+        assert(gateway.getPublishQoSLevel() == 1);
+        assert(gateway.getSubscribeQoSLevel() == 1);
+        assert(gateway.getRetainedFlag());
+        assert(gateway.getOperationTimeoutMilliseconds() == 1200);
+        assert(fakeSocket.getTimeoutMilliseconds() == 1200);
+        assert(MQTTClient::lastTimeoutMilliseconds == 1200);
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+        assert(MQTTClient::lastPublishQos == 1);
+        assert(MQTTClient::lastPublishRetained);
+    }
+
+    // Test 35: the first publish also freezes runtime MQTT configuration
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/configuration", "Node-publish-freeze");
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+
+        assert(!gateway.trySetReconnectInterval(1000));
+        assert(!gateway.trySetRetainedFlag(true));
+        gateway.setReconnectInterval(1000);
+        gateway.setRetainedFlag(true);
+        assert(gateway.getReconnectInterval() == 5000);
+        assert(!gateway.getRetainedFlag());
+    }
+
     std::printf("All MqttGatewayClient and WiFi Reconnection tests passed successfully!\n");
     return 0;
 }
