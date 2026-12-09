@@ -17,12 +17,12 @@
 [![MQTT](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/modest-iot/modest-iot-nano-framework/develop/.badges/mqtt.json)](https://github.com/256dpi/arduino-mqtt)
 [![ESP32](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/modest-iot/modest-iot-nano-framework/develop/.badges/esp32.json)](https://github.com/espressif/arduino-esp32)
 
-**Version**: 2.0.0<br>
+**Version**: 2.1.0<br>
 **Author**: Angel Velasquez  
 **Date created**: 2025-03-23  
-**Last updated**: 2026-12-02
+**Last updated**: 2026-12-09
 
-> **Release scope**: v2.0.0 is a software-readiness release. Physical ESP32 qualification is deferred and is not claimed. This major release has API migrations; see the [migration guide](docs/migration.md) before upgrading from v1.3.0.
+> **Release candidate scope**: v2.1.0 continues the software-readiness scope; physical ESP32 qualification is deferred and is not claimed. Review the [migration guide](docs/migration.md) before upgrading from v2.0.0.
 
 > **Git Flow**: This project uses Git Flow. `main` holds release versions (tagged `v1.0.0`, etc.), `develop` is the integration branch, and feature branches (e.g., `feature/W27-firmware-version`) merge into `develop`.
 
@@ -557,9 +557,9 @@ Documentation is split between architecture artifacts in `docs/` and code-level 
 
 | Artifact | Description |
 |---|---|
-| [`docs/quick-start.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/quick-start.md) | Step-by-step guide to go from zero to a working device in under 10 minutes. |
-| [`docs/troubleshooting.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/troubleshooting.md) | Common issues and solutions: serial output, board detection, Wi-Fi, BLE, MQTT, memory, and sensors. |
-| [`docs/migration.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/migration.md) | How to convert traditional `loop()` sketches to the framework's event-driven pattern with before/after examples. |
+| [`docs/quick-start.md`](docs/quick-start.md) | Step-by-step guide to go from zero to a working device in under 10 minutes. |
+| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Common issues and solutions: serial output, board detection, Wi-Fi, BLE, MQTT, memory, and sensors. |
+| [`docs/migration.md`](docs/migration.md) | Traditional `loop()` migration patterns and v1.3.0-to-v2.0.0 / v2.0.0-to-v2.1.0 release migration guidance. |
 | [`docs/adrs.md`](docs/adrs.md) | 36 Architecture Decision Records with rationale, trade-offs, and consequences. |
 | [`docs/user-stories.md`](docs/user-stories.md) | 55 user stories covering functional and non-functional requirements. |
 | [`docs/improvements.md`](docs/improvements.md) | Active work items, comparison tables, and future work. |
@@ -568,17 +568,17 @@ Documentation is split between architecture artifacts in `docs/` and code-level 
 | [`docs/doxygen-mainpage.md`](docs/doxygen-mainpage.md) | Doxygen API reference main page with module navigation and generation instructions. |
 | [`docs/benchmarks.md`](docs/benchmarks.md) | Source estimates, CI evidence, and a methodology for physical performance measurements. |
 | [`docs/coverage.md`](docs/coverage.md) | Code coverage guide with latest scoped results, local execution, CI integration, and report interpretation. |
-| [`docs/dependencies.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/dependencies.md) | External dependencies list with update processes: Dependabot for GitHub Actions, weekly status badges for MQTT library and ESP32 core. |
-| [`docs/release.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/release.md) | Complete release process: Git Flow Helper Plugin steps, automated release workflow, version bump, registry publishing, and troubleshooting. |
+| [`docs/dependencies.md`](docs/dependencies.md) | External dependencies list with update processes: Dependabot for GitHub Actions, weekly status badges for MQTT library and ESP32 core. |
+| [`docs/release.md`](docs/release.md) | Complete release process: Git Flow Helper Plugin steps, automated release workflow, version bump, registry publishing, and troubleshooting. |
 
 ### Project Standards
 
 | Artifact | Description |
 |---|---|
-| [`ACCESSIBILITY.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/ACCESSIBILITY.md) | Accessibility statement, reporting guidance, and known limitations. |
-| [`CODE_OF_CONDUCT.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/CODE_OF_CONDUCT.md) | Contributor Covenant Code of Conduct. |
-| [`CONTRIBUTING.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/CONTRIBUTING.md) | Contribution guidelines, Git Flow workflow, and coding standards. |
-| [`SECURITY.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/SECURITY.md) | Security policy and vulnerability reporting process. |
+| [`ACCESSIBILITY.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v2.1.0/ACCESSIBILITY.md) | Accessibility statement, reporting guidance, and known limitations. |
+| [`CODE_OF_CONDUCT.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v2.1.0/CODE_OF_CONDUCT.md) | Contributor Covenant Code of Conduct. |
+| [`CONTRIBUTING.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v2.1.0/CONTRIBUTING.md) | Contribution guidelines, Git Flow workflow, and coding standards. |
+| [`SECURITY.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v2.1.0/SECURITY.md) | Security policy and vulnerability reporting process. |
 
 ### API and Code-Level Reference (`src/`)
 
