@@ -135,12 +135,12 @@ public:
 
     /**
      * @brief Registers a composite event pattern with AND logic (all identifiers must occur).
-     * @param eventIdentifiers Array of event identifiers that must all occur.
+     * @param eventIdentifiers Non-null array of event identifiers that must all occur.
      * @param eventIdentifierCount Number of identifiers in the array.
      * @param timeWindowSeconds Maximum seconds between the first and last
      *        event in the pattern. All events must occur within this window.
      * @param compositeEventId Event identifier emitted when the pattern matches.
-     * @return True if the pattern was registered, false if the pattern array is full.
+     * @return True if the pattern was registered, false if arguments are invalid or the pattern array is full.
      * @note All identifiers must occur within the time window for the pattern to match.
      */
     bool addAllMatchPattern(const int* eventIdentifiers, uint8_t eventIdentifierCount,
@@ -148,14 +148,14 @@ public:
 
     /**
      * @brief Registers a composite event pattern with AND logic and source filtering.
-     * @param eventIdentifiers Array of event identifiers that must all occur.
+     * @param eventIdentifiers Non-null array of event identifiers that must all occur.
      * @param eventIdentifierCount Number of identifiers in the array.
      * @param sourceIds Array of source IDs to match for each identifier.
      *        Use EventAggregator::ANY_SOURCE to match any source for that position.
      * @param timeWindowSeconds Maximum seconds between the first and last
      *        event in the pattern. All events must occur within this window.
      * @param compositeEventId Event identifier emitted when the pattern matches.
-     * @return True if the pattern was registered, false if the pattern array is full.
+     * @return True if the pattern was registered, false if arguments are invalid or the pattern array is full.
      * @note All identifiers must occur within the time window for the pattern to match.
      *       When sourceIds[i] != EventAggregator::ANY_SOURCE, the captured event must also match that source.
      */
@@ -164,7 +164,7 @@ public:
 
     /**
      * @brief Registers a composite event pattern with AND logic and a triggering condition.
-     * @param eventIdentifiers Array of event identifiers that must all occur.
+     * @param eventIdentifiers Non-null array of event identifiers that must all occur.
      * @param eventIdentifierCount Number of identifiers in the array.
      * @param sourceIds Array of source IDs to match for each identifier.
      *        Use EventAggregator::ANY_SOURCE to match any source for that position.
@@ -174,7 +174,7 @@ public:
      * @param condition Optional function that receives the compositeEventId and
      *        returns true to emit the composite event or false to suppress it.
      *        Pass nullptr to always emit.
-     * @return True if the pattern was registered, false if the pattern array is full.
+     * @return True if the pattern was registered, false if arguments are invalid or the pattern array is full.
      * @note All identifiers must occur within the time window for the pattern to match.
      *       The condition function is called after all identifiers match, receiving the
      *       composite event ID as context. This allows a single condition function to
@@ -191,11 +191,11 @@ public:
 
     /**
      * @brief Registers a composite event pattern with OR logic (any one identifier triggers).
-     * @param eventIdentifiers Array of event identifiers; any one occurring triggers the pattern.
+     * @param eventIdentifiers Non-null array of event identifiers; any one occurring triggers the pattern.
      * @param eventIdentifierCount Number of identifiers in the array.
      * @param timeWindowSeconds Maximum seconds within which any one event must occur.
      * @param compositeEventId Event identifier emitted when the pattern matches.
-     * @return True if the pattern was registered, false if the pattern array is full.
+     * @return True if the pattern was registered, false if arguments are invalid or the pattern array is full.
      * @note Any single identifier occurring within the window triggers the composite event.
      *       This complements addAllMatchPattern() which requires all identifiers.
      *       For example, "motion OR door opened within 10 seconds" triggers an alert
@@ -206,13 +206,13 @@ public:
 
     /**
      * @brief Registers a composite event pattern with OR logic and source filtering.
-     * @param eventIdentifiers Array of event identifiers; any one occurring triggers the pattern.
+     * @param eventIdentifiers Non-null array of event identifiers; any one occurring triggers the pattern.
      * @param eventIdentifierCount Number of identifiers in the array.
      * @param sourceIds Array of source IDs to match for each identifier.
      *        Use EventAggregator::ANY_SOURCE to match any source for that position.
      * @param timeWindowSeconds Maximum seconds within which any one event must occur.
      * @param compositeEventId Event identifier emitted when the pattern matches.
-     * @return True if the pattern was registered, false if the pattern array is full.
+     * @return True if the pattern was registered, false if arguments are invalid or the pattern array is full.
      * @note Any single identifier occurring within the window triggers the composite event.
      *       Source filtering distinguishes sensors sharing the same event identifier
      *       (e.g., DATA_READ from LoadCellAmplifier vs. DhtSensor).
