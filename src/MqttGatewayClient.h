@@ -15,6 +15,7 @@
 #include "Device.h"
 #include <MQTT.h>   // MQTT Things (256dpi/arduino-mqtt), actively maintained replacement for PubSubClient
 #include <atomic>
+#include <cstddef>
 
 /**
  * @brief Gateway adapter that publishes `TelemetryPackage` payloads to an MQTT topic
@@ -22,14 +23,22 @@
  * @ingroup gateway_module
  */
 class MqttGatewayClient : public GatewayClient {
+public:
+    static constexpr std::size_t MAX_BROKER_HOST_LENGTH = 253; ///< Maximum broker hostname length in bytes.
+    static constexpr std::size_t MAX_TOPIC_LENGTH = 127; ///< Maximum configured MQTT topic length in bytes.
+    static constexpr std::size_t MAX_CLIENT_IDENTIFIER_LENGTH = 63; ///< Maximum MQTT client identifier length in bytes.
+
 private:
     MQTTClient mqttClient; ///< Underlying MQTT client instance (MQTT Things).
     Client& networkSocket; ///< Non-owning stream used by the MQTT client.
     uint16_t operationTimeoutMilliseconds = DEFAULT_OPERATION_TIMEOUT_MILLISECONDS;
 
-    const char* clientIdentifier; ///< Unique client identifier.
-    const char* publishTopic; ///< MQTT topic for publishing telemetry.
-    const char* subscribeTopic; ///< MQTT topic for subscribing to inbound commands.
+    char brokerHostIdentifier[MAX_BROKER_HOST_LENGTH + 1]{}; ///< Owned broker hostname or IP address.
+    char clientIdentifier[MAX_CLIENT_IDENTIFIER_LENGTH + 1]{}; ///< Owned unique client identifier.
+    char publishTopic[MAX_TOPIC_LENGTH + 1]{}; ///< Owned MQTT topic for publishing telemetry.
+    char subscribeTopic[MAX_TOPIC_LENGTH + 1]{}; ///< Owned MQTT topic for inbound commands.
+    bool subscriptionEnabled{}; ///< Whether a command subscription was requested.
+    bool networkConfigurationValid{}; ///< Whether all required MQTT connection strings are valid.
 
     unsigned long lastReconnectAttemptTimestamp; ///< Timestamp of the last broker connection attempt.
     unsigned long reconnectIntervalInMilliseconds; ///< Minimum cooldown between reconnect attempts in milliseconds.
@@ -85,6 +94,9 @@ private:
 
     void ensureBrokerSessionConnection(); ///< Ensures broker session is active with rate-limited backoff.
     void subscribeToTopic(); ///< Subscribes to the inbound command topic after successful connection.
+    void initializeMqttConfiguration(const char* brokerHost, uint16_t brokerPort,
+                                     const char* telemetryTopic, const char* commandTopic,
+                                     Device* device, const char* clientId);
 
 public:
     /**
@@ -102,6 +114,9 @@ public:
      * @param publishQos Quality of Service for publish (0, 1, or 2). Default: 0.
      * @param subscribeQos Quality of Service for subscribe (0, 1, or 2). Default: 0.
      * @param retainedFlag Retained flag for publish messages. Default: false.
+     * @note Broker host, topics, and client ID are copied into owned fixed-capacity storage.
+     *       Their maximum lengths are 253, 127, and 63 bytes respectively. Null commandTopic
+     *       disables subscription; empty or oversized required values make the configuration invalid.
      * @note QoS levels outside 0–2 are replaced with level 0 and keep gateway operations
      *       disabled until corrected with a checked setter.
      */
@@ -126,6 +141,8 @@ public:
      * @param deviceId Unique identification literal used during broker handshakes.
      * @param publishQosLevel Quality of Service for publish (0, 1, or 2). Default: 0.
      * @param retainedFlag Retained flag for publish messages. Default: false.
+     * @note Broker host, topic, and client ID are copied into owned fixed-capacity storage;
+     *       their maximum lengths are 253, 127, and 63 bytes respectively.
      * @note An invalid QoS level is replaced with level 0 and keeps gateway operations
      *       disabled until corrected with a checked setter.
      */
@@ -171,6 +188,12 @@ public:
      * @return True only after a successful subscribe acknowledgement for the configured topic.
      */
     [[nodiscard]] bool isCommandSubscriptionReady() const;
+
+    /**
+     * @brief Reports whether the required broker, topic, and client-ID configuration was accepted.
+     * @return `true` when the required strings fit their documented capacities and are non-empty.
+     */
+    [[nodiscard]] bool isNetworkConfigurationValid() const;
 
     /**
      * @brief Returns the last error code from the MQTT client.
