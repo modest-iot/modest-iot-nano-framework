@@ -1085,7 +1085,9 @@ void Device::enterLightSleep() const {
  *
  * Calculates the sleep duration from `scheduler.ticksUntilNextDue()`, configures
  * the timer wake source, and calls `esp_deep_sleep_start()`. Unlike light sleep,
- * deep sleep shuts down the CPU, Wi-Fi, and most peripherals (~10µA).
+ * deep sleep shuts down the CPU, Wi-Fi, and most peripherals (~10µA). Before
+ * sleeping, the framework retains the current system time and programmed timer
+ * duration for an approximate offline timestamp after a timer wake.
  * The device reboots on wake — only RTC memory survives.
  * This method is guarded by `#ifdef ARDUINO_ARCH_ESP32` for host compilation.
  */
@@ -1099,7 +1101,13 @@ void Device::enterDeepSleep() const {
     const uint64_t sleepTimeInMicroseconds = static_cast<uint64_t>(ticksToSleep) *
                                              pollingIntervalInMilliseconds *
                                              MILLISECONDS_PER_MICROSECOND;
-    esp_sleep_enable_timer_wakeup(sleepTimeInMicroseconds);
+    if (esp_sleep_enable_timer_wakeup(sleepTimeInMicroseconds) != ESP_OK) {
+        MODEST_LOG_E(DEVICE_COMPONENT_NAME,
+                     "Deep-sleep timer configuration failed; skipping deep sleep");
+        return;
+    }
+    TimeSynchronizationDriver::saveToRtc(
+        sleepTimeInMicroseconds / TimeSynchronizationDriver::MICROSECONDS_PER_SECOND);
     esp_deep_sleep_start();
 #endif
 }

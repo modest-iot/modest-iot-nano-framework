@@ -293,7 +293,10 @@ private:
      *
      * Configures the timer as the wake source and calls `esp_deep_sleep_start()`.
      * Unlike light sleep, deep sleep shuts down the CPU, Wi-Fi, and most peripherals
-     * (~10µA vs ~100mA). The device reboots on wake — only RTC memory survives.
+     * (~10µA vs ~100mA). Before sleep, the framework retains the current system time
+     * and programmed timer duration so `TimeSynchronizationDriver::restoreFromRtc()`
+     * can provide an approximate offline timestamp after a timer wake.
+     * The device reboots on wake — only RTC memory survives.
      * This method is a no-op when not on ESP32 or when the timer is null.
      * @runs_on{sampler}
      */
