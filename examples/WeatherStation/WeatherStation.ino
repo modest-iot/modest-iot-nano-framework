@@ -301,15 +301,18 @@ public:
         // Register the DHT sensor for temperature and humidity with change-only mode.
         // Deadband of 0.5°C suppresses telemetry when temperature is stable, reducing
         // Wi-Fi transmissions by ~80% for slowly changing sensors.
-        appendSensorToScheduler(&dhtSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                TEMPERATURE_DEADBAND_CELSIUS);
+        if (!appendSensorToScheduler(&dhtSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                     TEMPERATURE_DEADBAND_CELSIUS) ||
+            !appendSensorToScheduler(&pthSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
+            !appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            rollbackSensorRegistrations();
+            Serial.printf("%s Required sensor scheduler registration failed; sampling was not started.\n",
+                          WEATHER_STATION_LOG_PREFIX);
+            return false;
+        }
 
-        // Register the PthSensor for atmospheric pressure
-        appendSensorToScheduler(&pthSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-
-        // Register the BH1750 to sample on each measurement request; it emits
-        // light-detected/light-absent events only when its threshold state changes.
-        appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        // The PthSensor and BH1750 sample on each request; the light sensor emits
+        // threshold events only when its bright/dark state changes.
 
         // Let the DHT22 and BH1750 settle before the first sample; later reads
         // follow the demonstration's 30-second periodic scheduler cadence.
@@ -337,7 +340,11 @@ public:
         }
 
         // Launch internal background task workers with a small queue for battery operation
-        return initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
+        if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
+            rollbackSensorRegistrations();
+            return false;
+        }
+        return true;
     }
 
     /**

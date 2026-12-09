@@ -1,0 +1,54 @@
+name: AirQualityMonitor analog MQ-2 signal and local alarm
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - set-control:
+      part-id: mq2
+      name: outputVoltage
+      value: 1.0
+  - set-control:
+      part-id: mq2
+      name: gasDetected
+      value: 0
+  - wait-serial: "[AirQualityMonitor] LCD update accepted: Mode: CALIBRATING | Clean air only"
+  - wait-serial: "[AirQualityMonitor] LCD backlight command: ON (I2C accepted)"
+  - wait-serial: "[AirQualityMonitor] Setup complete. Monitoring started."
+  - expect-pin:
+      part-id: mq2
+      name: DO
+      value: 0
+  - wait-serial: "[AirQualityMonitor] Gas measurement: mode=ACCURATE, detected=NO"
+  - wait-serial: "[AirQualityMonitor] LCD update accepted: Mode: ACCURATE |"
+  - wait-serial: "[AirQualityMonitor] Buzzer command: TURN_OFF, active=NO"
+  - set-control:
+      part-id: mq2
+      name: outputVoltage
+      value: 0.8
+  - set-control:
+      part-id: mq2
+      name: gasDetected
+      value: 1
+  - delay: 20ms
+  - expect-pin:
+      part-id: mq2
+      name: DO
+      value: 1
+  - wait-serial: "[AirQualityMonitor] Gas measurement: mode=ACCURATE, detected=YES"
+  - wait-serial: "[AirQualityMonitor] LCD backlight command: ON (I2C accepted)"
+  - wait-serial: "[AirQualityMonitor] Buzzer command: PLAY_TONE, active=YES"
+  - set-control:
+      part-id: mq2
+      name: outputVoltage
+      value: 1.0
+  - set-control:
+      part-id: mq2
+      name: gasDetected
+      value: 0
+  - delay: 20ms
+  - expect-pin:
+      part-id: mq2
+      name: DO
+      value: 0
+  - wait-serial: "[AirQualityMonitor] Gas measurement: mode=ACCURATE, detected=NO"
+  - wait-serial: "[AirQualityMonitor] LCD backlight command: OFF (I2C accepted)"
+  - wait-serial: "[AirQualityMonitor] Buzzer command: TURN_OFF, active=NO"

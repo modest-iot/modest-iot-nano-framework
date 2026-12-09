@@ -36,9 +36,11 @@ bool PthSensor::initialize() {
 
     // Configure sensor for normal mode with high resolution
     const uint8_t configuration[] = {
-        BME_REGISTER_TEMP_PRESS_X4,
-        static_cast<uint8_t>((BME_OSRS_TEMP_16 << 5) | (BME_OSRS_PRESS_16 << 2) | BME280_MODE_NORMAL),
-        static_cast<uint8_t>((BME_OSRS_HUMID_16 << 4) | (BME_STANDBY_0_5_MS << 1) | BME_FILTER_COEFF_16)
+        BME_REGISTER_CONTROL_MEASUREMENT,
+        static_cast<uint8_t>((BME_TEMPERATURE_OVERSAMPLING_X16 << 5) |
+                             (BME_PRESSURE_OVERSAMPLING_X16 << 2) | BME280_MODE_NORMAL),
+        static_cast<uint8_t>((BME_HUMIDITY_OVERSAMPLING_X16 << 4) |
+                             (BME_STANDBY_0_5_MS << 1) | BME_FILTER_COEFFICIENT_X16)
     };
     if (writeBytes(configuration, sizeof(configuration)).isInvalidOrIncomplete()) {
         return false;
@@ -55,7 +57,7 @@ bool PthSensor::start() {
 void PthSensor::processEvent(Event& event) {
     if (event.identifier == MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) {
         if (!initialized) {
-            event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+            event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
             return;
         }
 
@@ -65,7 +67,7 @@ void PthSensor::processEvent(Event& event) {
         if (!readRawData(rawTemperature, rawPressure, rawHumidity)) {
             reportReadFailure(event);
             if (event.identifier != SENSOR_FAULT_EVENT_IDENTIFIER) {
-                event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+                event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
             }
             return;
         }
@@ -98,7 +100,7 @@ void PthSensor::processEvent(Event& event) {
             event.sourceId = pin;
         } else {
             reportReadSuccess(event);
-            event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
+            event.identifier = PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER;
         }
         return;
     }

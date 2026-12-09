@@ -6,6 +6,12 @@ rate periodically from the accumulated pulse count. The nominal YF-S201
 calibration is 450 pulses per liter; individual sensors and installations must
 be calibrated against a known volume.
 
+## Framework capabilities and adaptation ideas
+
+**Capabilities illustrated:** `WaterFlowSensor` counts GPIO pulse edges in an interrupt context and calculates a flow rate from the accumulated count on scheduled reads. The example separates fast pulse capture from slower application-level reporting.
+
+**Applying these patterns:** Use interrupt-based pulse counting for sensors whose output frequency could be missed by periodic polling, then derive physical units using a calibration measured on the installed sensor. Keep the interrupt handler minimal and verify input voltage, pulse polarity, and maximum frequency for the chosen board and sensor.
+
 ## Wokwi simulation
 
 The diagram uses an example-local custom YF-S201 flow sensor chip. Its

@@ -5,8 +5,8 @@ elf = "build/wokwi/WeatherStation.ino.elf"
 
 [[chip]]
 name = "bme280"
-binary = "chips/bme280.chip.wasm"
+binary = "../common/chips/bme280/bme280.chip.wasm"
 
 [[chip]]
 name = "bh1750"
-binary = "chips/bh1750.chip.wasm"
+binary = "../common/chips/bh1750/bh1750.chip.wasm"

@@ -153,7 +153,10 @@ public:
     {
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&dhtSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendSensorToScheduler(&dhtSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[OtaUpdateDevice] DHT22 scheduler registration failed; engine not started.");
+            return;
+        }
 
         if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
             return;

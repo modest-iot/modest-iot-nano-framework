@@ -1,0 +1,32 @@
+name: Equipment health readings, threshold, and diagnostics
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 24
+  - wait-serial: "[EquipmentHealthMonitor] Equipment health monitor online."
+  - wait-serial: "Temperature unavailable or stale"
+  - wait-serial: "Temp: 24.0"
+  - set-control:
+      part-id: scale
+      name: load
+      value: 20.0
+  - wait-serial: "High vibration detected:"
+  - set-control:
+      part-id: scale
+      name: load
+      value: 0.0
+  - wait-serial: "Vibration: 0.00 g"
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 35
+  - wait-serial: "Temp: 35.0"
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 36
+  - wait-serial: "Temp: 36.0"
+  - wait-serial: "=== Diagnostics Report"

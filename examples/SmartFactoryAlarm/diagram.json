@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 75, "left": 0, "attrs": {} },
+    { "type": "wokwi-pushbutton", "id": "door", "top": -95, "left": 285, "attrs": { "color": "blue", "label": "Door open", "bounce": "0" } },
+    { "type": "wokwi-resistor", "id": "door-pulldown", "top": -15, "left": 405, "attrs": { "value": "10000" } },
+    { "type": "wokwi-pushbutton", "id": "leak", "top": 65, "left": 285, "attrs": { "color": "red", "label": "Water leak", "bounce": "0" } },
+    { "type": "wokwi-relay-module", "id": "ventilation", "top": 210, "left": 285, "attrs": { "transistor": "npn" } },
+    { "type": "wokwi-buzzer", "id": "buzzer", "top": 350, "left": 285, "attrs": { "mode": "smooth", "volume": "0.5" } }
+  ],
+  "connections": [
+    [ "door:1.l", "esp:D26", "green", [ "h-90", "v170", "h-160" ] ],
+    [ "door:2.l", "esp:3V3", "red", [ "h-40", "v190", "h-180" ] ],
+    [ "door-pulldown:1", "esp:D26", "green", [ "h-55", "v90", "h-165" ] ],
+    [ "door-pulldown:2", "esp:GND.1", "black", [ "h-80", "v100", "h-155" ] ],
+    [ "leak:1.l", "esp:D25", "green", [ "h-90", "v20", "h-160" ] ],
+    [ "leak:2.l", "esp:GND.1", "black", [ "h-40", "v0", "h-180" ] ],
+    [ "ventilation:IN", "esp:D19", "green", [ "h-90", "v-15", "h-160" ] ],
+    [ "ventilation:VCC", "esp:VIN", "red", [ "h-105", "v-35", "h-175" ] ],
+    [ "ventilation:GND", "esp:GND.2", "black", [ "h-120", "v-55", "h-190" ] ],
+    [ "buzzer:2", "esp:D18", "green", [ "h-125", "v-90", "h-175" ] ],
+    [ "buzzer:1", "esp:GND.2", "black", [ "h-145", "v-110", "h-195" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

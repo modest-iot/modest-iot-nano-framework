@@ -201,6 +201,8 @@ void testRawModeDigitalGasDetected() {
     fakeDigitalReadValue = HIGH; // Gas detected
     Event request(GasSensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, 34);
     sensor.processEvent(request);
+    assert(request.identifier == GasSensor::DIGITAL_GAS_DETECTED_EVENT_IDENTIFIER);
+    assert(request.sourceId == 32);
     assert(sensor.isGasDetected() == true);
     printf("  RawMode detects gas via digital pin\n");
 }
@@ -215,6 +217,35 @@ void testRawModeDigitalGasNotDetected() {
     sensor.processEvent(request);
     assert(sensor.isGasDetected() == false);
     printf("  RawMode reports no gas when digital pin is LOW\n");
+}
+
+void testRawModeActiveLowDigitalGasDetectedAndRecovery() {
+    resetMocks();
+    EventCapture capture;
+    TestableGasSensor sensor(
+        34, 32, &capture, GasSensor::OperatingMode::RawMode,
+        GasSensor::DigitalInputPolarity::ActiveLow);
+    fakeAnalogRead[34] = 2048;
+
+    fakeDigitalReadValue = HIGH; // Clean air for an active-low output
+    Event cleanAirRequest(GasSensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, 34);
+    sensor.processEvent(cleanAirRequest);
+    assert(cleanAirRequest.identifier != GasSensor::DIGITAL_GAS_DETECTED_EVENT_IDENTIFIER);
+    assert(sensor.isGasDetected() == false);
+
+    fakeDigitalReadValue = LOW; // Gas detected for an active-low output
+    Event detectionRequest(GasSensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, 34);
+    sensor.processEvent(detectionRequest);
+    assert(detectionRequest.identifier == GasSensor::DIGITAL_GAS_DETECTED_EVENT_IDENTIFIER);
+    assert(detectionRequest.sourceId == 32);
+    assert(sensor.isGasDetected() == true);
+
+    fakeDigitalReadValue = HIGH; // Detection clears
+    Event recoveryRequest(GasSensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, 34);
+    sensor.processEvent(recoveryRequest);
+    assert(recoveryRequest.identifier != GasSensor::DIGITAL_GAS_DETECTED_EVENT_IDENTIFIER);
+    assert(sensor.isGasDetected() == false);
+    printf("  RawMode detects and clears gas with an active-low digital output\n");
 }
 
 void testAccurateModeRsR0Ratio() {
@@ -393,6 +424,7 @@ int main() {
     testRawModeAnalogReading();
     testRawModeDigitalGasDetected();
     testRawModeDigitalGasNotDetected();
+    testRawModeActiveLowDigitalGasDetectedAndRecovery();
     testAccurateModeRsR0Ratio();
     testAccurateModeGasDetected();
     testCalibratingModeSuppressesEvents();

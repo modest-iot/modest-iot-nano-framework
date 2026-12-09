@@ -27,11 +27,12 @@ static const int EAST_CORNER_PIR_PIN            = 18;
 static const int SOUTH_CORNER_PIR_PIN           = 26;
 static const int WEST_CORNER_PIR_PIN            = 32;
 
-static const int NORTH_CORNER_LED_PIN           = 5;
+static const int NORTH_CORNER_LED_PIN           = 25;
 static const int EAST_CORNER_LED_PIN            = 19;
 static const int SOUTH_CORNER_LED_PIN           = 27;
 static const int WEST_CORNER_LED_PIN            = 33;
 
+static const unsigned long SERIAL_BAUD_RATE = 115200;
 static const int LCD_I2C_ADDRESS                = 0x27;
 
 // LCD dimensions
@@ -59,26 +60,51 @@ private:
     PassiveInfraredSensor eastCornerPir;
     PassiveInfraredSensor southCornerPir;
     PassiveInfraredSensor westCornerPir;
-    
+
     Led northCornerLed;
     Led eastCornerLed;
     Led southCornerLed;
     Led westCornerLed;
-    
+
     CharacterLcdDisplay statusDisplay;
 
-    void updateStatusDisplay() {
+    bool updateStatusDisplay() {
         static const char* STATUS_FORMAT = "N:%c E:%c S:%c W:%c";
         static const char MOTION_CHAR = 'M';
         static const char NO_MOTION_CHAR = '-';
         char buffer[LCD_BUFFER_SIZE];
-        snprintf(buffer, sizeof(buffer), STATUS_FORMAT, 
+        snprintf(buffer, sizeof(buffer), STATUS_FORMAT,
                  northCornerLed.isActive()  ? MOTION_CHAR : NO_MOTION_CHAR,
                  eastCornerLed.isActive()   ? MOTION_CHAR : NO_MOTION_CHAR,
                  southCornerLed.isActive()  ? MOTION_CHAR : NO_MOTION_CHAR,
                  westCornerLed.isActive()   ? MOTION_CHAR : NO_MOTION_CHAR);
         statusDisplay.setLineBuffer(1, buffer);
         statusDisplay.handle(CharacterLcdDisplay::UPDATE_TEXT_COMMAND);
+        const auto& i2cResult = statusDisplay.getLastI2cResult();
+        if (i2cResult.isInvalidOrIncomplete()) {
+            Serial.printf("[PerimeterMonitor] LCD update failed (status %u).\n",
+                          static_cast<unsigned int>(i2cResult.status));
+            return false;
+        }
+
+        Serial.printf("[PerimeterMonitor] LCD status: %s\n", buffer);
+        return true;
+    }
+
+    const char* getZoneName(int sourceId) const {
+        if (sourceId == NORTH_CORNER_PIR_PIN) return "North";
+        if (sourceId == EAST_CORNER_PIR_PIN) return "East";
+        if (sourceId == SOUTH_CORNER_PIR_PIN) return "South";
+        if (sourceId == WEST_CORNER_PIR_PIN) return "West";
+        return nullptr;
+    }
+
+    Led* getZoneLed(int sourceId) {
+        if (sourceId == NORTH_CORNER_PIR_PIN) return &northCornerLed;
+        if (sourceId == EAST_CORNER_PIR_PIN) return &eastCornerLed;
+        if (sourceId == SOUTH_CORNER_PIR_PIN) return &southCornerLed;
+        if (sourceId == WEST_CORNER_PIR_PIN) return &westCornerLed;
+        return nullptr;
     }
 
 public:
@@ -112,31 +138,38 @@ public:
         // Motion detected (RISING) and motion stopped (FALLING) are both captured
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToTriggeringScheduler(&northCornerPir,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
-        appendSensorToTriggeringScheduler(&eastCornerPir,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
-        appendSensorToTriggeringScheduler(&southCornerPir,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
-        appendSensorToTriggeringScheduler(&westCornerPir,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
-
-        static const char* TITLE_MESSAGE = "Perimeter Status";
-        static const char* INITIALIZING_MESSAGE = "Initializing...";
-        statusDisplay.setLineBuffer(0, TITLE_MESSAGE);
-        statusDisplay.setLineBuffer(1, INITIALIZING_MESSAGE);
-        statusDisplay.handle(CharacterLcdDisplay::UPDATE_TEXT_COMMAND);
-        if (statusDisplay.getLastI2cResult().isInvalidOrIncomplete()) {
-            Serial.printf("[PerimeterMonitor] Startup display update failed (status %u).\n",
-                          static_cast<unsigned int>(statusDisplay.getLastI2cResult().status));
+        if (appendSensorToTriggeringScheduler(&northCornerPir,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(&eastCornerPir,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(&southCornerPir,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(&westCornerPir,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0) {
+            rollbackSensorRegistrations();
+            Serial.println("[PerimeterMonitor] Required PIR interrupt registration failed.");
             return false;
         }
 
-        return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        static const char* TITLE_MESSAGE = "Perimeter Status";
+        statusDisplay.setLineBuffer(0, TITLE_MESSAGE);
+        if (!updateStatusDisplay()) {
+            rollbackSensorRegistrations();
+            Serial.println("[PerimeterMonitor] Startup display update failed.");
+            return false;
+        }
+
+        const bool engineStarted = initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        if (engineStarted) {
+            Serial.println("[PerimeterMonitor] Ready.");
+        } else {
+            rollbackSensorRegistrations();
+        }
+        return engineStarted;
     }
 
     /**
@@ -145,19 +178,24 @@ public:
      * @runs_on{sampler}
      */
     void on(Event event) override {
-        // Handle Motion Events
+        const char* eventDescription = nullptr;
+        const Command* actuatorCommand = nullptr;
         if (event.identifier == PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER) {
-            if (event.sourceId == NORTH_CORNER_PIR_PIN) northCornerLed.handle(Led::TURN_ON_COMMAND);
-            else if (event.sourceId == EAST_CORNER_PIR_PIN) eastCornerLed.handle(Led::TURN_ON_COMMAND);
-            else if (event.sourceId == SOUTH_CORNER_PIR_PIN) southCornerLed.handle(Led::TURN_ON_COMMAND);
-            else if (event.sourceId == WEST_CORNER_PIR_PIN) westCornerLed.handle(Led::TURN_ON_COMMAND);
-        } 
-        else if (event.identifier == PassiveInfraredSensor::MOTION_STOPPED_EVENT_IDENTIFIER) {
-            if (event.sourceId == NORTH_CORNER_PIR_PIN) northCornerLed.handle(Led::TURN_OFF_COMMAND);
-            else if (event.sourceId == EAST_CORNER_PIR_PIN) eastCornerLed.handle(Led::TURN_OFF_COMMAND);
-            else if (event.sourceId == SOUTH_CORNER_PIR_PIN) southCornerLed.handle(Led::TURN_OFF_COMMAND);
-            else if (event.sourceId == WEST_CORNER_PIR_PIN) westCornerLed.handle(Led::TURN_OFF_COMMAND);
+            eventDescription = "motion detected";
+            actuatorCommand = &Led::TURN_ON_COMMAND;
+        } else if (event.identifier == PassiveInfraredSensor::MOTION_STOPPED_EVENT_IDENTIFIER) {
+            eventDescription = "motion stopped";
+            actuatorCommand = &Led::TURN_OFF_COMMAND;
+        } else {
+            return;
         }
+
+        Led* zoneLed = getZoneLed(event.sourceId);
+        const char* zoneName = getZoneName(event.sourceId);
+        if (zoneLed == nullptr || zoneName == nullptr) return;
+
+        zoneLed->handle(*actuatorCommand);
+        Serial.printf("[PerimeterMonitor] %s zone %s.\n", zoneName, eventDescription);
         updateStatusDisplay();
     }
 };
@@ -165,6 +203,7 @@ public:
 static PerimeterMonitor* perimeterMonitorApplication = nullptr;
 
 void setup() {
+    Serial.begin(SERIAL_BAUD_RATE);
     Device::setFirmwareVersion("PMN-202 FW 1.0.0");
     perimeterMonitorApplication = new PerimeterMonitor();
     if (!perimeterMonitorApplication->start()) {

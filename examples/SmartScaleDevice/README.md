@@ -4,6 +4,12 @@ This example aggregates four independent HX711/load-cell channels and displays
 the total on a 16×2 I²C LCD. Each channel uses a data-ready interrupt to wake
 sampling; periodic reads perform the HX711 conversion and change detection.
 
+## Framework capabilities and adaptation ideas
+
+**Capabilities illustrated:** Four `LoadCellAmplifier` instances are sampled from their data-ready events, and the device aggregates their readings before updating a shared display. This demonstrates scaling a repeated sensor channel while keeping per-channel acquisition and whole-device presentation separate.
+
+**Applying these patterns:** Use one driver instance per independent measurement channel, validate and calibrate each channel separately, and aggregate only after checking that its data is usable. For other multi-input devices, replace the load cells with equivalent independent sources and define how missing or stale channels affect the combined result.
+
 ## Wokwi simulation
 
 The circuit uses four native 50 kg HX711 models and an I²C LCD. Its scenario

@@ -16,11 +16,54 @@
 namespace {
 [[maybe_unused]] static constexpr char LOG_TAG[] = "WiFi";
 static constexpr unsigned long CONNECTION_POLL_INTERVAL_MILLISECONDS = 100UL;
+
+bool copyBoundedString(char* destination, const size_t destinationCapacity,
+                       const char* source, const bool allowEmpty) {
+    if (destination == nullptr || source == nullptr || destinationCapacity == 0) {
+        return false;
+    }
+
+    size_t sourceLength = 0;
+    while (sourceLength < destinationCapacity && source[sourceLength] != '\0') {
+        ++sourceLength;
+    }
+    if (sourceLength == destinationCapacity || (!allowEmpty && sourceLength == 0)) {
+        destination[0] = '\0';
+        return false;
+    }
+
+    for (size_t index = 0; index < sourceLength; ++index) {
+        destination[index] = source[index];
+    }
+    destination[sourceLength] = '\0';
+    return true;
+}
+
+bool isValidPasswordCredential(const char* password) {
+    size_t passwordLength = 0;
+    while (passwordLength <= WiFiConnectivityDriver::MAX_NETWORK_PASSWORD_LENGTH &&
+           password[passwordLength] != '\0') {
+        ++passwordLength;
+    }
+    if (passwordLength != WiFiConnectivityDriver::MAX_NETWORK_PASSWORD_LENGTH) {
+        return true;
+    }
+
+    for (size_t index = 0; index < passwordLength; ++index) {
+        const char character = password[index];
+        const bool isDecimalDigit = character >= '0' && character <= '9';
+        const bool isLowercaseHexDigit = character >= 'a' && character <= 'f';
+        const bool isUppercaseHexDigit = character >= 'A' && character <= 'F';
+        if (!isDecimalDigit && !isLowercaseHexDigit && !isUppercaseHexDigit) {
+            return false;
+        }
+    }
+    return true;
+}
 }
 
 WiFiConnectivityDriver::WiFiConnectivityDriver(const char* ssid, const char* password)
-    : networkSsidIdentifier(ssid),
-      networkPasswordCredential(password),
+    : configurationValid(false),
       provisioningRequested(false),
       lastConnectAttemptTimestamp(0),
       reconnectIntervalMilliseconds(DEFAULT_RECONNECT_INTERVAL_MILLISECONDS),
@@ -30,6 +73,15 @@ WiFiConnectivityDriver::WiFiConnectivityDriver(const char* ssid, const char* pas
       , secureSocket(nullptr)
 #endif // ARDUINO_ARCH_ESP32
 {
+    configurationValid = copyBoundedString(networkSsidIdentifier, sizeof(networkSsidIdentifier),
+                                            ssid, false) &&
+                         copyBoundedString(networkPasswordCredential, sizeof(networkPasswordCredential),
+                                            password, true) &&
+                         isValidPasswordCredential(networkPasswordCredential);
+    if (!configurationValid) {
+        MODEST_LOG_E(LOG_TAG, "Invalid Wi-Fi credentials; SSID must be 1-32 bytes and password must be empty, up to 63 bytes, or a 64-digit hexadecimal PSK");
+    }
+
     // Prevents the underlying Espressif SDK from writing Wi-Fi credentials to the physical NVS flash sector
     // during every connection loop.
     WiFi.persistent(false);
@@ -47,6 +99,9 @@ WiFiConnectivityDriver::~WiFiConnectivityDriver() {
 }
 
 void WiFiConnectivityDriver::connect() {
+    if (!configurationValid) {
+        return;
+    }
     // Avoid re-triggering allocation requests if connection handshakes are actively executing
     // unless the cooldown period has expired to allow recovering from transient AP outages.
     if (WiFi.status() != WL_CONNECTED) {
@@ -70,7 +125,11 @@ bool WiFiConnectivityDriver::isConnected() {
 
 bool WiFiConnectivityDriver::canTransmit() {
     // Acts strictly as an agnostic Layer 1-4 validation checkpoint
-    return isConnected();
+    return configurationValid && isConnected();
+}
+
+bool WiFiConnectivityDriver::isConfigurationValid() const {
+    return configurationValid;
 }
 
 bool WiFiConnectivityDriver::transmit(const char* target, const char* data) {
@@ -113,6 +172,9 @@ int32_t WiFiConnectivityDriver::getSignalStrengthInDbm() const {
 }
 
 bool WiFiConnectivityDriver::waitForConnection(const unsigned long timeoutMilliseconds) {
+    if (!configurationValid) {
+        return false;
+    }
     if (isConnected()) {
         return true;
     }

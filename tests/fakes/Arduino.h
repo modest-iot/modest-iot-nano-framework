@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <iterator>
 #include <mutex>
 #include <string>
@@ -62,6 +63,7 @@ struct FakeFreeRtosState {
     bool failTimerBegin = false;
 };
 extern FakeFreeRtosState fakeFreeRtosState;
+extern std::function<void()> fakeQueueCreateHook;
 extern FakeQueueHandle fakeQueueHandles[64];
 extern FakeTaskHandle fakeTaskHandles[64];
 extern thread_local FakeTaskHandle* currentFakeTaskHandle;
@@ -200,6 +202,9 @@ inline BaseType_t xTaskNotifyWait(BaseType_t clearOnEntry, BaseType_t clearOnExi
     return pdTRUE;
 }
 inline QueueHandle_t xQueueCreate(std::uint32_t queueLength, std::uint32_t itemSize) {
+    if (fakeQueueCreateHook) {
+        fakeQueueCreateHook();
+    }
     const int call = ++fakeFreeRtosState.queueCreateCalls;
     if (queueLength == 0 || itemSize == 0 || call == fakeFreeRtosState.failQueueCreateAtCall) {
         return nullptr;
@@ -266,6 +271,11 @@ inline UBaseType_t uxQueueMessagesWaiting(QueueHandle_t queue) {
     return static_cast<UBaseType_t>(handle->items.size());
 }
 inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t) { return 0; }
+inline TickType_t xTaskGetTickCount() {
+    const auto elapsedMilliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    return static_cast<TickType_t>(elapsedMilliseconds);
+}
 inline TickType_t pdMS_TO_TICKS(std::uint32_t ms) { return ms; }
 
 // Mock ESP32 heap diagnostics (matches real EspClass from Esp.h)
@@ -520,9 +530,9 @@ enum esp_sleep_wakeup_cause_t {
     ESP_SLEEP_WAKEUP_ULP,
     ESP_SLEEP_WAKEUP_OTHER
 };
-extern esp_sleep_wakeup_cause_t fakeWakeupCause;
+extern uint32_t fakeWakeupCauses;
 inline void esp_deep_sleep_start() {}
 inline void esp_sleep_enable_timer_wakeup(uint64_t time_in_us) { (void)time_in_us; }
-inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return fakeWakeupCause; }
+inline uint32_t esp_sleep_get_wakeup_causes() { return fakeWakeupCauses; }
 
 #endif // FAKE_ARDUINO_H

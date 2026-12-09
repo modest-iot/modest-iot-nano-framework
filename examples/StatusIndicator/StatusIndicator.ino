@@ -65,6 +65,7 @@ class StatusIndicator : public Device {
     /**
      * @brief The LED actuator controlled by this application.
      */
+    const unsigned long blinkIntervalInMilliseconds;
     Led statusLed;
 
     public:
@@ -75,34 +76,18 @@ class StatusIndicator : public Device {
      * @brief Constructs a new StatusIndicator application instance.
      *
      * Initializes the device with a specified LED pin, blink interval,
-     * and an optional hardware timer channel. It sets up the asynchronous
-     * engine and registers itself to receive automated clock alarm notifications.
+     * and an optional hardware timer channel. Scheduler registration and
+     * asynchronous engine startup are performed by start().
      *
      * @param ledPin Target GPIO pin where the physical LED is connected.
      * @param blinkIntervalInMilliseconds Ticking frequency rate in milliseconds.
-     * @param timerChannel Dedicated hardware 64-bit timer group index (0-3).
-     *                     Defaults to 0 if not specified.
+     * @param timerChannel Hardware timer channel. Defaults to 0 if not specified.
      */
     StatusIndicator(int ledPin, unsigned long blinkIntervalInMilliseconds, uint8_t timerChannel = 0)
     : Device(blinkIntervalInMilliseconds, timerChannel),
+    blinkIntervalInMilliseconds(blinkIntervalInMilliseconds),
     statusLed(ledPin, false, this) // Pass pin, initial active state (false), and set parent handler
     {
-        // 1. Register this device context to receive automated clock alarm notifications
-        // mapped directly to our clean event identity token
-        // Capture and evaluate scheduler capacity bounds gracefully
-        // Note: `this` is a Device, not a Sensor, so the EventHandler* overload is used with
-        // an explicit period matching the timer tick interval.
-        // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
-        // the engine start guard rejects any registration after the engine is running.
-        bool registered = appendSensorToScheduler(this, StatusIndicator::TIMER_EVENT_IDENTIFIER, blinkIntervalInMilliseconds, 0);
-        if (!registered) {
-            Serial.println(F("[ERROR] Blinker registration failed: Scheduler capacity full!"));
-        }
-
-        // 2. Launch internal background task workers
-        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
-            return;
-        }
     }
 
     /**
@@ -130,12 +115,28 @@ class StatusIndicator : public Device {
     /**
      * @brief Post-construction startup hook.
      *
-     * Handles all initialization that cannot run in the constructor:
-     * firmware version and startup logging. Called from `setup()`
-     * after construction.
+     * Registers the timer event and starts the asynchronous engine after
+     * construction. The event must be registered before engine startup.
+     * Called from `setup()`.
+     *
+     * @return `true` when scheduling and engine startup both succeed.
      */
-    void start() {
+    bool start() {
         Device::setFirmwareVersion(STATUS_INDICATOR_FIRMWARE_VERSION);
+
+        // This device is its own timer-event handler; register before starting the engine.
+        if (!appendSensorToScheduler(this, StatusIndicator::TIMER_EVENT_IDENTIFIER,
+                                     blinkIntervalInMilliseconds, 0)) {
+            Serial.println(F("[StatusIndicator] Timer scheduler registration failed."));
+            return false;
+        }
+
+        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            Serial.println(F("[StatusIndicator] Asynchronous engine startup failed."));
+            return false;
+        }
+
+        return true;
     }
 
     ~StatusIndicator() override {
@@ -146,8 +147,8 @@ class StatusIndicator : public Device {
 
 /** @name Hardware Configuration */
 //@{
-/** @brief GPIO pin for the system diagnostic LED (ESP32 onboard LED). */
-static const int SYSTEM_DIAGNOSTIC_LED_PIN = 2;
+/** @brief GPIO pin for the external system diagnostic LED. */
+static const int SYSTEM_DIAGNOSTIC_LED_PIN = 27;
 /** @brief Blink rate for the LED in milliseconds. */
 static const unsigned long BLINK_RATE_IN_MILLISECONDS = 500;
 /** @brief Hardware core timer channel (0-3). */
@@ -161,24 +162,23 @@ static StatusIndicator* statusIndicatorApplication = nullptr;
  * @brief Arduino setup function.
  *
  * Initializes serial communication and boots the Modest-IoT Nano-Framework application.
- * Background execution queues, FreeRTOS tasks, and hardware alarm vectors
- * are launched automatically upon instantiation of `StatusIndicator`.
+ * Starts scheduler registration and asynchronous engine processing after construction.
  */
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
 
     // Boot the framework application.
-    // Background execution queues, FreeRTOS tasks, and hardware alarm vectors launch automatically!
     statusIndicatorApplication = new StatusIndicator(
         SYSTEM_DIAGNOSTIC_LED_PIN,
         BLINK_RATE_IN_MILLISECONDS,
         CORE_TIMER_CHANNEL);
 
-    if (!statusIndicatorApplication->isAsynchronousEngineStarted()) {
-        Serial.println("[StatusIndicator] Engine startup failed; LED control was not started.");
+    if (!statusIndicatorApplication->start()) {
+        Serial.println(F("[StatusIndicator] Startup failed; LED control is inactive."));
+        delete statusIndicatorApplication;
+        statusIndicatorApplication = nullptr;
         return;
     }
-    statusIndicatorApplication->start();
 
     Serial.println((String(STATUS_INDICATOR_LOG_PREFIX) + " Loop-less, event-driven command routing active.").c_str());
 }

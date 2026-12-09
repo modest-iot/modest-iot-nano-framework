@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 75, "left": 0, "attrs": {} },
+    { "type": "chip-pir-motion-sensor", "id": "motion", "top": 65, "left": -300, "attrs": { "motion": "0" } },
+    { "type": "wokwi-pushbutton", "id": "door", "top": -120, "left": 280, "attrs": { "color": "blue", "label": "Door", "bounce": "0" } },
+    { "type": "wokwi-resistor", "id": "door-pulldown", "top": -25, "left": 425, "attrs": { "value": "10000" } },
+    { "type": "wokwi-pushbutton", "id": "leak", "top": 20, "left": 280, "attrs": { "color": "red", "label": "Water leak", "bounce": "0" } },
+    { "type": "wokwi-buzzer", "id": "alarm", "top": 210, "left": 285, "attrs": { "volume": "0.5" } }
+  ],
+  "connections": [
+    [ "motion:OUT", "esp:D18", "green", [ "h120", "v-25", "h100" ] ],
+    [ "motion:VCC", "esp:3V3", "red", [ "h130", "v-15", "h180" ] ],
+    [ "motion:GND", "esp:GND.1", "black", [ "h145", "v85", "h180" ] ],
+    [ "door:1.l", "esp:D26", "green", [ "h-130", "v200", "h-130" ] ],
+    [ "door:2.l", "esp:3V3", "red", [ "h-145", "v220", "h-100" ] ],
+    [ "door:1.l", "door-pulldown:1", "green", [ "v85", "h45" ] ],
+    [ "door-pulldown:2", "esp:GND.2", "black", [ "h-95", "v220", "h-110" ] ],
+    [ "leak:1.l", "esp:D4", "green", [ "h-105", "v95", "h-105" ] ],
+    [ "leak:2.l", "esp:GND.2", "black", [ "h-125", "v145", "h-125" ] ],
+    [ "alarm:1", "esp:GND.2", "black", [ "h-80", "v-85", "h-105", "v-140" ] ],
+    [ "alarm:2", "esp:D25", "green", [ "h-105", "v-105", "h-100", "v-175" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

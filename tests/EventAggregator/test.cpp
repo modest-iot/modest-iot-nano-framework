@@ -7,14 +7,19 @@
 
 #include <cstdio>
 #include <cassert>
+#include <Arduino.h>
 
-// Minimal millis() mock for this test
-static unsigned long testFakeMillis = 0;
-extern "C" unsigned long millis() { return testFakeMillis; }
+// Alias the fake Arduino clock used by TimeSynchronizationDriver.
+static unsigned long& testFakeMillis = fakeMillis;
 
+#include "Buzzer.h"
+#include "DoorWindowSensor.h"
 #include "EventAggregator.h"
+#include "PassiveInfraredSensor.h"
+#include "RelayActuator.h"
 #include "RulesEngine.h"
 #include "TimeSynchronizationDriver.h"
+#include "WaterLeakSensor.h"
 
 // --- Test Helpers ---
 
@@ -355,6 +360,10 @@ void test_invalid_pattern_parameters() {
 
     // Too many identifiers should fail
     assert(aggregator.addAllMatchPattern((int[]){1, 2, 3, 4, 5}, 5, 5, 400) == false);
+
+    // A positive identifier count requires a valid identifier array
+    assert(aggregator.addAllMatchPattern(nullptr, 1, 5, 400) == false);
+    assert(aggregator.addAnyMatchPattern(nullptr, 1, 5, 401) == false);
 
     // Valid pattern should succeed
     assert(aggregator.addAllMatchPattern((int[]){30}, 1, 5, 400) == true);
@@ -1484,6 +1493,95 @@ void test_aggregator_rules_engine_action_count() {
     std::printf("    Aggregator-to-rules action count: PASS\n");
 }
 
+void test_intrusion_detector_patterns_use_independent_windows() {
+    std::printf("  IntrusionDetector: independent composite windows and expiry...\n");
+    TimeSynchronizationDriver::initialize("UTC", "pool.ntp.org");
+    testFakeMillis = 0;
+
+    constexpr int intrusionCompositeEventId = 400;
+    constexpr int leakCompositeEventId = 401;
+    const int intrusionEventIds[] = {
+        PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER,
+        DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER
+    };
+    const int leakEventIds[] = {
+        WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER,
+        DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER
+    };
+
+    EventAggregator aggregator;
+    MockOutputHandler outputHandler;
+    outputHandler.expectCompositeEventId(intrusionCompositeEventId);
+    outputHandler.expectCompositeEventId(leakCompositeEventId);
+    assert(aggregator.addAllMatchPattern(intrusionEventIds, 2, 10, intrusionCompositeEventId));
+    assert(aggregator.addAllMatchPattern(leakEventIds, 2, 30, leakCompositeEventId));
+    aggregator.setOutputHandler(&outputHandler);
+
+    aggregator.on(Event(PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER, 18));
+    assert(outputHandler.eventCount == 0);
+
+    advanceTime(11);
+    aggregator.on(Event(DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, 19));
+    assert(outputHandler.eventCount == 0);
+
+    aggregator.on(Event(WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, 4));
+    assert(outputHandler.eventCount == 1);
+    assert(outputHandler.lastEventId == leakCompositeEventId);
+
+    advanceTime(31);
+    aggregator.on(Event(PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER, 18));
+    assert(outputHandler.eventCount == 1);
+    aggregator.on(Event(DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, 19));
+    assert(outputHandler.eventCount == 2);
+    assert(outputHandler.lastEventId == intrusionCompositeEventId);
+
+    std::printf("    Independent composite windows and expiry: PASS\n");
+}
+
+void test_smart_factory_alarm_composite_dispatches_buzzer_and_relay() {
+    std::printf("  SmartFactoryAlarm: composite event dispatches both alarm actions...\n");
+    testFakeMillis = 0;
+    fakeToneCalled = false;
+    fakeNoToneCalled = false;
+
+    constexpr int compositeEventId = 100;
+    constexpr int patternTimeWindowInSeconds = 10;
+    constexpr int alarmToneFrequencyInHertz = 2000;
+    constexpr unsigned long alarmToneDurationInMilliseconds = 1000;
+    const int eventIds[] = {
+        WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER,
+        DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER
+    };
+    constexpr uint8_t eventCount = sizeof(eventIds) / sizeof(eventIds[0]);
+
+    EventAggregator aggregator;
+    RulesEngine rulesEngine;
+    Buzzer buzzer(18);
+    RelayActuator relay(19, false);
+    buzzer.setTone(alarmToneFrequencyInHertz, alarmToneDurationInMilliseconds);
+
+    assert(aggregator.addAllMatchPattern(eventIds, eventCount, patternTimeWindowInSeconds, compositeEventId));
+    assert(rulesEngine.addRule(compositeEventId, &buzzer, Buzzer::PLAY_TONE_COMMAND_IDENTIFIER));
+    assert(rulesEngine.addActionToRule(compositeEventId, &relay, RelayActuator::RELAY_ON_COMMAND_IDENTIFIER));
+    aggregator.setOutputHandler(&rulesEngine);
+
+    aggregator.on(Event(WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, 25));
+    assert(!buzzer.isActive());
+    assert(!relay.isActive());
+    assert(!fakeToneCalled);
+
+    aggregator.on(Event(DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, 26));
+    assert(buzzer.isActive());
+    assert(buzzer.getBufferedFrequency() == alarmToneFrequencyInHertz);
+    assert(buzzer.getBufferedDuration() == alarmToneDurationInMilliseconds);
+    assert(fakeToneCalled);
+    assert(fakeToneCall.pin == 18);
+    assert(fakeToneCall.frequency == alarmToneFrequencyInHertz);
+    assert(fakeToneCall.duration == alarmToneDurationInMilliseconds);
+    assert(relay.isActive());
+    std::printf("    Composite alarm dispatched buzzer and relay actions: PASS\n");
+}
+
 // --- Main ---
 
 int main() {
@@ -1535,6 +1633,8 @@ int main() {
     test_raw_passthrough_order_and_new_match_contribution();
     test_raw_passthrough_respects_source_filtered_contribution();
     test_aggregator_rules_engine_action_count();
+    test_intrusion_detector_patterns_use_independent_windows();
+    test_smart_factory_alarm_composite_dispatches_buzzer_and_relay();
 
     std::printf("All EventAggregator tests passed.\n");
     return 0;

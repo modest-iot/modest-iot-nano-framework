@@ -22,7 +22,10 @@ void SoilMoistureSensor::processEvent(Event& event) {
     if (event.identifier == MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) {
         cachedMoistureLevel = analogRead(pin);
 
-        if (std::fabs(static_cast<float>(cachedMoistureLevel) - static_cast<float>(lastNotifiedMoistureLevel)) > MOISTURE_CHANGE_EPSILON) {
+        const bool isFirstReading = lastNotifiedMoistureLevel == INITIAL_LAST_NOTIFIED_MOISTURE_LEVEL;
+        if (isFirstReading ||
+            std::fabs(static_cast<float>(cachedMoistureLevel) -
+                      static_cast<float>(lastNotifiedMoistureLevel)) > MOISTURE_CHANGE_EPSILON) {
             lastNotifiedMoistureLevel = cachedMoistureLevel;
             reportReadSuccess(event);
             event = Event(DATA_READ_EVENT_IDENTIFIER, pin);

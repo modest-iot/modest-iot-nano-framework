@@ -649,12 +649,14 @@ Every device in the Modest-IoT Nano-Framework extends the `Device` base class, w
 
 The example below demonstrates a minimal status indicator that toggles an LED at a fixed interval using a hardware timer event:
 
+It drives an **external LED on GPIO 27**, not an onboard LED. Wire the output through a 220 Ω series resistor to the LED and ground; wiring and board-specific notes are in `examples/StatusIndicator/README.md`.
+
 ```cpp
 #include <ModestIoT.h>
 
 class StatusIndicator : public Device {
 private:
-    static constexpr int STATUS_LED_PIN = 2;
+    static constexpr int STATUS_LED_PIN = 27;
     static constexpr unsigned long BLINK_INTERVAL_IN_MILLISECONDS = 500;
     static constexpr int TIMER_EVENT_IDENTIFIER = 300;
 
@@ -700,7 +702,7 @@ void loop() {
 }
 ```
 
-For complete, grounded examples with connectivity, telemetry, and cloud integration, browse the [example sketches](examples/) (28 sketches covering MQTT, HTTP, BLE, TLS, deep sleep, battery monitoring, offline buffering, OTA updates, vibration monitoring, and composite-event automation).
+For complete, grounded examples with connectivity, telemetry, and cloud integration, browse the [example sketches](examples/) (28 sketches covering MQTT, HTTP, BLE, TLS, deep sleep, battery monitoring, offline buffering, OTA updates, vibration monitoring, and composite-event automation). The [Examples and learning guide](docs/examples-guide.md) maps framework capabilities to recommended examples, prerequisites, and simulation limits. The ten Wokwi examples named above are the v2.0.0 release baseline; the guide gives the current checkout's separate scenario inventory.
 
 ## Notes
 

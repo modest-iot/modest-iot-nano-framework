@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 45, "left": 0, "attrs": {} },
+    { "type": "board-mfrc522", "id": "rfid", "top": -120, "left": 300, "attrs": { "uid": "DE:AD:BE:EF" } },
+    { "type": "wokwi-servo", "id": "lock", "top": 180, "left": 300, "attrs": { "horn": "single", "hornColor": "#555555" } },
+    { "type": "wokwi-buzzer", "id": "buzzer", "top": 340, "left": 300, "attrs": { "mode": "smooth", "volume": "0.5" } }
+  ],
+  "connections": [
+    [ "rfid:SDA", "esp:D5", "green", [ "h-60", "v180", "h-160" ] ],
+    [ "rfid:RST", "esp:D22", "blue", [ "h-75", "v200", "h-175" ] ],
+    [ "rfid:SCK", "esp:D18", "blue", [ "h-90", "v220", "h-190" ] ],
+    [ "rfid:MOSI", "esp:D23", "purple", [ "h-105", "v240", "h-205" ] ],
+    [ "rfid:MISO", "esp:D19", "orange", [ "h-120", "v260", "h-220" ] ],
+    [ "rfid:3.3V", "esp:3V3", "red", [ "h-135", "v280", "h-235" ] ],
+    [ "rfid:GND", "esp:GND.1", "black", [ "h-150", "v300", "h-250" ] ],
+    [ "lock:PWM", "esp:D13", "green", [ "h-45", "v-35", "h-115" ] ],
+    [ "lock:V+", "esp:VIN", "red", [ "h-60", "v-55", "h-130" ] ],
+    [ "lock:GND", "esp:GND.2", "black", [ "h-75", "v-75", "h-145" ] ],
+    [ "buzzer:2", "esp:D4", "green", [ "h-115", "v-55", "h-180" ] ],
+    [ "buzzer:1", "esp:GND.1", "black", [ "h-135", "v-75", "h-200" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

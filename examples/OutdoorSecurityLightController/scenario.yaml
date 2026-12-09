@@ -1,0 +1,82 @@
+name: Outdoor security light motion, ambient-light, and sensor-recovery test
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[OutdoorSecurityLightController] Ready."
+  - wait-serial: "[OutdoorSecurityLightController] Ambient light: 0.0 lux (dark)."
+  - expect-pin:
+      part-id: esp
+      name: D5
+      value: 0
+  - set-control:
+      part-id: motion
+      name: motion
+      value: 1
+  - wait-serial: "[OutdoorSecurityLightController] Motion detected."
+  - expect-pin:
+      part-id: esp
+      name: D5
+      value: 1
+  - set-control:
+      part-id: light
+      name: lux
+      value: 50
+  - wait-serial: "[OutdoorSecurityLightController] Ambient light: 50.0 lux (bright)."
+  - expect-pin:
+      part-id: esp
+      name: D5
+      value: 0
+  - set-control:
+      part-id: light
+      name: lux
+      value: 0
+  - wait-serial: "[OutdoorSecurityLightController] Ambient light: 0.0 lux (dark)."
+  - expect-pin:
+      part-id: esp
+      name: D5
+      value: 1
+  - set-control:
+      part-id: motion
+      name: motion
+      value: 0
+  - wait-serial: "[OutdoorSecurityLightController] Motion stopped."
+  - expect-pin:
+      part-id: esp
+      name: D5
+      value: 0
+  - set-control:
+      part-id: motion
+      name: motion
+      value: 1
+  - wait-serial: "[OutdoorSecurityLightController] Motion detected."
+  - expect-pin:
+      part-id: esp
+      name: D5
+      value: 1
+  - set-control:
+      part-id: light
+      name: available
+      value: 0
+  - wait-serial: "[OutdoorSecurityLightController] BH1750 sensor faulted."
+  - expect-pin:
+      part-id: esp
+      name: D5
+      value: 0
+  - set-control:
+      part-id: light
+      name: available
+      value: 1
+  - wait-serial: "[OutdoorSecurityLightController] BH1750 sensor recovered."
+  - expect-pin:
+      part-id: esp
+      name: D5
+      value: 1
+  - set-control:
+      part-id: motion
+      name: motion
+      value: 0
+  - wait-serial: "[OutdoorSecurityLightController] Motion stopped."
+  - expect-pin:
+      part-id: esp
+      name: D5
+      value: 0

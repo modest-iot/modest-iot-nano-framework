@@ -1,0 +1,29 @@
+name: SmartBandMqtt local pulse, climate, and button behavior
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - set-control:
+      part-id: pulse
+      name: beatIntervalMilliseconds
+      value: 800
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 27
+  - set-control:
+      part-id: dht
+      name: humidity
+      value: 55
+  - wait-serial: "[SmartBand] Sensor application ready;"
+  - wait-serial: "[SmartBand Sensor] Heart rate updated: 75 BPM"
+  - wait-serial: "[SmartBand Sensor] Climate updated: 27.0 C, 55.0% humidity."
+  - set-control:
+      part-id: button
+      name: pressed
+      value: 1
+  - wait-serial: "[SmartBand UI] Action button click registered safely out of ISR!"
+  - delay: 250ms
+  - set-control:
+      part-id: button
+      name: pressed
+      value: 0

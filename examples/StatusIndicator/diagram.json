@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 65, "left": 0, "attrs": {} },
+    { "type": "wokwi-resistor", "id": "led-resistor", "top": 255, "left": 275, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "status-led", "top": 255, "left": 410, "attrs": { "color": "blue", "label": "Status LED" } }
+  ],
+  "connections": [
+    [ "esp:D27", "led-resistor:1", "green", [ "h235", "v330", "h20" ] ],
+    [ "led-resistor:2", "status-led:A", "green", [ "h55" ] ],
+    [ "status-led:C", "esp:GND.2", "black", [ "h180", "v-185", "h-445" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

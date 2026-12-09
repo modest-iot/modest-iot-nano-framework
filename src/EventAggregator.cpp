@@ -48,7 +48,8 @@ bool EventAggregator::addAllMatchPattern(const int* eventIdentifiers, const uint
     if (patternCount >= EVENT_AGGREGATOR_MAX_PATTERNS) {
         return false;
     }
-    if (eventIdentifierCount == 0 || eventIdentifierCount > EVENT_AGGREGATOR_MAX_PATTERN_SIZE) {
+    if (eventIdentifiers == nullptr || eventIdentifierCount == 0 ||
+        eventIdentifierCount > EVENT_AGGREGATOR_MAX_PATTERN_SIZE) {
         return false;
     }
 
@@ -79,7 +80,8 @@ bool EventAggregator::addAnyMatchPattern(const int* eventIdentifiers, const uint
     if (patternCount >= EVENT_AGGREGATOR_MAX_PATTERNS) {
         return false;
     }
-    if (eventIdentifierCount == 0 || eventIdentifierCount > EVENT_AGGREGATOR_MAX_PATTERN_SIZE) {
+    if (eventIdentifiers == nullptr || eventIdentifierCount == 0 ||
+        eventIdentifierCount > EVENT_AGGREGATOR_MAX_PATTERN_SIZE) {
         return false;
     }
 

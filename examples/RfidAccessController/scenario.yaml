@@ -1,0 +1,48 @@
+name: RFID room access and servo deadbolt
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[Access] Door lock initialized: LOCKED (0 degrees)."
+  - wait-serial: "[RFID] Access Controller active."
+  - expect-pin:
+      part-id: esp
+      name: D2
+      value: 0
+  - set-control:
+      part-id: rfid
+      name: card
+      value: 0
+  - set-control:
+      part-id: rfid
+      name: tagPresent
+      value: 1
+  - wait-serial: "[Access] Door lock command accepted: UNLOCKED (90 degrees)."
+  - wait-serial: "[Access] ACCESS GRANTED"
+  - expect-pin:
+      part-id: esp
+      name: D2
+      value: 1
+  - set-control:
+      part-id: rfid
+      name: tagPresent
+      value: 0
+  - wait-serial: "[Access] Door lock command accepted: LOCKED (0 degrees)."
+  - wait-serial: "[RFID] Tag removed from reader field."
+  - expect-pin:
+      part-id: esp
+      name: D2
+      value: 0
+  - set-control:
+      part-id: rfid
+      name: card
+      value: 1
+  - set-control:
+      part-id: rfid
+      name: tagPresent
+      value: 1
+  - wait-serial: "[Access] Door lock command accepted: LOCKED (0 degrees)."
+  - wait-serial: "[Access] ACCESS DENIED; door remains LOCKED."
+  - expect-pin:
+      part-id: esp
+      name: D2
+      value: 0

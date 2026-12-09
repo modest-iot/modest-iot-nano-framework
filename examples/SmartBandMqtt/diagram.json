@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 65, "left": 0, "attrs": {} },
+    { "type": "chip-pulse-sensor-signal", "id": "pulse", "top": -145, "left": 305, "attrs": { "beatIntervalMilliseconds": "1000" } },
+    { "type": "wokwi-pushbutton", "id": "button", "top": -150, "left": -260, "attrs": { "color": "blue", "label": "Action button", "bounce": "0" } },
+    { "type": "wokwi-dht22", "id": "dht", "top": 155, "left": 305, "attrs": { "temperature": "27", "humidity": "55" } }
+  ],
+  "connections": [
+    [ "pulse:VCC", "esp:3V3", "red", [ "h-40", "v185", "h-225" ] ],
+    [ "pulse:GND", "esp:GND.2", "black", [ "h-65", "v210", "h-180" ] ],
+    [ "pulse:OUT", "esp:D34", "green", [ "h-90", "v235", "h-145" ] ],
+    [ "button:1.l", "esp:D14", "green", [ "h120", "v205", "h70" ] ],
+    [ "button:2.l", "esp:GND.1", "black", [ "h145", "v245", "h75" ] ],
+    [ "dht:SDA", "esp:D4", "green", [ "h-45", "v-225", "h-215" ] ],
+    [ "dht:VCC", "esp:3V3", "red", [ "h-65", "v-255", "h-180" ] ],
+    [ "dht:GND", "esp:GND.2", "black", [ "h-85", "v-275", "h-160" ] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

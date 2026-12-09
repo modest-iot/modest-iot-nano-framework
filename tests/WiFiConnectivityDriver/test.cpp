@@ -12,6 +12,13 @@
 #include "WiFiConnectivityDriver.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
+#include <type_traits>
+
+static_assert(!std::is_copy_constructible_v<WiFiConnectivityDriver>);
+static_assert(!std::is_copy_assignable_v<WiFiConnectivityDriver>);
+static_assert(!std::is_move_constructible_v<WiFiConnectivityDriver>);
+static_assert(!std::is_move_assignable_v<WiFiConnectivityDriver>);
 
 void testSecureSocketRequiresCaCertificate() {
     WiFiClientSecure::resetMockState();
@@ -38,6 +45,65 @@ void testInsecureSocketConfigurationExplicitlyDisablesValidation() {
     assert(!driver.getSecureNetworkSocket()->isCertificateValidationEnabled());
     assert(WiFiClientSecure::insecureModeEnabled);
     assert(WiFiClientSecure::lastCaCertificate == nullptr);
+}
+
+void testCredentialsAreCopiedBeforeTheirSourceBuffersChange() {
+    WiFiClass::resetMockState();
+    char ssid[] = "MutableSSID";
+    char password[] = "MutablePassword";
+    WiFiConnectivityDriver driver(ssid, password);
+
+    std::strcpy(ssid, "ChangedSSID");
+    std::strcpy(password, "ChangedPassword");
+    driver.connect();
+
+    assert(driver.isConfigurationValid());
+    assert(WiFiClass::lastBeginSsid == "MutableSSID");
+    assert(WiFiClass::lastBeginPassword == "MutablePassword");
+}
+
+void testCredentialLengthBoundariesAndInvalidValues() {
+    char maximumSsid[WiFiConnectivityDriver::MAX_NETWORK_SSID_LENGTH + 1];
+    std::memset(maximumSsid, 's', sizeof(maximumSsid) - 1);
+    maximumSsid[sizeof(maximumSsid) - 1] = '\0';
+    char maximumPassphrase[WiFiConnectivityDriver::MAX_NETWORK_PASSWORD_LENGTH];
+    std::memset(maximumPassphrase, 'p', sizeof(maximumPassphrase) - 1);
+    maximumPassphrase[sizeof(maximumPassphrase) - 1] = '\0';
+    WiFiConnectivityDriver boundaryDriver(maximumSsid, maximumPassphrase);
+    assert(boundaryDriver.isConfigurationValid());
+
+    char maximumHexadecimalPsk[WiFiConnectivityDriver::MAX_NETWORK_PASSWORD_LENGTH + 1];
+    std::memset(maximumHexadecimalPsk, 'a', sizeof(maximumHexadecimalPsk) - 1);
+    maximumHexadecimalPsk[sizeof(maximumHexadecimalPsk) - 1] = '\0';
+    WiFiConnectivityDriver pskDriver(maximumSsid, maximumHexadecimalPsk);
+    assert(pskDriver.isConfigurationValid());
+
+    char invalidHexadecimalPsk[WiFiConnectivityDriver::MAX_NETWORK_PASSWORD_LENGTH + 1];
+    std::memset(invalidHexadecimalPsk, 'g', sizeof(invalidHexadecimalPsk) - 1);
+    invalidHexadecimalPsk[sizeof(invalidHexadecimalPsk) - 1] = '\0';
+    WiFiConnectivityDriver invalidPskDriver(maximumSsid, invalidHexadecimalPsk);
+    assert(!invalidPskDriver.isConfigurationValid());
+
+    char oversizedSsid[WiFiConnectivityDriver::MAX_NETWORK_SSID_LENGTH + 2];
+    std::memset(oversizedSsid, 's', sizeof(oversizedSsid) - 1);
+    oversizedSsid[sizeof(oversizedSsid) - 1] = '\0';
+    WiFiClass::resetMockState();
+    WiFiConnectivityDriver invalidDriver(oversizedSsid, "");
+    assert(!invalidDriver.isConfigurationValid());
+    invalidDriver.connect();
+    assert(!invalidDriver.waitForConnection(0));
+    assert(WiFiClass::beginCallCount == 0);
+
+    char oversizedPassword[WiFiConnectivityDriver::MAX_NETWORK_PASSWORD_LENGTH + 2];
+    std::memset(oversizedPassword, 'p', sizeof(oversizedPassword) - 1);
+    oversizedPassword[sizeof(oversizedPassword) - 1] = '\0';
+    WiFiConnectivityDriver oversizedPasswordDriver("Network", oversizedPassword);
+    assert(!oversizedPasswordDriver.isConfigurationValid());
+
+    WiFiConnectivityDriver openNetworkDriver("OpenNetwork", "");
+    assert(openNetworkDriver.isConfigurationValid());
+    WiFiConnectivityDriver nullPasswordDriver("Network", nullptr);
+    assert(!nullPasswordDriver.isConfigurationValid());
 }
 
 int main() {
@@ -167,6 +233,10 @@ int main() {
     std::printf("  [PASS] Validated TLS socket requires a CA certificate\n");
     testInsecureSocketConfigurationExplicitlyDisablesValidation();
     std::printf("  [PASS] Insecure TLS socket requires explicit configuration\n");
+    testCredentialsAreCopiedBeforeTheirSourceBuffersChange();
+    std::printf("  [PASS] Wi-Fi credentials are owned by the driver\n");
+    testCredentialLengthBoundariesAndInvalidValues();
+    std::printf("  [PASS] Wi-Fi credential size limits are enforced\n");
 
     std::printf("All WiFiConnectivityDriver tests passed successfully!\n");
     return 0;

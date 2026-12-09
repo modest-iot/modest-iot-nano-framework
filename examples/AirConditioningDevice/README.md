@@ -2,6 +2,12 @@
 
 This example targets an ESP32 DevKit with the Arduino ESP32 core. It reads a DHT22, displays measurements on a 16×2 I²C LCD, adjusts the target with two buttons, and moves a servo when a valid temperature reading is available.
 
+## Framework capabilities and adaptation ideas
+
+**Capabilities illustrated:** `Device` schedules sensor reads and routes DHT22 and button events to the application handler. The handler updates an I²C display and issues checked servo commands only after valid temperature data is available.
+
+**Applying these patterns:** Replace the DHT22 and buttons with the inputs used by your device, then keep threshold decisions and actuator updates in event handling rather than a continuously polling `loop()`. Add suitable hysteresis, fault handling, and equipment-specific interlocks before controlling real climate equipment.
+
 ## Wokwi
 
 The circuit in `diagram.json` uses Wokwi's DHT22, LCD, pushbutton, and servo parts. Change the DHT22 values in the simulator to exercise updates; press `U` or `D` (or click the buttons) to change the target.

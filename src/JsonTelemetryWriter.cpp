@@ -1,5 +1,6 @@
 #include "JsonTelemetryWriter.h"
 #include "ModestLog.h"
+#include <cmath>
 
 namespace {
 static constexpr char LOG_TAG[] = "TelemetryWriter";
@@ -73,7 +74,7 @@ bool JsonTelemetryWriter::writeEscapedString(const char* value) {
 }
 
 bool JsonTelemetryWriter::writeFieldName(const char* name) {
-    if (overflow) return false;
+    if (overflow || finalized) return false;
     if (name == nullptr) {
         overflow = true;
         buffer[position] = '\0';
@@ -107,8 +108,14 @@ void JsonTelemetryWriter::field(const char* name, const int32_t value) {
 }
 
 void JsonTelemetryWriter::field(const char* name, const float value) {
+    if (overflow || finalized) return;
+    if (!std::isfinite(value)) {
+        overflow = true;
+        buffer[position] = '\0';
+        MODEST_LOG_E(LOG_TAG, "Non-finite float value for JSON field: %s", name != nullptr ? name : "(null)");
+        return;
+    }
     if (!writeFieldName(name)) return;
-    if (overflow) return;
 
     const int written = snprintf(buffer + position, JSON_TELEMETRY_BUFFER_SIZE - position, "%.*f", JSON_FLOAT_DECIMAL_PRECISION, value);
     if (written < 0 || static_cast<size_t>(written) >= JSON_TELEMETRY_BUFFER_SIZE - position) {
@@ -160,7 +167,10 @@ void JsonTelemetryWriter::field(const char* name, const char* value) {
 }
 
 void JsonTelemetryWriter::finalize() {
+    if (finalized) return;
+    finalized = true;
     if (overflow) return;
+
     if (position < JSON_TELEMETRY_BUFFER_SIZE - JSON_TELEMETRY_BUFFER_TERMINATOR_RESERVE) {
         buffer[position++] = '}';
         buffer[position] = '\0';
@@ -169,7 +179,6 @@ void JsonTelemetryWriter::finalize() {
         MODEST_LOG_E(LOG_TAG, "Buffer overflow on finalize");
         buffer[JSON_TELEMETRY_BUFFER_SIZE - JSON_TELEMETRY_BUFFER_TERMINATOR_RESERVE] = '\0';
     }
-    finalized = true;
 }
 
 const char* JsonTelemetryWriter::getString() const {

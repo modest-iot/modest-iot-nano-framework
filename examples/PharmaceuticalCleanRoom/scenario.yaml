@@ -1,0 +1,79 @@
+name: Pharmaceutical clean-room anomaly escalation
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[PharmaceuticalCleanRoom] Ready."
+  - wait-serial: "[PharmaceuticalCleanRoom] Pressure baseline:"
+  - expect-pin:
+      part-id: gas
+      name: DO
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - expect-pin:
+      part-id: esp
+      name: D2
+      value: 0
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 30
+  - wait-serial: "[PharmaceuticalCleanRoom] Temperature excursion: 30.0 C."
+  - wait-serial: "[PharmaceuticalCleanRoom] AGGREGATOR=Level1 EVENT=501"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 22
+  - wait-serial: "[PharmaceuticalCleanRoom] Temperature returned to normal: 22.0 C."
+  - set-control:
+      part-id: gas
+      name: gasDetected
+      value: 1
+  - delay: 20ms
+  - expect-pin:
+      part-id: gas
+      name: DO
+      value: 0
+  - wait-serial: "[PharmaceuticalCleanRoom] Gas threshold detected."
+  - set-control:
+      part-id: gas
+      name: gasDetected
+      value: 0
+  - delay: 20ms
+  - expect-pin:
+      part-id: gas
+      name: DO
+      value: 1
+  - set-control:
+      part-id: bme
+      name: pressureRaw
+      value: 300000
+  - wait-serial: "[PharmaceuticalCleanRoom] Pressure deviation:"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 1
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 1
+  - wait-serial: "[PharmaceuticalCleanRoom] Door opened."
+  - wait-serial: "[PharmaceuticalCleanRoom] AGGREGATOR=Level1 EVENT=500"
+  - wait-serial: "[PharmaceuticalCleanRoom] AGGREGATOR=Level2 EVENT=600"
+  - wait-serial: "[PharmaceuticalCleanRoom] AGGREGATOR=Level3 EVENT=700"
+  - wait-serial: "[PharmaceuticalCleanRoom] *** QUARANTINE: Batch isolated, HVAC locked down. ***"
+  - wait-serial: "[PharmaceuticalCleanRoom] Alarm active: yes"
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D2
+      value: 1

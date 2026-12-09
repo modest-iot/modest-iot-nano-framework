@@ -1,0 +1,65 @@
+name: Home security local sensor and alarm behavior
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[HomeSecurityDevice] Buzzer tone configured: 2000Hz, 500ms."
+  - wait-serial: "[HomeSecurityDevice] Wi-Fi credentials not configured; local monitoring only."
+  - wait-serial: "[HomeSecurityDevice] System armed. Monitoring..."
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D4
+      value: 1
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 1
+  - wait-serial: "[HomeSecurityDevice] EVENT=door-opened"
+  - wait-serial: "[HomeSecurityDevice] ACTUATOR=buzzer-tone-started"
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 1
+  - set-control:
+      part-id: leak
+      name: pressed
+      value: 1
+  - wait-serial: "[HomeSecurityDevice] EVENT=water-leak-detected"
+  - wait-serial: "[HomeSecurityDevice] ACTUATOR=buzzer-tone-started"
+  - expect-pin:
+      part-id: esp
+      name: D4
+      value: 0
+  - delay: 600ms
+  - set-control:
+      part-id: leak
+      name: pressed
+      value: 0
+  - wait-serial: "[HomeSecurityDevice] EVENT=water-leak-cleared"
+  - expect-pin:
+      part-id: esp
+      name: D4
+      value: 1
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 0
+  - wait-serial: "[HomeSecurityDevice] EVENT=door-closed"
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - set-control:
+      part-id: motion
+      name: motion
+      value: 1
+  - wait-serial: "[HomeSecurityDevice] EVENT=motion-detected"
+  - wait-serial: "[HomeSecurityDevice] ACTUATOR=buzzer-tone-started"
+  - set-control:
+      part-id: motion
+      name: motion
+      value: 0
+  - wait-serial: "[HomeSecurityDevice] EVENT=motion-stopped"

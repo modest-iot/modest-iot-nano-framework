@@ -20,7 +20,8 @@ class PulseSensor : public Sensor {
 private:
     int cachedBeatsPerMinute; ///< Last calculated heart rate in BPM.
     int sampleSignalValue; ///< Last raw signal sample.
-    unsigned long lastBeatTimestamp; ///< Timestamp of the last detected beat.
+    unsigned long lastBeatTimestamp; ///< Timestamp used to measure the interval after the first detected beat.
+    bool hasPreviousHeartbeat; ///< Indicates that an initial beat timestamp is available.
     
     bool searchForHeartbeat; ///< Flag indicating if a heartbeat is being searched.
     int runningSignalPeak; ///< Peak value of the signal.

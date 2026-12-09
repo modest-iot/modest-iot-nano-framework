@@ -29,8 +29,8 @@ static const unsigned long SERIAL_BAUD_RATE = 115200;
 /** @brief Delay in the main loop when no work is pending. */
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 
-/** @brief Serial port connection timeout (ms). */
-static const unsigned long SERIAL_TIMEOUT_IN_MILLISECONDS = 5000;
+/** @brief Log prefix for all AirQualityMonitor serial output. */
+static const char* AIR_QUALITY_MONITOR_LOG_PREFIX = "[AirQualityMonitor]";
 
 /** @brief Sampler event queue length. */
 static const int ASYNC_ENGINE_QUEUE_DEPTH = 10;
@@ -116,7 +116,7 @@ private:
      *
      * Depending on the sensor's `OperatingMode` (Raw, Calibrating, or Accurate),
      * it formats the appropriate text and displays it on the LCD.
-     * Also controls the backlight based on whether gas is detected.
+     * Keeps the backlight on during calibration and enables it for a gas alarm.
      */
     void updateOperationStatusDisplay() {
         char textBufferInternal[2][21]; // Max 20 chars + null terminator for 2 lines
@@ -131,7 +131,7 @@ private:
             case GasSensor::OperatingMode::CalibratingMode:
                 snprintf(textBufferInternal[0], sizeof(textBufferInternal[0]), "Mode: %s",
                          GasSensor::operatingModeName(gasSensor.getOperatingMode()));
-                snprintf(textBufferInternal[1], sizeof(textBufferInternal[1]), "Keep in clean air!");
+                snprintf(textBufferInternal[1], sizeof(textBufferInternal[1]), "Clean air only");
                 break;
             case GasSensor::OperatingMode::AccurateMode:
                 snprintf(textBufferInternal[0], sizeof(textBufferInternal[0]), "Mode: %s",
@@ -151,13 +151,34 @@ private:
 
         statusDisplay.setLineBuffer(textBufferPtrs); // Use the overloaded method
         statusDisplay.handle(CharacterLcdDisplay::UPDATE_TEXT_COMMAND);
+        const I2cResult displayUpdateResult = statusDisplay.getLastI2cResult();
+        if (displayUpdateResult.isInvalidOrIncomplete()) {
+            Serial.printf("%s LCD update failed: status %u, transferred %zu/%zu bytes.\n",
+                          AIR_QUALITY_MONITOR_LOG_PREFIX,
+                          static_cast<unsigned int>(displayUpdateResult.status),
+                          displayUpdateResult.transferred,
+                          displayUpdateResult.expectedTransferred);
+        } else {
+            Serial.printf("%s LCD update accepted: %s | %s\n",
+                          AIR_QUALITY_MONITOR_LOG_PREFIX,
+                          textBufferInternal[0],
+                          textBufferInternal[1]);
+        }
 
-        // Control backlight based on gas detection
-        if (gasSensor.isGasDetected()) {
+        // Keep the calibration prompt visible; otherwise illuminate the backlight for an alarm.
+        const bool backlightShouldBeOn =
+            gasSensor.getOperatingMode() == GasSensor::OperatingMode::CalibratingMode ||
+            gasSensor.isGasDetected();
+        if (backlightShouldBeOn) {
             statusDisplay.handle(CharacterLcdDisplay::TURN_BACKLIGHT_ON_COMMAND);
         } else {
             statusDisplay.handle(CharacterLcdDisplay::TURN_BACKLIGHT_OFF_COMMAND);
         }
+        const I2cResult backlightResult = statusDisplay.getLastI2cResult();
+        Serial.printf("%s LCD backlight command: %s (%s)\n",
+                      AIR_QUALITY_MONITOR_LOG_PREFIX,
+                      backlightShouldBeOn ? "ON" : "OFF",
+                      backlightResult.isInvalidOrIncomplete() ? "I2C failure" : "I2C accepted");
     }
 
 protected:
@@ -218,11 +239,15 @@ public:
 
         // Set handlers for sensors (this device acts as the EventHandler)
         gasSensor.setHandler(this);
+        updateOperationStatusDisplay();
 
         // Append sensors to the scheduler
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&gasSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendSensorToScheduler(&gasSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[AirQualityMonitor] Failed to register the gas sensor with the sampler.");
+            return false;
+        }
 
         // Initialize asynchronous engine
         return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
@@ -237,14 +262,28 @@ public:
         if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER ||
             event.identifier == GasSensor::DIGITAL_GAS_DETECTED_EVENT_IDENTIFIER) {
 
+            const bool gasDetected = gasSensor.isGasDetected();
+            Serial.printf("%s Gas measurement: mode=%s, detected=%s, Rs/R0=%.3f, estimated PPM=%.1f\n",
+                          AIR_QUALITY_MONITOR_LOG_PREFIX,
+                          GasSensor::operatingModeName(gasSensor.getOperatingMode()),
+                          gasDetected ? "YES" : "NO",
+                          gasSensor.getRsR0Ratio(),
+                          gasSensor.getGasConcentrationInPpm());
+
             updateOperationStatusDisplay(); // Renamed from updateLcd
 
             // Control buzzer based on gas detection status
-            if (gasSensor.isGasDetected()) {
+            if (gasDetected) {
                 alarmBuzzer.setTone(BUZZER_TONE_FREQ, BUZZER_TONE_DURATION_IN_MILLISECONDS);
                 alarmBuzzer.handle(Buzzer::PLAY_TONE_COMMAND);
+                Serial.printf("%s Buzzer command: PLAY_TONE, active=%s\n",
+                              AIR_QUALITY_MONITOR_LOG_PREFIX,
+                              alarmBuzzer.isActive() ? "YES" : "NO");
             } else {
                 alarmBuzzer.handle(Buzzer::TURN_OFF_COMMAND);
+                Serial.printf("%s Buzzer command: TURN_OFF, active=%s\n",
+                              AIR_QUALITY_MONITOR_LOG_PREFIX,
+                              alarmBuzzer.isActive() ? "YES" : "NO");
             }
 
             // Enqueue telemetry
@@ -293,14 +332,14 @@ public:
 /** @brief Hardware Pin Definitions */
 /// @brief Analog pin for the gas sensor (ADC input).
 static const int GAS_ANALOG_PIN = 34; // Example: ESP32 ADC1_CH6
-/// @brief Digital pin for the gas sensor's threshold output (digital I/O).
-static const int GAS_DIGITAL_PIN = 2; // Example: ESP32 GPIO2 (D0 on some MQ boards)
+/// @brief Non-strapping digital input for the gas sensor's threshold output.
+static const int GAS_DIGITAL_PIN = 25; // Example: ESP32 GPIO25 (D0 on some MQ boards)
 /// @brief GPIO pin for the buzzer (PWM output).
 static const int BUZZER_PIN = 13; // Example: ESP32 GPIO13
 
 /** @brief LCD Display Configurations */
 /// @brief I2C address of the LCD module (e.g., 0x27 or 0x3F).
-static const uint8_t LCD_I2C_ADDRESS = 0x27; 
+static const uint8_t LCD_I2C_ADDRESS = 0x27;
 /// @brief Number of columns on the LCD (e.g., 16 or 20).
 static const uint8_t LCD_COLUMNS = 16;
 /// @brief Number of rows on the LCD (e.g., 2 or 4).
@@ -326,20 +365,13 @@ static WiFiConnectivityDriver* transportDriver = nullptr;
 static MqttGatewayClient* gatewayClient = nullptr;
 static AirQualityMonitorDevice* airQualityApplication = nullptr;
 
-/** @name Serial Output Configuration */
-//@{
-/** @brief Log prefix for all AirQualityMonitor serial output. */
-static const char* AIR_QUALITY_MONITOR_LOG_PREFIX = "[AirQualityMonitor]";
-//@} // Serial Output Configuration
-
 /**
  * @brief Initializes the device, sensors, connectivity, and MQTT gateway.
  */
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
+    Serial.println("[AirQualityMonitor] Starting up...");
     Device::setFirmwareVersion("AQM-200 FW 1.0.0");
-    while (!Serial && millis() < SERIAL_TIMEOUT_IN_MILLISECONDS) { /* wait for serial port to connect */ }
-    Serial.println((String(AIR_QUALITY_MONITOR_LOG_PREFIX) + " Starting up...").c_str());
 
     // 1. Initialize Connectivity
     transportDriver = new WiFiConnectivityDriver(WIFI_SSID, WIFI_PASSWORD);

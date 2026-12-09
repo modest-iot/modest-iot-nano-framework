@@ -37,6 +37,14 @@ public:
     };
 
     /**
+     * @brief Defines which digital input level indicates detection in RawMode.
+     */
+    enum class DigitalInputPolarity {
+        ActiveHigh, ///< HIGH indicates that the digital threshold output detected gas.
+        ActiveLow   ///< LOW indicates that the digital threshold output detected gas.
+    };
+
+    /**
      * @brief Defines the types of gases that can be targeted for PPM estimation.
      * These correspond to specific calibration curves for MQ-series sensors.
      * NOTE: These are generic types; actual MQ sensor models (e.g., MQ-2, MQ-7)
@@ -89,6 +97,10 @@ private:
      * A value of -1 indicates no digital pin is configured.
      */
     int digitalInputPin;
+    /**
+     * @brief The digital input level that indicates threshold-based gas detection.
+     */
+    DigitalInputPolarity digitalInputPolarity;
     /**
      * @brief The most recent state of the digital output pin, indicating threshold-based gas detection.
      */
@@ -236,8 +248,13 @@ public:
      * @param digitalInputGpioPin Digital input pin for threshold detection (e.g., D0 on breakout board, default -1 if not used).
      * @param parentHandler Optional upstream handler for propagated events.
      * @param initialMode The initial operating mode of the sensor (default: RawMode).
+     * @param digitalInputPolarity The active level used by RawMode when a digital pin is configured (default: ActiveHigh).
      */
-    explicit GasSensor(int analogInputGpioPin, int digitalInputGpioPin = -1, EventHandler*parentHandler = nullptr, OperatingMode initialMode = OperatingMode::RawMode);
+    explicit GasSensor(
+        int analogInputGpioPin, int digitalInputGpioPin = -1,
+        EventHandler* parentHandler = nullptr,
+        OperatingMode initialMode = OperatingMode::RawMode,
+        DigitalInputPolarity digitalInputPolarity = DigitalInputPolarity::ActiveHigh);
 
     /**
      * @brief Initiates the calibration process for the sensor.

@@ -22,6 +22,7 @@ EngineConfiguration	KEYWORD1
 DiagnosticsSnapshot	KEYWORD1
 DeviceReadinessSnapshot	KEYWORD1
 PendingWorkSnapshot	KEYWORD1
+EngineShutdownSnapshot	KEYWORD1
 GatewayStatistics	KEYWORD1
 
 # Connectivity drivers
@@ -131,6 +132,8 @@ RuleAction	KEYWORD1
 # Device engine management
 initializeAsynchronousEngine	KEYWORD2
 stopAsynchronousEngine	KEYWORD2
+requestAsynchronousEngineStop	KEYWORD2
+waitForAsynchronousEngineStop	KEYWORD2
 setPowerMode	KEYWORD2
 getPowerMode	KEYWORD2
 reportWakeReason	KEYWORD2
@@ -138,6 +141,7 @@ reportWakeReason	KEYWORD2
 # Device scheduler management
 appendSensorToScheduler	KEYWORD2
 appendSensorToTriggeringScheduler	KEYWORD2
+rollbackSensorRegistrations	KEYWORD2
 removeSensorFromTriggeringScheduler	KEYWORD2
 appendToBothSchedulers	KEYWORD2
 
@@ -156,6 +160,7 @@ setTelemetryGateway	KEYWORD2
 getTelemetryGateway	KEYWORD2
 getReadinessSnapshot	KEYWORD2
 getPendingWorkSnapshot	KEYWORD2
+getEngineShutdownSnapshot	KEYWORD2
 dispatchQueuedTelemetryData	KEYWORD2
 onSensorTrigger	KEYWORD2
 onSensorTriggerWrapper	KEYWORD2
@@ -723,6 +728,7 @@ I2cStatus::ShortRead	LITERAL1
 
 # DeliveryDisposition values
 DeliveryDisposition::Delivered	LITERAL1
+DeliveryDisposition::AcceptedUnconfirmed	LITERAL1
 DeliveryDisposition::Retained	LITERAL1
 DeliveryDisposition::RetryableFailure	LITERAL1
 DeliveryDisposition::PermanentFailure	LITERAL1

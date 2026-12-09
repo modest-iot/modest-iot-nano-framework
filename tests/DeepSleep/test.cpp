@@ -65,6 +65,11 @@ public:
     }
 
 protected:
+    DeliveryDisposition dispatchQueuedTelemetryData(
+        const TelemetryPackage*) const override {
+        return DeliveryDisposition::RetryableFailure;
+    }
+
     DeepSleepDecision prepareForDeepSleep() override {
         ++preparationCalls;
         fakeMicros += hookDurationMicros;
@@ -104,10 +109,11 @@ int main() {
     // Test 2: Timer wake cause is correctly identified
     // =========================================================================
     {
-        fakeWakeupCause = ESP_SLEEP_WAKEUP_TIMER;
+        fakeWakeupCauses = (1UL << ESP_SLEEP_WAKEUP_TIMER) | (1UL << ESP_SLEEP_WAKEUP_EXT0);
         TestDevice device;
-        // reportWakeReason() prints to Serial; we verify the wake cause is read
-        assert(esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER);
+        const uint32_t wakeupCauses = esp_sleep_get_wakeup_causes();
+        assert((wakeupCauses & (1UL << ESP_SLEEP_WAKEUP_TIMER)) != 0);
+        assert((wakeupCauses & (1UL << ESP_SLEEP_WAKEUP_EXT0)) != 0);
         std::printf("  [PASS] Timer wake cause is correctly identified\n");
     }
 
@@ -115,8 +121,8 @@ int main() {
     // Test 3: EXT0 wake cause is correctly identified
     // =========================================================================
     {
-        fakeWakeupCause = ESP_SLEEP_WAKEUP_EXT0;
-        assert(esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0);
+        fakeWakeupCauses = 1UL << ESP_SLEEP_WAKEUP_EXT0;
+        assert((esp_sleep_get_wakeup_causes() & (1UL << ESP_SLEEP_WAKEUP_EXT0)) != 0);
         std::printf("  [PASS] EXT0 wake cause is correctly identified\n");
     }
 
@@ -124,8 +130,8 @@ int main() {
     // Test 4: EXT1 wake cause is correctly identified
     // =========================================================================
     {
-        fakeWakeupCause = ESP_SLEEP_WAKEUP_EXT1;
-        assert(esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1);
+        fakeWakeupCauses = 1UL << ESP_SLEEP_WAKEUP_EXT1;
+        assert((esp_sleep_get_wakeup_causes() & (1UL << ESP_SLEEP_WAKEUP_EXT1)) != 0);
         std::printf("  [PASS] EXT1 wake cause is correctly identified\n");
     }
 
@@ -133,8 +139,8 @@ int main() {
     // Test 5: Touchpad wake cause is correctly identified
     // =========================================================================
     {
-        fakeWakeupCause = ESP_SLEEP_WAKEUP_TOUCHPAD;
-        assert(esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TOUCHPAD);
+        fakeWakeupCauses = 1UL << ESP_SLEEP_WAKEUP_TOUCHPAD;
+        assert((esp_sleep_get_wakeup_causes() & (1UL << ESP_SLEEP_WAKEUP_TOUCHPAD)) != 0);
         std::printf("  [PASS] Touchpad wake cause is correctly identified\n");
     }
 
@@ -142,8 +148,8 @@ int main() {
     // Test 6: ULP wake cause is correctly identified
     // =========================================================================
     {
-        fakeWakeupCause = ESP_SLEEP_WAKEUP_ULP;
-        assert(esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_ULP);
+        fakeWakeupCauses = 1UL << ESP_SLEEP_WAKEUP_ULP;
+        assert((esp_sleep_get_wakeup_causes() & (1UL << ESP_SLEEP_WAKEUP_ULP)) != 0);
         std::printf("  [PASS] ULP wake cause is correctly identified\n");
     }
 
@@ -151,8 +157,8 @@ int main() {
     // Test 7: Unknown wake cause defaults to OTHER
     // =========================================================================
     {
-        fakeWakeupCause = ESP_SLEEP_WAKEUP_OTHER;
-        assert(esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_OTHER);
+        fakeWakeupCauses = 1UL << ESP_SLEEP_WAKEUP_OTHER;
+        assert((esp_sleep_get_wakeup_causes() & (1UL << ESP_SLEEP_WAKEUP_OTHER)) != 0);
         std::printf("  [PASS] Unknown wake cause defaults to OTHER\n");
     }
 

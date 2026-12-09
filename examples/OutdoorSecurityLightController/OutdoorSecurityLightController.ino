@@ -4,8 +4,8 @@
  *
  * Combines a BH1750 light sensor and a PIR motion sensor to control an outdoor LED.
  * The light turns on only when both conditions are met: darkness (below 10 lux) AND
- * motion detected. Sensor fault detection ensures the light turns off as a safe default
- * if either sensor fails.
+ * motion detected. The light turns off when the BH1750 reports read faults. The current
+ * PassiveInfraredSensor reports GPIO transitions but does not detect disconnection faults.
  *
  * @par Modest IoT Nano Framework aspects illustrated:
  * - `Device` base class with async engine for loop-less execution
@@ -103,19 +103,28 @@ public:
             return false;
         }
 
-        // Enable fault detection on both sensors
+        // Configure fault thresholds; the current PIR adapter does not report read failures.
         lightSensor.setFaultThreshold(SENSOR_FAULT_THRESHOLD);
         motionSensor.setFaultThreshold(SENSOR_FAULT_THRESHOLD);
 
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        // PIR sensor uses interrupt-driven operation (CHANGE edge) for zero-latency motion detection
-        appendSensorToTriggeringScheduler(&motionSensor,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
+        if (!appendSensorToScheduler(&lightSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER) ||
+            appendSensorToTriggeringScheduler(&motionSensor,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0) {
+            rollbackSensorRegistrations();
+            Serial.println("[OutdoorSecurityLightController] Required sensor scheduler registration failed.");
+            return false;
+        }
 
-        return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        const bool engineStarted = initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        if (engineStarted) {
+            Serial.println("[OutdoorSecurityLightController] Ready.");
+        } else {
+            rollbackSensorRegistrations();
+        }
+        return engineStarted;
     }
 
     /**
@@ -127,30 +136,40 @@ public:
         switch (event.identifier) {
             case DigitalLightIntensitySensor::LIGHT_ABSENT_EVENT_IDENTIFIER:
                 isDark = true;
+                Serial.printf("[OutdoorSecurityLightController] Ambient light: %.1f lux (dark).\n",
+                              lightSensor.getIlluminanceInLux());
                 break;
             case DigitalLightIntensitySensor::LIGHT_DETECTED_EVENT_IDENTIFIER:
                 isDark = false;
+                Serial.printf("[OutdoorSecurityLightController] Ambient light: %.1f lux (bright).\n",
+                              lightSensor.getIlluminanceInLux());
                 break;
             case PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER:
                 isMotionPresent = true;
+                Serial.println("[OutdoorSecurityLightController] Motion detected.");
                 break;
             case PassiveInfraredSensor::MOTION_STOPPED_EVENT_IDENTIFIER:
                 isMotionPresent = false;
+                Serial.println("[OutdoorSecurityLightController] Motion stopped.");
                 break;
             case Sensor::SENSOR_FAULT_EVENT_IDENTIFIER:
                 // React to sensor fault by tracking which sensor failed
                 if (event.sourceId == LIGHT_SENSOR_SOURCE_ID) {
                     lightSensorFaulted = true;
+                    Serial.println("[OutdoorSecurityLightController] BH1750 sensor faulted.");
                 } else if (event.sourceId == MOTION_SENSOR_PIN) {
                     motionSensorFaulted = true;
+                    Serial.println("[OutdoorSecurityLightController] PIR sensor faulted.");
                 }
                 break;
             case Sensor::SENSOR_RECOVERED_EVENT_IDENTIFIER:
                 // React to sensor recovery by clearing fault state
                 if (event.sourceId == LIGHT_SENSOR_SOURCE_ID) {
                     lightSensorFaulted = false;
+                    Serial.println("[OutdoorSecurityLightController] BH1750 sensor recovered.");
                 } else if (event.sourceId == MOTION_SENSOR_PIN) {
                     motionSensorFaulted = false;
+                    Serial.println("[OutdoorSecurityLightController] PIR sensor recovered.");
                 }
                 break;
             default:
@@ -163,6 +182,7 @@ public:
 static OutdoorSecurityLightController* outdoorSecurityApplication = nullptr;
 
 void setup() {
+    Serial.begin(115200);
     Device::setFirmwareVersion("OSL-101 FW 1.0.0");
     outdoorSecurityApplication = new OutdoorSecurityLightController();
     if (!outdoorSecurityApplication->start()) {

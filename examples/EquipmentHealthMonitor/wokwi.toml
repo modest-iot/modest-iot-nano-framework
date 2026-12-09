@@ -1,0 +1,4 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/EquipmentHealthMonitor.ino.bin"
+elf = "build/wokwi/EquipmentHealthMonitor.ino.elf"

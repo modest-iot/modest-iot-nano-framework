@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "author": "Modest IoT Nano Framework",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 75, "left": 0, "attrs": {} },
+    { "type": "wokwi-resistor", "id": "red-resistor", "top": 160, "left": 420, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "green-resistor", "top": 255, "left": 420, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "blue-resistor", "top": 350, "left": 420, "attrs": { "value": "220" } },
+    { "type": "wokwi-rgb-led", "id": "rgb", "top": 250, "left": 585, "attrs": { "common": "cathode" } }
+  ],
+  "connections": [
+    [ "esp:D25", "red-resistor:1", "red", [] ],
+    [ "red-resistor:2", "rgb:R", "red", [] ],
+    [ "esp:D26", "green-resistor:1", "green", [] ],
+    [ "green-resistor:2", "rgb:G", "green", [] ],
+    [ "esp:D27", "blue-resistor:1", "blue", [] ],
+    [ "blue-resistor:2", "rgb:B", "blue", [] ],
+    [ "rgb:COM", "esp:GND.2", "black", [] ],
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

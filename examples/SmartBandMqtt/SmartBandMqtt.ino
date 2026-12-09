@@ -3,8 +3,8 @@
  * @brief Wearable fitness band that monitors heart rate and ambient climate, publishing via MQTT.
  *
  * Combines a PulseSensor for heart rate, a DHT22 for temperature/humidity, and a Button
- * for user interaction. All readings are packaged into a TelemetryPackage and published
- * over MQTT to a cloud broker. Demonstrates the full telemetry pipeline from sensor to cloud.
+ * for user interaction. Valid readings can be packaged into a TelemetryPackage and published
+ * over MQTT when Wi-Fi credentials and a broker configuration are provided.
  *
  * @par Modest IoT Nano Framework aspects illustrated:
  * - `Device` base class with async engine and MQTT gateway integration
@@ -73,14 +73,21 @@ public:
 /** @name Application Mediator Implementation */
 //@{
 
+static constexpr uint8_t ASYNC_ENGINE_QUEUE_DEPTH = 10;
+
 class SmartBandDevice : public Device {
     private:
     PulseSensor heartRateSensor;
     DhtSensor ambientClimateSensor;
-    Button userActionButton; // Clean polled button integration
-    MqttGatewayClient& gatewayClient;
+    Button userActionButton;
+    MqttGatewayClient* gatewayClient;
 
     void packageAndQueueTelemetrySnapshot() {
+        if (gatewayClient == nullptr || heartRateSensor.getBeatsPerMinute() <= 0 ||
+            !ambientClimateSensor.hasValidReading()) {
+            return;
+        }
+
         auto packet = std::make_unique<SmartBandTelemetryPackage>(
             heartRateSensor.getBeatsPerMinute(),
             ambientClimateSensor.getTemperatureInCelsius(),
@@ -89,19 +96,46 @@ class SmartBandDevice : public Device {
         enqueueTelemetryPayload(std::move(packet));
     }
 
+    void logHeartRateReading() const {
+        Serial.printf("[SmartBand Sensor] Heart rate updated: %d BPM (ADC %d).\n",
+                      heartRateSensor.getBeatsPerMinute(), heartRateSensor.getRawSignalValue());
+    }
+
+    void logClimateReading() const {
+        Serial.printf("[SmartBand Sensor] Climate updated: %.1f C, %.1f%% humidity.\n",
+                      ambientClimateSensor.getTemperatureInCelsius(),
+                      ambientClimateSensor.getRelativeHumidityInPercentage());
+    }
+
+    void handleSensorDataEvent(const Event& event) {
+        if (event.sourceId == heartRateSensor.getPin()) {
+            logHeartRateReading();
+        } else if (event.sourceId == ambientClimateSensor.getPin()) {
+            logClimateReading();
+        }
+
+        packageAndQueueTelemetrySnapshot();
+    }
+
+    void handleButtonPressedEvent() const {
+        Serial.println("[SmartBand UI] Action button click registered safely out of ISR!");
+    }
+
     protected:
     void processQueuedTelemetryData(const TelemetryPackage* rawQueueItemPayload) const override {
-        if (rawQueueItemPayload != nullptr) {
-            gatewayClient.sendTelemetryRecord(*rawQueueItemPayload);
+        if (rawQueueItemPayload != nullptr && gatewayClient != nullptr) {
+            gatewayClient->sendTelemetryRecord(*rawQueueItemPayload);
         }
     }
 
     void maintainNetworkServices() const override {
-        gatewayClient.service();
+        if (gatewayClient != nullptr) {
+            gatewayClient->service();
+        }
     }
 
     public:
-    SmartBandDevice(int pulsePin, int climatePin, int buttonPin, MqttGatewayClient& client,
+    SmartBandDevice(int pulsePin, int climatePin, int buttonPin, MqttGatewayClient* client,
     unsigned long samplingIntervalInMilliseconds, uint8_t timerGroupIndex = 0)
     : Device(samplingIntervalInMilliseconds, timerGroupIndex),
     heartRateSensor(pulsePin, nullptr),
@@ -112,19 +146,30 @@ class SmartBandDevice : public Device {
         heartRateSensor.setHandler(this);
         ambientClimateSensor.setHandler(this);
         userActionButton.setHandler(this);
+    }
 
-        // Sensors are registered for periodic polling; the button uses interrupt-driven mode
-        // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
-        // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&heartRateSensor,       Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        appendSensorToScheduler(&ambientClimateSensor,  Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        appendSensorToTriggeringScheduler(&userActionButton,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          FALLING);
+    bool start() {
+        // Register each input before engine startup so failures cannot leave a partial device.
+        const bool pulseSensorRegistered = appendSensorToScheduler(
+            &heartRateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        const bool climateSensorRegistered = appendSensorToScheduler(
+            &ambientClimateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        const bool buttonRegistered = appendSensorToTriggeringScheduler(
+            &userActionButton, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
 
-        if (!initializeAsynchronousEngine(10)) {
-            return;
+        if (!pulseSensorRegistered || !climateSensorRegistered || !buttonRegistered) {
+            rollbackSensorRegistrations();
+            Serial.println("[SmartBand] Sensor scheduler registration failed.");
+            return false;
         }
+
+        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            rollbackSensorRegistrations();
+            Serial.println("[SmartBand] Asynchronous engine startup failed.");
+            return false;
+        }
+
+        return true;
     }
 
     ~SmartBandDevice() override {
@@ -138,10 +183,9 @@ class SmartBandDevice : public Device {
      */
     void on(Event event) override {
         if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
-            packageAndQueueTelemetrySnapshot();
-        }
-        else if (event.identifier == Button::BUTTON_PRESSED_EVENT_IDENTIFIER) {
-            Serial.println("[SmartBand UI] Action button click registered safely out of ISR!");
+            handleSensorDataEvent(event);
+        } else if (event.identifier == Button::BUTTON_PRESSED_EVENT_IDENTIFIER) {
+            handleButtonPressedEvent();
         }
     }
 
@@ -168,7 +212,7 @@ static const char* MQTT_BROKER_IP            = "192.168.1.200";
 static const uint16_t MQTT_BROKER_PORT       = 1883;
 static const char* MQTT_PUBLISH_TOPIC        = "nodes/smartband/vitals";
 
-static const unsigned long TELEMETRY_POLLING_INTERVAL_IN_MILLISECONDS = 1000;
+static const unsigned long PULSE_SENSOR_SAMPLING_INTERVAL_IN_MILLISECONDS = 20;
 static const uint8_t HARDWARE_TIMER_CHANNEL_INDEX = 0;
 
 /** @brief Serial communication baud rate. */
@@ -185,37 +229,44 @@ void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
     Device::setFirmwareVersion("SBM-606 FW 1.0.0");
 
-    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0') {
-        Serial.println("[SmartBand] Configure Wi-Fi credentials in local secrets.h; do not commit it.");
-        return;
+    const bool mqttCredentialsConfigured = WIRELESS_SSID[0] != '\0' && WIRELESS_PASSWORD[0] != '\0';
+    if (mqttCredentialsConfigured) {
+        transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
+        gatewayClient = new MqttGatewayClient(
+            *transportDriver,
+            transportDriver->getNetworkSocket(),
+            MQTT_BROKER_IP,
+            MQTT_BROKER_PORT,
+            MQTT_PUBLISH_TOPIC,
+            "SmartBand_Wrist_01"
+        );
+    } else {
+        Serial.println("[SmartBand] Wi-Fi credentials are empty; running local sensors without MQTT.");
     }
-
-    transportDriver = new WiFiConnectivityDriver(WIRELESS_SSID, WIRELESS_PASSWORD);
-
-    gatewayClient = new MqttGatewayClient(
-    *transportDriver,
-    transportDriver->getNetworkSocket(),
-        MQTT_BROKER_IP,
-        MQTT_BROKER_PORT,
-        MQTT_PUBLISH_TOPIC,
-        "SmartBand_Wrist_01"
-    );
 
     smartBandApplication = new SmartBandDevice(
         BIOLOGICAL_PULSE_ANALOG_PIN,
         CLIMATE_ONE_WIRE_BUS_PIN,
         USER_INTERFACE_BUTTON_PIN,
-        *gatewayClient,
-        TELEMETRY_POLLING_INTERVAL_IN_MILLISECONDS,
+        gatewayClient,
+        PULSE_SENSOR_SAMPLING_INTERVAL_IN_MILLISECONDS,
         HARDWARE_TIMER_CHANNEL_INDEX
     );
 
-    if (!smartBandApplication->isAsynchronousEngineStarted()) {
-        Serial.println("[SmartBand] Engine startup failed; telemetry was not started.");
+    if (!smartBandApplication->start()) {
+        Serial.println("[SmartBand] Startup failed; local sensor processing is inactive.");
+        delete smartBandApplication;
+        smartBandApplication = nullptr;
+        delete gatewayClient;
+        gatewayClient = nullptr;
+        delete transportDriver;
+        transportDriver = nullptr;
         return;
     }
 
-    Serial.println("[SmartBand Core] Thread execution loop online. Architecture finalized.");
+    Serial.println(gatewayClient == nullptr
+        ? "[SmartBand] Sensor application ready; MQTT disabled."
+        : "[SmartBand] Sensor application ready; MQTT enabled.");
 }
 
 void loop() {

@@ -134,13 +134,14 @@ public:
     /**
      * @brief Returns the response body from the last HTTP request.
      * @return Null-terminated response body, or nullptr if no response was received.
-     *         The buffer is overwritten on each request; copy the data if it must persist.
+     *         Only the prefix fitting the fixed internal buffer is retained. The buffer
+     *         is overwritten on each request; copy the data if it must persist.
      */
     [[nodiscard]] const char* getResponseBody() const;
 
     /**
      * @brief Returns the size of the response body from the last HTTP request.
-     * @return Response body length in bytes, or 0 if no response was received.
+     * @return Retained response prefix length in bytes, or 0 if no response was received.
      */
     [[nodiscard]] size_t getResponseBodyLength() const;
 

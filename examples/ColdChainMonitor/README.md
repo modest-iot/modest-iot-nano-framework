@@ -2,6 +2,12 @@
 
 This example monitors a refrigerated cargo bay using a door switch, PIR motion sensor, HX711 load cell, DHT22, cooler relay, buzzer, and status LED. Its event aggregator demonstrates conditional empty-bay energy saving, active cargo handling, and an unauthorized-access alarm.
 
+## Framework capabilities and adaptation ideas
+
+**Capabilities illustrated:** `EventAggregator` combines sensor events and cargo conditions over time before the `Device` applies cooler and alarm actions. It shows how multiple sensor types can feed a single application policy instead of making each sensor control an actuator independently.
+
+**Applying these patterns:** Model your equipment’s operational states and the sensor conditions that should cause transitions, then use an aggregator or rules to coordinate them. Calibrate each sensor against the real installation and define safe output behavior for faults; the Wokwi load calibration is simulator-specific.
+
 ## Wokwi
 
 The circuit in `diagram.json` uses Wokwi's 50 kg HX711, PIR, relay, buzzer, and LED parts, plus a custom `DoorWindowSensor` chip because Wokwi does not provide a dedicated reed-contact sensor part. The chip exposes a `Door open` control (`0` = closed, `1` = open) and drives GPIO32 LOW or HIGH accordingly; the scenario uses this control to test both transitions. This models the framework sensor's digital logic, not the physical reed contact itself. The sketch calibration maps the simulator's 0–21,000 raw range to 0–50,000 g, so a `load` control value of 19.3 kg should report 19,300 g. The PIR output is connected directly to GPIO18. Wokwi's PIR is triggered interactively and is not exposed as an automation-scenario control, so motion-dependent behavior must be tested by triggering the PIR manually in the simulator. The DHT22 part is included, but the scenario does not validate temperature readings.

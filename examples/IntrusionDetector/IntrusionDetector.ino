@@ -40,11 +40,11 @@
  * @code
  * [IntrusionDetector] Pattern registered: motion + door within 10s → intrusion alert (400)
  * [IntrusionDetector] Pattern registered: leak + door within 30s → leak near entry (401)
- * [IntrusionDetector] Motion detected.
- * [IntrusionDetector] Door opened.
- * [IntrusionDetector] *** INTRUSION ALERT: Motion + door opened within 10s! ***
- * [IntrusionDetector] Buzzer alert triggered.
- * [IntrusionDetector] Alert LED toggled.
+ * [IntrusionDetector] EVENT=motion-detected
+ * [IntrusionDetector] EVENT=door-opened
+ * [IntrusionDetector] ALERT=intrusion
+ * [IntrusionDetector] ACTUATOR=buzzer-tone-started.
+ * [IntrusionDetector] ACTUATOR=alert-led-on.
  * @endcode
  *
  * @date 2026-11-20
@@ -70,19 +70,23 @@ static const int ASYNC_ENGINE_QUEUE_DEPTH = 5;
 /** @brief GPIO pin for the PIR motion sensor. */
 static const int PIR_SENSOR_PIN = 18;
 /** @brief GPIO pin for the door/window sensor. */
-static const int DOOR_WINDOW_SENSOR_PIN = 5;
+static const int DOOR_WINDOW_SENSOR_PIN = 19;
 /** @brief GPIO pin for the water leak sensor. */
 static const int WATER_LEAK_SENSOR_PIN = 4;
 /** @brief GPIO pin for the buzzer actuator. */
 static const int BUZZER_PIN = 25;
 /** @brief GPIO pin for the alert LED. */
-static const int ALERT_LED_PIN = 2;
+static const int ALERT_LED_PIN = 26;
 //@} // GPIO Pin Assignments
 
 /** @name Device Configuration */
 //@{
 /** @brief Firmware version string for this device. */
 static const char* INTRUSION_DETECTOR_FIRMWARE_VERSION = "ID-100 FW 1.0.0";
+/** @brief Frequency used for both local alarm patterns (Hz). */
+static const int ALARM_TONE_FREQUENCY_IN_HERTZ = 2000;
+/** @brief Duration of each local alarm tone (ms). */
+static const unsigned long ALARM_TONE_DURATION_IN_MILLISECONDS = 1000;
 //@} // Device Configuration
 
 /** @name Serial Output Configuration */
@@ -94,6 +98,14 @@ static const char* INTRUSION_DETECTOR_LOG_PREFIX = "[IntrusionDetector]";
 /** @brief Delay in the main loop when no work is pending. */
 static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 //@} // Serial Output Configuration
+
+/**
+ * @brief Writes a prefixed diagnostic message to the serial console.
+ * @param message Message text without the example log prefix.
+ */
+static void logIntrusionDetectorMessage(const char* message) {
+    Serial.println((String(INTRUSION_DETECTOR_LOG_PREFIX) + " " + message).c_str());
+}
 
 /** @name Composite Event Identifiers */
 //@{
@@ -137,6 +149,18 @@ private:
 
     /// @brief The event aggregator that matches composite patterns.
     EventAggregator aggregator;
+
+    /**
+     * @brief Starts the configured tone and reports the software command result.
+     */
+    void triggerBuzzerAlarm() {
+        buzzer.handle(Buzzer::PLAY_TONE_COMMAND);
+        if (buzzer.isActive()) {
+            logIntrusionDetectorMessage("ACTUATOR=buzzer-tone-started.");
+        } else {
+            logIntrusionDetectorMessage("ACTUATOR=buzzer-tone-rejected.");
+        }
+    }
 
     /**
      * @brief Registers the Intrusion Alert standard pattern.
@@ -187,15 +211,24 @@ public:
         , buzzer(buzzerPin, this)
         , alertLed(ledPin, false, this)
     {
+        buzzer.setTone(ALARM_TONE_FREQUENCY_IN_HERTZ, ALARM_TONE_DURATION_IN_MILLISECONDS);
+        Serial.println((String(INTRUSION_DETECTOR_LOG_PREFIX) + " Buzzer tone configured: " +
+            ALARM_TONE_FREQUENCY_IN_HERTZ + "Hz, " +
+            ALARM_TONE_DURATION_IN_MILLISECONDS + "ms.").c_str());
+
         // Register all sensors with interrupt-driven operation (CHANGE edge)
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToTriggeringScheduler(
-            &pirSensor, PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
-            &doorWindowSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
-            &waterLeakSensor, WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, CHANGE);
+        if (appendSensorToTriggeringScheduler(
+                &pirSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(
+                &doorWindowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(
+                &waterLeakSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0) {
+            rollbackSensorRegistrations();
+            Serial.println("[IntrusionDetector] Required sensor interrupt registration failed.");
+            return;
+        }
 
         // Configure the EventAggregator to send composite events to this Device
         aggregator.setOutputHandler(this);
@@ -228,36 +261,55 @@ public:
     }
 
     /**
-     * @brief Handles composite events from the EventAggregator.
+     * @brief Handles forwarded sensor events and composites from the EventAggregator.
      *
-     * The EventAggregator intercepts all sensor events and checks them against
-     * registered patterns. When a pattern matches, it emits a composite event
-     * to this handler. Individual sensor events are NOT received here because
-     * the sensors' parent handler is set to the aggregator, not the Device.
+     * The EventAggregator forwards each sensor event here, then emits a composite
+     * event through the same handler when a registered pattern matches.
      *
-     * @param event The composite event context payload.
+     * @param event The sensor or composite event context payload.
      * @runs_on{sampler}
      */
     void on(Event event) override {
         switch (event.identifier) {
+            case PassiveInfraredSensor::MOTION_DETECTED_EVENT_IDENTIFIER:
+                logIntrusionDetectorMessage("EVENT=motion-detected");
+                break;
+
+            case PassiveInfraredSensor::MOTION_STOPPED_EVENT_IDENTIFIER:
+                logIntrusionDetectorMessage("EVENT=motion-stopped");
+                break;
+
+            case DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER:
+                logIntrusionDetectorMessage("EVENT=door-opened");
+                break;
+
+            case DoorWindowSensor::DOOR_CLOSED_EVENT_IDENTIFIER:
+                logIntrusionDetectorMessage("EVENT=door-closed");
+                break;
+
+            case WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER:
+                logIntrusionDetectorMessage("EVENT=leak-detected");
+                break;
+
+            case WaterLeakSensor::WATER_LEAK_CLEARED_EVENT_IDENTIFIER:
+                logIntrusionDetectorMessage("EVENT=leak-cleared");
+                break;
+
             case COMPOSITE_INTRUSION_ALERT:
-                Serial.println((String(INTRUSION_DETECTOR_LOG_PREFIX) +
-                    " *** INTRUSION ALERT: Motion + door opened within " +
-                    INTRUSION_TIME_WINDOW_SECONDS + "s! ***").c_str());
-                buzzer.handle(Buzzer::PLAY_TONE_COMMAND);
-                alertLed.handle(Led::TOGGLE_LED_COMMAND);
+                logIntrusionDetectorMessage("ALERT=intrusion");
+                triggerBuzzerAlarm();
+                alertLed.handle(Led::TURN_ON_COMMAND);
+                logIntrusionDetectorMessage(alertLed.isActive()
+                    ? "ACTUATOR=alert-led-on."
+                    : "ACTUATOR=alert-led-command-failed.");
                 break;
 
             case COMPOSITE_LEAK_NEAR_ENTRY:
-                Serial.println((String(INTRUSION_DETECTOR_LOG_PREFIX) +
-                    " *** LEAK NEAR ENTRY: Water leak + door opened within " +
-                    LEAK_NEAR_ENTRY_TIME_WINDOW_SECONDS + "s! ***").c_str());
-                buzzer.handle(Buzzer::PLAY_TONE_COMMAND);
+                logIntrusionDetectorMessage("ALERT=leak-near-entry");
+                triggerBuzzerAlarm();
                 break;
 
             default:
-                // Individual sensor events may also arrive if the aggregator
-                // does not consume them; ignore them in this demo.
                 break;
         }
     }
@@ -281,7 +333,7 @@ void setup() {
         return;
     }
 
-    Serial.println((String(INTRUSION_DETECTOR_LOG_PREFIX) + " Composite event monitoring active.").c_str());
+    Serial.println((String(INTRUSION_DETECTOR_LOG_PREFIX) + " Ready.").c_str());
 }
 
 void loop() {

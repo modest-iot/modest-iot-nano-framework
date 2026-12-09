@@ -1,0 +1,43 @@
+name: Crop Monitoring Station staggered sensor inputs
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - set-control:
+      part-id: soil
+      name: outputVoltage
+      value: 0
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 24
+  - set-control:
+      part-id: dht
+      name: humidity
+      value: 45
+  - set-control:
+      part-id: light
+      name: lux
+      value: 5
+  - wait-serial: "[CropMonitoringStation] Starting..."
+  - wait-serial: "SENSOR=soil-moisture rawAdc=0"
+  - wait-serial: "SENSOR=air temperature=24.0C humidity=45.0%"
+  - wait-serial: "SENSOR=light classification=dark illuminance=5.0Lux"
+  - set-control:
+      part-id: soil
+      name: outputVoltage
+      value: 3.3
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 31
+  - set-control:
+      part-id: dht
+      name: humidity
+      value: 70
+  - set-control:
+      part-id: light
+      name: lux
+      value: 200
+  - wait-serial: "SENSOR=soil-moisture rawAdc=2703"
+  - wait-serial: "SENSOR=air temperature=31.0C humidity=70.0%"
+  - wait-serial: "SENSOR=light classification=bright illuminance=200.0Lux"

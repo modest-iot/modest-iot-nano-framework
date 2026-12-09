@@ -1,0 +1,162 @@
+name: PerimeterMonitor independent and overlapping PIR zones
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[PerimeterMonitor] LCD status: N:- E:- S:- W:-"
+  - wait-serial: "[PerimeterMonitor] Ready."
+
+  - set-control:
+      part-id: north-pir
+      name: motion
+      value: 1
+  - wait-serial: "[PerimeterMonitor] North zone motion detected."
+  - expect-pin:
+      part-id: esp
+      name: D4
+      value: 1
+  - wait-serial: "[PerimeterMonitor] LCD status: N:M E:- S:- W:-"
+  - expect-pin:
+      part-id: esp
+      pin: D25
+      value: 1
+  - expect-pin:
+      part-id: esp
+      pin: D19
+      value: 0
+
+  - set-control:
+      part-id: east-pir
+      name: motion
+      value: 1
+  - wait-serial: "[PerimeterMonitor] East zone motion detected."
+  - expect-pin:
+      part-id: esp
+      name: D18
+      value: 1
+  - wait-serial: "[PerimeterMonitor] LCD status: N:M E:M S:- W:-"
+  - expect-pin:
+      part-id: esp
+      pin: D25
+      value: 1
+  - expect-pin:
+      part-id: esp
+      pin: D19
+      value: 1
+
+  - set-control:
+      part-id: north-pir
+      name: motion
+      value: 0
+  - wait-serial: "[PerimeterMonitor] North zone motion stopped."
+  - expect-pin:
+      part-id: esp
+      name: D4
+      value: 0
+  - wait-serial: "[PerimeterMonitor] LCD status: N:- E:M S:- W:-"
+  - expect-pin:
+      part-id: esp
+      pin: D25
+      value: 0
+  - expect-pin:
+      part-id: esp
+      pin: D19
+      value: 1
+
+  - set-control:
+      part-id: south-pir
+      name: motion
+      value: 1
+  - wait-serial: "[PerimeterMonitor] South zone motion detected."
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 1
+  - wait-serial: "[PerimeterMonitor] LCD status: N:- E:M S:M W:-"
+  - expect-pin:
+      part-id: esp
+      pin: D27
+      value: 1
+
+  - set-control:
+      part-id: west-pir
+      name: motion
+      value: 1
+  - wait-serial: "[PerimeterMonitor] West zone motion detected."
+  - expect-pin:
+      part-id: esp
+      name: D32
+      value: 1
+  - wait-serial: "[PerimeterMonitor] LCD status: N:- E:M S:M W:M"
+  - expect-pin:
+      part-id: esp
+      pin: D33
+      value: 1
+
+  - set-control:
+      part-id: east-pir
+      name: motion
+      value: 0
+  - wait-serial: "[PerimeterMonitor] East zone motion stopped."
+  - expect-pin:
+      part-id: esp
+      name: D18
+      value: 0
+  - wait-serial: "[PerimeterMonitor] LCD status: N:- E:- S:M W:M"
+  - expect-pin:
+      part-id: esp
+      pin: D19
+      value: 0
+  - expect-pin:
+      part-id: esp
+      pin: D27
+      value: 1
+  - expect-pin:
+      part-id: esp
+      pin: D33
+      value: 1
+
+  - set-control:
+      part-id: south-pir
+      name: motion
+      value: 0
+  - wait-serial: "[PerimeterMonitor] South zone motion stopped."
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - wait-serial: "[PerimeterMonitor] LCD status: N:- E:- S:- W:M"
+  - expect-pin:
+      part-id: esp
+      pin: D27
+      value: 0
+  - expect-pin:
+      part-id: esp
+      pin: D33
+      value: 1
+
+  - set-control:
+      part-id: west-pir
+      name: motion
+      value: 0
+  - wait-serial: "[PerimeterMonitor] West zone motion stopped."
+  - expect-pin:
+      part-id: esp
+      name: D32
+      value: 0
+  - wait-serial: "[PerimeterMonitor] LCD status: N:- E:- S:- W:-"
+  - expect-pin:
+      part-id: esp
+      pin: D25
+      value: 0
+  - expect-pin:
+      part-id: esp
+      pin: D19
+      value: 0
+  - expect-pin:
+      part-id: esp
+      pin: D27
+      value: 0
+  - expect-pin:
+      part-id: esp
+      pin: D33
+      value: 0

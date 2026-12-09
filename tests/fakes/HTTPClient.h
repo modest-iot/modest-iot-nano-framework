@@ -3,6 +3,7 @@
 
 #include <time.h>
 #include "Client.h"
+#include "Stream.h"
 #include "WiFi.h"
 #include <cstdint>
 #include <string>
@@ -37,6 +38,9 @@ public:
     static inline std::string lastAuthorizationHeader = "";
     static inline int32_t lastConnectTimeoutMilliseconds = 0;
     static inline uint16_t lastResponseTimeoutMilliseconds = 0;
+    static inline int writeToStreamCallCount = 0;
+    static inline int getStringCallCount = 0;
+    static inline size_t responseBytesStreamed = 0;
 
     static void resetMockState() {
         beginCount = 0;
@@ -58,6 +62,9 @@ public:
         lastAuthorizationHeader.clear();
         lastConnectTimeoutMilliseconds = 0;
         lastResponseTimeoutMilliseconds = 0;
+        writeToStreamCallCount = 0;
+        getStringCallCount = 0;
+        responseBytesStreamed = 0;
     }
 
     static void simulateSuccessResponse(int statusCode = 200, const std::string& body = "") {
@@ -126,6 +133,7 @@ public:
         getCount++;
         lastMethod = "GET";
         responseStatusCode = simulateSuccess ? customStatusCode : 0;
+        responseBody = customResponse;
         return responseStatusCode;
     }
 
@@ -173,7 +181,18 @@ public:
     }
 
     String getString() {
+        getStringCallCount++;
         return String(responseBody.c_str());
+    }
+
+    int writeToStream(Stream* stream) {
+        if (stream == nullptr) {
+            return -1;
+        }
+        writeToStreamCallCount++;
+        const auto* responseBytes = reinterpret_cast<const uint8_t*>(responseBody.data());
+        responseBytesStreamed = responseBody.size();
+        return static_cast<int>(stream->write(responseBytes, responseBody.size()));
     }
 };
 

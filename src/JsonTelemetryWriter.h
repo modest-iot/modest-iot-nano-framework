@@ -61,6 +61,7 @@ public:
      * @brief Writes a floating-point field.
      * @param name The field name.
      * @param value The field value.
+     * @note Non-finite values invalidate the serialization.
      */
     void field(const char* name, float value) override;
 
@@ -82,7 +83,7 @@ public:
      * @brief Finalizes the JSON object by closing the brace.
      *
      * Must be called after all field() calls to produce valid JSON.
-     * No further fields may be added after finalize().
+     * Repeated calls and field writes after finalization have no effect.
      */
     void finalize();
 
@@ -94,8 +95,8 @@ public:
     [[nodiscard]] const char* getString() const;
 
     /**
-     * @brief Checks whether a buffer overflow occurred during serialization.
-     * @return True if the buffer was full and serialization stopped.
+     * @brief Checks whether serialization failed.
+     * @return True if the buffer was insufficient or an invalid numeric value was provided.
      */
     [[nodiscard]] bool hasOverflow() const;
 
@@ -103,7 +104,7 @@ private:
     char buffer[JSON_TELEMETRY_BUFFER_SIZE]; ///< Fixed-size serialization buffer.
     size_t position = 0; ///< Current write position in the buffer.
     bool firstField = true; ///< True if no fields have been written yet.
-    bool overflow = false; ///< True if the buffer was full during serialization.
+    bool overflow = false; ///< True if serialization failed due to capacity or invalid input.
     bool finalized = false; ///< True if finalize() has been called.
 
     /**
@@ -128,7 +129,7 @@ private:
     /**
      * @brief Writes the field name with quotes and colon.
      * @param name The field name.
-     * @return False if buffer overflow occurred.
+     * @return False if serialization has overflowed or has been finalized.
      */
     bool writeFieldName(const char* name);
 };

@@ -33,6 +33,10 @@ namespace ExampleSecrets {
 static const char WIFI_SSID[] = "";
 static const char WIFI_PASSWORD[] = "";
 static const char MQTT_BROKER_CA_CERTIFICATE[] = "";
+static const char MQTT_BROKER_HOST[] = "";
+static const uint16_t MQTT_BROKER_PORT = 0;
+static const char MQTT_PUBLISH_TOPIC[] = "";
+static const char MQTT_CLIENT_IDENTIFIER[] = "";
 }
 #endif
 
@@ -95,10 +99,17 @@ class MqttTlsDevice : public Device {
     }
 
     protected:
-    void processQueuedTelemetryData(const TelemetryPackage* rawQueueItemPayload) const override {
-        if (rawQueueItemPayload != nullptr) {
-            gatewayClient.sendTelemetryRecord(*rawQueueItemPayload);
+    DeliveryDisposition dispatchQueuedTelemetryData(
+        const TelemetryPackage* rawQueueItemPayload) const override {
+        if (rawQueueItemPayload == nullptr) {
+            return DeliveryDisposition::PermanentFailure;
         }
+        const DeliveryDisposition disposition =
+            gatewayClient.sendTelemetryRecordWithDisposition(*rawQueueItemPayload);
+        if (disposition == DeliveryDisposition::Delivered) {
+            Serial.println("[MqttTlsDevice] MQTT telemetry delivered.");
+        }
+        return disposition;
     }
 
     void maintainNetworkServices() const override {
@@ -129,7 +140,10 @@ class MqttTlsDevice : public Device {
 
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&environmentalSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendSensorToScheduler(&environmentalSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[MqttTlsDevice] Failed to register the BME280 sensor with the sampler.");
+            return false;
+        }
 
         return initializeAsynchronousEngine(MQTT_TLS_SAMPLER_QUEUE_LENGTH);
     }
@@ -145,6 +159,11 @@ class MqttTlsDevice : public Device {
      */
     void on(Event event) override {
         if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
+            Serial.printf(
+                "[MqttTlsDevice] BME280 sample: temperature=%.2fC humidity=%.2f%% pressure=%.2fhPa\n",
+                environmentalSensor.getTemperatureInCelsius(),
+                environmentalSensor.getHumidityInPercentage(),
+                environmentalSensor.getPressureInHectopascals());
             packageAndQueueTelemetrySnapshot();
         }
     }
@@ -160,18 +179,18 @@ static const int ENVIRONMENTAL_SENSOR_I2C_PIN = 21;
 
 static const char* WIRELESS_SSID              = ExampleSecrets::WIFI_SSID;
 static const char* WIRELESS_PASSWORD          = ExampleSecrets::WIFI_PASSWORD;
-
-/** @brief MQTT broker address supporting TLS (e.g., test.mosquitto.org). */
-static const char* MQTT_BROKER_IP             = "test.mosquitto.org";
 static const char* MQTT_BROKER_CA_CERTIFICATE = ExampleSecrets::MQTT_BROKER_CA_CERTIFICATE;
-
-/** @brief Standard MQTT over TLS port. */
-static const uint16_t MQTT_TLS_PORT           = 8883;
-
-static const char* MQTT_PUBLISH_TOPIC         = "nodes/environmental/tls-telemetry";
+static const char* MQTT_BROKER_HOST           = ExampleSecrets::MQTT_BROKER_HOST;
+static const uint16_t MQTT_BROKER_PORT         = ExampleSecrets::MQTT_BROKER_PORT;
+static const char* MQTT_PUBLISH_TOPIC           = ExampleSecrets::MQTT_PUBLISH_TOPIC;
+static const char* MQTT_CLIENT_IDENTIFIER      = ExampleSecrets::MQTT_CLIENT_IDENTIFIER;
 
 static const unsigned long TELEMETRY_POLLING_INTERVAL_IN_MILLISECONDS = 30000;
 static const uint8_t HARDWARE_TIMER_CHANNEL_INDEX = 0;
+static const unsigned long INITIAL_WIFI_CONNECTION_TIMEOUT_IN_MILLISECONDS = 10000;
+static const char* MQTT_TLS_TIME_ZONE = "UTC0";
+static const char* MQTT_TLS_PRIMARY_NTP_SERVER = "pool.ntp.org";
+static const char* MQTT_TLS_ALTERNATIVE_NTP_SERVER = "time.google.com";
 
 /** @brief Serial communication baud rate. */
 static const unsigned long SERIAL_BAUD_RATE = 115200;
@@ -193,9 +212,10 @@ void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
     Device::setFirmwareVersion("MTL-900 FW 1.0.0");
 
-    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0' ||
+    if (WIRELESS_SSID[0] == '\0' || MQTT_BROKER_HOST[0] == '\0' || MQTT_BROKER_PORT == 0 ||
+        MQTT_PUBLISH_TOPIC[0] == '\0' || MQTT_CLIENT_IDENTIFIER[0] == '\0' ||
         strstr(MQTT_BROKER_CA_CERTIFICATE, "BEGIN CERTIFICATE") == nullptr) {
-        Serial.println("[MqttTlsDevice] Configure Wi-Fi credentials and the broker CA in local secrets.h.");
+        Serial.println("[MqttTlsDevice] Configure Wi-Fi SSID, isolated broker, unique topic/client ID, and CA in local secrets.h.");
         return;
     }
 
@@ -209,17 +229,28 @@ void setup() {
     /**
      * @brief Construct MqttGatewayClient with the TLS-encrypted socket.
      *
-     * The broker port is 8883 (MQTT over TLS) instead of 1883 (plain MQTT).
-     * All other parameters are identical to plain MQTT configuration.
+     * The configured broker port must provide MQTT over TLS; this example requires
+     * a CA-validated socket rather than the plain-MQTT transport.
      */
     gatewayClient = new MqttGatewayClient(
         *transportDriver,
         transportDriver->getNetworkSocket(),
-        MQTT_BROKER_IP,
-        MQTT_TLS_PORT,
+        MQTT_BROKER_HOST,
+        MQTT_BROKER_PORT,
         MQTT_PUBLISH_TOPIC,
-        "MqttTlsDevice_01"
+        MQTT_CLIENT_IDENTIFIER
     );
+
+    if (!transportDriver->waitForConnection(INITIAL_WIFI_CONNECTION_TIMEOUT_IN_MILLISECONDS)) {
+        Serial.println("[MqttTlsDevice] Wi-Fi is not connected yet; local sampling will start and the network worker will retry.");
+    }
+    TimeSynchronizationDriver::initialize(
+        MQTT_TLS_TIME_ZONE,
+        MQTT_TLS_PRIMARY_NTP_SERVER,
+        MQTT_TLS_ALTERNATIVE_NTP_SERVER);
+    if (!TimeSynchronizationDriver::isSynchronized()) {
+        Serial.println("[MqttTlsDevice] NTP time is not synchronized yet; CA certificate checks remain enabled while connection retries continue.");
+    }
 
     tlsApplication = new MqttTlsDevice(
         ENVIRONMENTAL_SENSOR_I2C_PIN,
@@ -229,7 +260,8 @@ void setup() {
     );
 
     if (tlsApplication->start()) {
-        Serial.println((String(MQTT_TLS_DEVICE_LOG_PREFIX) + " TLS-encrypted MQTT environmental monitor online.").c_str());
+        Serial.println((String(MQTT_TLS_DEVICE_LOG_PREFIX) +
+                        " Local sampling engine started; MQTT/TLS publishing will retry while offline.").c_str());
     } else {
         Serial.println("[MqttTlsDevice] Startup failed; telemetry sampling was not started.");
     }

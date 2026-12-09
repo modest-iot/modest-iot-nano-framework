@@ -344,8 +344,13 @@ protected:
         const DeliveryDisposition disposition = endpointReady
             ? gatewayClient.sendTelemetryRecordWithDisposition(*rawQueueItemPayload)
             : DeliveryDisposition::RetryableFailure;
-        if (disposition == DeliveryDisposition::Delivered ||
-            disposition == DeliveryDisposition::Retained ||
+        if (disposition == DeliveryDisposition::Delivered) {
+            Serial.printf("%s Telemetry POST acknowledged (HTTP %d).\n",
+                          CLIMATE_DATA_UPLOADER_LOG_PREFIX,
+                          gatewayClient.getLastResponseStatusCode());
+            return disposition;
+        }
+        if (disposition == DeliveryDisposition::Retained ||
             disposition == DeliveryDisposition::PermanentFailure) {
             return disposition;
         }
@@ -354,7 +359,7 @@ protected:
         const String failedPayload = rawQueueItemPayload->toJsonString();
         if (TelemetryBuffer::store(failedPayload)) {
             Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) +
-                            " Send failed — payload retained for offline replay.").c_str());
+                            " Send failed; payload retained for offline replay.").c_str());
             return DeliveryDisposition::Retained;
         }
 
@@ -391,7 +396,10 @@ public:
     {
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendSensorToScheduler(&climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[ClimateDataUploader] Failed to register the DHT22 sensor with the sampler.");
+            return;
+        }
 
         if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
             return;
@@ -409,6 +417,7 @@ public:
      */
     void on(Event event) override {
         if (event.identifier == Sensor::DATA_READ_EVENT_IDENTIFIER) {
+            Serial.println((String(CLIMATE_DATA_UPLOADER_LOG_PREFIX) + " DHT22 sample read.").c_str());
             packageAndQueueTelemetrySnapshot();
         }
     }
@@ -434,6 +443,7 @@ public:
                 unsigned long connectionTimeoutInMilliseconds)
     {
         if (!isAsynchronousEngineStarted()) {
+            Serial.println("[ClimateDataUploader] Sensor registration or asynchronous engine startup failed.");
             return false;
         }
         if (authenticationEndpointUrl == nullptr || strncmp(authenticationEndpointUrl, "https://", 8) != 0 ||
@@ -507,7 +517,7 @@ static ClimateDataUploader* climateUploaderApplication = nullptr;
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
 
-    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0' ||
+    if (WIRELESS_SSID[0] == '\0' ||
         strstr(API_CA_CERTIFICATE, "BEGIN CERTIFICATE") == nullptr ||
         strncmp(AUTHENTICATION_ENDPOINT_URL, "https://", 8) != 0 ||
         strncmp(TELEMETRY_ENDPOINT_URL, "https://", 8) != 0) {

@@ -218,16 +218,16 @@ bool BmeEnvironmentalSensor::readRawData(int32_t& rawTemperature, int32_t& rawPr
     uint8_t msb = data[0];
     uint8_t lsb = data[1];
     uint8_t xlsb = data[2];
-    rawTemperature = (static_cast<int32_t>(msb) << BME_RAW_DATA_SHIFT_MSB) |
-                     (static_cast<int32_t>(lsb) << BME_RAW_DATA_SHIFT_LSB) |
-                     (xlsb >> BME_RAW_DATA_SHIFT_LSB);
+    rawPressure = (static_cast<int32_t>(msb) << BME_RAW_DATA_SHIFT_MSB) |
+                  (static_cast<int32_t>(lsb) << BME_RAW_DATA_SHIFT_LSB) |
+                  (xlsb >> BME_RAW_DATA_SHIFT_LSB);
 
     msb = data[3];
     lsb = data[4];
     xlsb = data[5];
-    rawPressure = (static_cast<int32_t>(msb) << BME_RAW_DATA_SHIFT_MSB) |
-                  (static_cast<int32_t>(lsb) << BME_RAW_DATA_SHIFT_LSB) |
-                  (xlsb >> BME_RAW_DATA_SHIFT_LSB);
+    rawTemperature = (static_cast<int32_t>(msb) << BME_RAW_DATA_SHIFT_MSB) |
+                     (static_cast<int32_t>(lsb) << BME_RAW_DATA_SHIFT_LSB) |
+                     (xlsb >> BME_RAW_DATA_SHIFT_LSB);
 
     msb = data[6];
     lsb = data[7];
@@ -237,45 +237,58 @@ bool BmeEnvironmentalSensor::readRawData(int32_t& rawTemperature, int32_t& rawPr
 }
 
 float BmeEnvironmentalSensor::compensateTemperature(const int32_t rawTemperature) {
-    const float var1 = static_cast<float>(rawTemperature) / BME_TEMP_COMPENSATION_SCALE_14 -
-                       static_cast<float>(digT1) / BME_TEMP_COMPENSATION_SCALE_10;
-    const float var2 = var1 * static_cast<float>(digT2);
-    float var3 = (var1 * var1) * static_cast<float>(digT3);
-    var3 = var3 + (var2 * BME_TEMP_COMPENSATION_SCALE_14) / BME_TEMP_COMPENSATION_SCALE_10;
-    var3 = (var3 + BME_TEMP_COMPENSATION_OFFSET) / BME_TEMP_COMPENSATION_SCALE_16;
+    const float temperatureDifference =
+        static_cast<float>(rawTemperature) / BME_TEMPERATURE_LINEAR_RAW_DATA_DIVISOR -
+        static_cast<float>(digT1) / BME_TEMPERATURE_LINEAR_REFERENCE_DIVISOR;
+    const float linearTemperatureCompensation = temperatureDifference * static_cast<float>(digT2);
+    const float scaledTemperatureDifference =
+        static_cast<float>(rawTemperature) / BME_TEMPERATURE_QUADRATIC_RAW_DATA_DIVISOR -
+        static_cast<float>(digT1) / BME_TEMPERATURE_QUADRATIC_REFERENCE_DIVISOR;
+    const float quadraticTemperatureCompensation =
+        scaledTemperatureDifference * scaledTemperatureDifference * static_cast<float>(digT3);
+    const float fineTemperature = linearTemperatureCompensation + quadraticTemperatureCompensation;
 
-    // Update tFine for pressure compensation (5 Q8 format)
-    tFine = static_cast<int32_t>(var3 * BME_TEMP_TFINE_SCALE_8);
-
-    return var3;
+    tFine = static_cast<int32_t>(fineTemperature);
+    return fineTemperature / BME_TEMPERATURE_CELSIUS_CONVERSION_DIVISOR;
 }
 
 float BmeEnvironmentalSensor::compensatePressure(const int32_t rawPressure) const {
-    float var1 = static_cast<float>(tFine) / BME_PRESS_COMPENSATION_DIVISOR_2 -
-                 BME_PRESS_COMPENSATION_OFFSET;
-    float var2 = var1 * var1 * static_cast<float>(digP6) / BME_PRESS_COMPENSATION_SCALE_15;
-    var2 = var2 + var1 * static_cast<float>(digP5) * BME_PRESS_COMPENSATION_DIVISOR_2;
-    var2 = var2 / BME_PRESS_COMPENSATION_DIVISOR_4 +
-           static_cast<float>(digP4) * BME_TEMP_COMPENSATION_SCALE_16;
+    const float temperatureOffset = static_cast<float>(tFine) / BME_PRESS_COMPENSATION_DIVISOR_2 -
+                                    BME_PRESS_COMPENSATION_OFFSET;
+    float pressureOffsetCorrection =
+        temperatureOffset * temperatureOffset * static_cast<float>(digP6) /
+        BME_PRESSURE_COMPENSATION_NORMALIZATION_DIVISOR;
+    pressureOffsetCorrection += temperatureOffset * static_cast<float>(digP5) *
+                                BME_PRESS_COMPENSATION_DIVISOR_2;
+    pressureOffsetCorrection = pressureOffsetCorrection / BME_PRESS_COMPENSATION_DIVISOR_4 +
+                               static_cast<float>(digP4) * BME_PRESSURE_P4_COEFFICIENT_SCALE;
 
-    var1 = (static_cast<float>(digP3) * var1 * var1 / BME_PRESS_COMPENSATION_SCALE_17 +
-            static_cast<float>(digP2) * var1) / BME_PRESS_COMPENSATION_SCALE_19;
-    var1 = (1.0f + var1 / BME_PRESS_COMPENSATION_SCALE_15) * static_cast<float>(digP1);
+    float pressureScaleCorrection =
+        (static_cast<float>(digP3) * temperatureOffset * temperatureOffset /
+         BME_PRESSURE_P2_P3_COEFFICIENT_DIVISOR + static_cast<float>(digP2) * temperatureOffset) /
+        BME_PRESSURE_P2_P3_COEFFICIENT_DIVISOR;
+    pressureScaleCorrection =
+        (1.0f + pressureScaleCorrection / BME_PRESSURE_COMPENSATION_NORMALIZATION_DIVISOR) *
+        static_cast<float>(digP1);
 
-    if (var1 == 0.0f) {
+    if (pressureScaleCorrection == 0.0f) {
         return 0.0f;
     }
 
     float pressure = BME_PRESS_RAW_OFFSET - static_cast<float>(rawPressure);
-    pressure = (pressure - var2 / BME_PRESS_COMPENSATION_SCALE_12) *
-               BME_PRESS_SCALING_FACTOR / var1;
+    pressure = (pressure - pressureOffsetCorrection / BME_PRESSURE_OFFSET_CORRECTION_FIXED_POINT_DIVISOR) *
+               BME_PRESS_SCALING_FACTOR / pressureScaleCorrection;
 
-    float temp1 = static_cast<float>(digP9) * pressure * pressure / BME_PRESS_OVERFLOW_PROTECTION;
-    float temp2 = pressure * static_cast<float>(digP8) / BME_PRESS_COMPENSATION_SCALE_15;
-    const float temp3 = (pressure / BME_PRESS_P10_DIVISOR) * (pressure / BME_PRESS_P10_DIVISOR) *
-                        (pressure / BME_PRESS_P10_DIVISOR) * static_cast<float>(digP10) / BME_PRESS_P10_SCALE;
-    pressure = pressure + (temp1 + temp2 + temp3 +
-                           (static_cast<float>(digP7) * BME_PRESS_P7_SCALE)) / BME_PRESS_DIVISOR_16;
+    const float pressureQuadraticCorrection =
+        static_cast<float>(digP9) * pressure * pressure / BME_PRESS_OVERFLOW_PROTECTION;
+    const float pressureLinearCorrection =
+        pressure * static_cast<float>(digP8) / BME_PRESSURE_COMPENSATION_NORMALIZATION_DIVISOR;
+    const float pressureCubicCorrection =
+        (pressure / BME_PRESS_P10_DIVISOR) * (pressure / BME_PRESS_P10_DIVISOR) *
+        (pressure / BME_PRESS_P10_DIVISOR) * static_cast<float>(digP10) / BME_PRESS_P10_SCALE;
+    pressure = pressure + (pressureQuadraticCorrection + pressureLinearCorrection +
+                           pressureCubicCorrection + static_cast<float>(digP7)) /
+                          BME_PRESS_DIVISOR_16;
 
     return pressure / BME_PRESS_TO_HECTOPASCALS;
 }
@@ -283,12 +296,12 @@ float BmeEnvironmentalSensor::compensatePressure(const int32_t rawPressure) cons
 float BmeEnvironmentalSensor::compensateHumidity(const uint16_t rawHumidity) const {
     float humidity = static_cast<float>(tFine) - BME_HUMID_COMPENSATION_OFFSET;
     humidity = humidity + (static_cast<float>(rawHumidity) -
-                          (static_cast<float>(digH4) / BME_HUMID_COMPENSATION_SCALE_6 +
-                           static_cast<float>(digH5) * humidity / BME_HUMID_COMPENSATION_SCALE_14));
-    humidity = humidity * (static_cast<float>(digH2) / BME_HUMID_COMPENSATION_SCALE_16 *
-                          (1.0f + static_cast<float>(digH6) * humidity / BME_HUMID_COMPENSATION_SCALE_26 *
-                           (1.0f + static_cast<float>(digH3) * humidity / BME_HUMID_COMPENSATION_SCALE_26)));
-    humidity = humidity * (1.0f - static_cast<float>(digH1) * humidity / BME_HUMID_COMPENSATION_SCALE_19);
+                          (static_cast<float>(digH4) / BME_HUMIDITY_H4_COEFFICIENT_DIVISOR +
+                           static_cast<float>(digH5) * humidity / BME_HUMIDITY_H5_COEFFICIENT_DIVISOR));
+    humidity = humidity * (static_cast<float>(digH2) / BME_HUMIDITY_H2_COEFFICIENT_DIVISOR *
+                          (1.0f + static_cast<float>(digH6) * humidity / BME_HUMIDITY_H3_H6_COEFFICIENT_DIVISOR *
+                           (1.0f + static_cast<float>(digH3) * humidity / BME_HUMIDITY_H3_H6_COEFFICIENT_DIVISOR)));
+    humidity = humidity * (1.0f - static_cast<float>(digH1) * humidity / BME_HUMIDITY_H1_COEFFICIENT_DIVISOR);
 
     if (humidity > BME_HUMIDITY_MAX_PERCENTAGE) {
         humidity = BME_HUMIDITY_MAX_PERCENTAGE;

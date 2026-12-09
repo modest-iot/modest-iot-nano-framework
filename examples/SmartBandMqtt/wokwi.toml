@@ -1,0 +1,8 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/SmartBandMqtt.ino.bin"
+elf = "build/wokwi/SmartBandMqtt.ino.elf"
+
+[[chip]]
+name = "pulse-sensor-signal"
+binary = "chips/pulse-sensor-signal.chip.wasm"
