@@ -82,7 +82,7 @@ bool fakeLedcWriteResult = true;
 int fakeLedcDetachCalls = 0;
 
 // Mock ESP32 deep sleep API for host testing
-esp_sleep_wakeup_cause_t fakeWakeupCause = ESP_SLEEP_WAKEUP_OTHER;
+uint32_t fakeWakeupCauses = 1UL << ESP_SLEEP_WAKEUP_OTHER;
 
 // Mock attachInterrupt state
 void (*fakeInterruptHandlers[64])(void) = {};

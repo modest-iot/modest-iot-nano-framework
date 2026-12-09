@@ -525,9 +525,9 @@ enum esp_sleep_wakeup_cause_t {
     ESP_SLEEP_WAKEUP_ULP,
     ESP_SLEEP_WAKEUP_OTHER
 };
-extern esp_sleep_wakeup_cause_t fakeWakeupCause;
+extern uint32_t fakeWakeupCauses;
 inline void esp_deep_sleep_start() {}
 inline void esp_sleep_enable_timer_wakeup(uint64_t time_in_us) { (void)time_in_us; }
-inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return fakeWakeupCause; }
+inline uint32_t esp_sleep_get_wakeup_causes() { return fakeWakeupCauses; }
 
 #endif // FAKE_ARDUINO_H
