@@ -184,6 +184,13 @@ bool HttpGatewayClient::sendRequest(const HttpMethod method, const char* payload
 
 bool HttpGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPackage) {
     lastTelemetryFailurePermanent = false;
+    if (!isServiceEndpointUrlConfigured()) {
+        MODEST_LOG_E(LOG_TAG, "Cannot send HTTP request without a valid endpoint URL");
+        sendsFailedCount++;
+        lastTelemetryFailurePermanent = true;
+        return false;
+    }
+
     // Check transport capability before processing
     if (!communicationTransportDriver.canTransmit()) {
         communicationTransportDriver.connect();
@@ -223,6 +230,12 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
     clearResponseBody();
     lastResponseStatusCode = 0;
 
+    if (!isServiceEndpointUrlConfigured()) {
+        MODEST_LOG_E(LOG_TAG, "Cannot send HTTP request without a valid endpoint URL");
+        sendsFailedCount++;
+        return false;
+    }
+
     // Check transport capability before processing
     if (!communicationTransportDriver.canTransmit()) {
         communicationTransportDriver.connect();
@@ -232,8 +245,7 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
 
     // HTTPS requires the driver's certificate-validating TLS capability; never
     // silently downgrade or accept an explicitly insecure TLS socket.
-    const bool usesHttpsEndpoint = serviceEndpointUrl != nullptr &&
-                                   strncmp(serviceEndpointUrl, HTTPS_SCHEME, HTTPS_SCHEME_LENGTH) == 0;
+    const bool usesHttpsEndpoint = strncmp(serviceEndpointUrl, HTTPS_SCHEME, HTTPS_SCHEME_LENGTH) == 0;
 #if defined(ARDUINO_ARCH_ESP32)
     const bool hasConfiguredSecureSocket = secureNetworkSocket != nullptr &&
                                            secureNetworkSocket->isConfigured();
