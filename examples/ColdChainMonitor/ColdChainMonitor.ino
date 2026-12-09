@@ -331,18 +331,17 @@ public:
         // Register interrupt-driven sensors (CHANGE edge)
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToTriggeringScheduler(
-            &doorSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
-            &motionSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
-
-        // Register LoadCellAmplifier with hybrid scheduling (interrupt + periodic)
-        appendToBothSchedulers(
-            &loadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
-
-        // Register DhtSensor with periodic sampling (not event-aggregated)
-        appendSensorToScheduler(
-            &tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (appendSensorToTriggeringScheduler(
+                &doorSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(
+                &motionSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            !appendToBothSchedulers(
+                &loadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING) ||
+            !appendSensorToScheduler(
+                &tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[ColdChainMonitor] Required sensor scheduler registration failed.");
+            return;
+        }
 
         // Configure the EventAggregator to send composite events to this Device
         aggregator.setOutputHandler(this);
