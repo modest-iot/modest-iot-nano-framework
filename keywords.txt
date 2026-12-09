@@ -141,6 +141,7 @@ reportWakeReason	KEYWORD2
 # Device scheduler management
 appendSensorToScheduler	KEYWORD2
 appendSensorToTriggeringScheduler	KEYWORD2
+rollbackSensorRegistrations	KEYWORD2
 removeSensorFromTriggeringScheduler	KEYWORD2
 appendToBothSchedulers	KEYWORD2
 
