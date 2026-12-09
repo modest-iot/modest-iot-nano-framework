@@ -5,6 +5,8 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 ## [Unreleased]
 
 ### Fixed
+- **EventAggregator pattern registration**: Reject null event-identifier arrays for positive pattern sizes instead of dereferencing them; null source filters remain valid and match any source.
+- **Asynchronous engine lifecycle race**: Serialize engine startup with stop requests so a stop cannot be lost while queues, timer, and workers are being created. Timed stop waits also retain their deadline when startup holds the lifecycle lock.
 - **JsonTelemetryWriter finalization**: Make finalization idempotent and ignore field writes after the JSON object is finalized, preserving the completed payload and preventing invalid trailing data.
 - **ESP32 wake-cause lookup**: RTC restoration now checks the timer bit from `esp_sleep_get_wakeup_causes()` instead of calling the deprecated single-cause API; the host deep-sleep fake also models simultaneous wake sources.
 - **RTC fallback after deep sleep**: Framework-managed deep sleep now saves the current usable clock and programmed timer interval; a timer wake advances the restored offline timestamp by the requested whole seconds, while non-timer wakes do not guess elapsed time. RTC restoration no longer overwrites a clock that has already synchronized with NTP; the estimate remains subject to timer resolution and RTC drift.
