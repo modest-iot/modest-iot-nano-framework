@@ -236,7 +236,6 @@ public:
     BlockingNetworkDevice() : Device(100) {}
 
     void on(Event) override {}
-    void handle(Command) override {}
 
     bool startEngine() {
         return initializeAsynchronousEngine();
@@ -246,10 +245,37 @@ public:
         stopAsynchronousEngine();
     }
 
+    bool enqueueStandardTelemetryForTest() {
+        return enqueueTelemetryPayload(std::make_unique<ConcurrentTelemetryPackage>());
+    }
+
+    bool enqueueHighPriorityTelemetryForTest() {
+        return enqueueHighPriorityPayload(std::make_unique<ConcurrentTelemetryPackage>());
+    }
+
     mutable std::atomic<bool> callbackEntered{false};
     mutable std::atomic<bool> releaseCallback{false};
+    mutable std::atomic<bool> deliveryCallbackEntered{false};
+    mutable std::atomic<bool> releaseDeliveryCallback{true};
+    std::atomic<bool> samplerCallbackEntered{false};
+    std::atomic<bool> releaseSamplerCallback{true};
+
+    void handle(const Command) override {
+        samplerCallbackEntered.store(true, std::memory_order_release);
+        while (!releaseSamplerCallback.load(std::memory_order_acquire)) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+    }
 
 protected:
+    DeliveryDisposition dispatchQueuedTelemetryData(const TelemetryPackage*) const override {
+        deliveryCallbackEntered.store(true, std::memory_order_release);
+        while (!releaseDeliveryCallback.load(std::memory_order_acquire)) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+        return DeliveryDisposition::Delivered;
+    }
+
     void maintainNetworkServices() const override {
         callbackEntered.store(true, std::memory_order_release);
         while (!releaseCallback.load(std::memory_order_acquire)) {
@@ -431,6 +457,77 @@ void testShutdownWaitsForNetworkCallback() {
     assertNoAllocatedEngineResources();
 }
 
+void testTimedShutdownRetainsResourcesAndAccountsForDiscardedWork() {
+    resetFakeFreeRtosState();
+    fakeFreeRtosState.allowQueueSends = true;
+    {
+        BlockingNetworkDevice device;
+        device.releaseCallback.store(true, std::memory_order_release);
+        device.releaseDeliveryCallback.store(false, std::memory_order_release);
+        device.releaseSamplerCallback.store(false, std::memory_order_release);
+        assert(device.startEngine());
+        while (!device.callbackEntered.load(std::memory_order_acquire)) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+
+        assert(device.enqueueStandardTelemetryForTest());
+        while (!device.deliveryCallbackEntered.load(std::memory_order_acquire)) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+        assert(device.enqueueStandardTelemetryForTest());
+        assert(device.enqueueHighPriorityTelemetryForTest());
+
+        assert(device.enqueueCommand(&device, Command{42}));
+        while (!device.samplerCallbackEntered.load(std::memory_order_acquire)) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+        assert(device.enqueueCommand(&device, Command{43}));
+
+        PendingWorkSnapshot pendingTelemetry = device.getPendingWorkSnapshot();
+        assert(pendingTelemetry.standardPriorityPackets == 2);
+        assert(pendingTelemetry.highPriorityPackets == 1);
+        EngineShutdownSnapshot shutdown = device.getEngineShutdownSnapshot();
+        assert(shutdown.pendingCommands == 1);
+        assert(!shutdown.stopRequested);
+        assert(!shutdown.complete);
+
+        device.requestAsynchronousEngineStop();
+        shutdown = device.getEngineShutdownSnapshot();
+        assert(shutdown.stopRequested);
+        assert(!shutdown.complete);
+        assert(!device.isAsynchronousEngineStarted());
+        assert(!device.waitForAsynchronousEngineStop(0));
+        assert(fakeFreeRtosState.queueDeleteCalls == 0);
+        assert(fakeFreeRtosState.timerEndCalls == 1);
+
+        pendingTelemetry = device.getPendingWorkSnapshot();
+        assert(pendingTelemetry.standardPriorityPackets == 2);
+        assert(pendingTelemetry.highPriorityPackets == 1);
+        assert(device.getEngineShutdownSnapshot().pendingCommands == 1);
+        assert(!device.enqueueStandardTelemetryForTest());
+        assert(!device.enqueueHighPriorityTelemetryForTest());
+        assert(!device.enqueueCommand(&device, Command{44}));
+
+        device.releaseCallback.store(true, std::memory_order_release);
+        device.releaseDeliveryCallback.store(true, std::memory_order_release);
+        device.releaseSamplerCallback.store(true, std::memory_order_release);
+        assert(device.waitForAsynchronousEngineStop(1000));
+
+        shutdown = device.getEngineShutdownSnapshot();
+        assert(shutdown.stopRequested);
+        assert(shutdown.complete);
+        assert(shutdown.pendingCommands == 0);
+        assert(shutdown.standardTelemetryDiscarded == 1);
+        assert(shutdown.highPriorityTelemetryDiscarded == 1);
+        assert(shutdown.commandsDiscarded == 1);
+        pendingTelemetry = device.getPendingWorkSnapshot();
+        assert(pendingTelemetry.totalPackets() == 0);
+        assertNoAllocatedEngineResources();
+    }
+    joinFakeTasks();
+    resetFakeFreeRtosState();
+}
+
 void testReadinessSeparatesLocalStartupFromNetworkConnectivity() {
     resetFakeFreeRtosState();
     {
@@ -606,6 +703,7 @@ int main() {
     testReadinessSeparatesLocalStartupFromNetworkConnectivity();
     testDeliveryOutcomesRetryBackoffAndDiagnostics();
     testShutdownWaitsForNetworkCallback();
+    testTimedShutdownRetainsResourcesAndAccountsForDiscardedWork();
     testComposedDeviceStartupOrderAndPeripheralFailure();
     testConcurrentDiagnosticsAndSequenceMetadata();
     joinFakeTasks();
