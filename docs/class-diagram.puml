@@ -58,6 +58,7 @@ package "Core" #FAFAFA {
     +Slot : struct {handler, eventIdentifier, periodInTicks, ticksUntilDue}
     +SamplingScheduler(baseTickInMilliseconds : uint32_t)
     +add(handler : EventHandler*, eventIdentifier : int, periodInMilliseconds : uint32_t) : AddResult
+    +clear() : void
     +advance(elapsedTicks : uint32_t) : uint8_t
     +count() const : uint8_t
     +slotAt(index : uint8_t) const : const Slot&
@@ -377,6 +378,7 @@ package "Core" #FAFAFA {
     #appendSensorToScheduler(targetSensorInstance : EventHandler*, requestedEventIdentifier : int) : bool
     #appendSensorToScheduler(targetSensorInstance : Sensor*, requestedEventIdentifier : int) : bool
     #appendSensorToScheduler(targetSensorInstance : EventHandler*, requestedEventIdentifier : int, periodInMilliseconds : uint32_t) : bool
+    #rollbackSensorRegistrations() : bool
     #appendSensorToTriggeringScheduler(targetSensorInstance : Sensor*, requestedEventIdentifier : int, interruptMode : int) : uint32_t
     #removeSensorFromTriggeringScheduler(triggerHandle : uint32_t) : void
     #appendToBothSchedulers(targetSensorInstance : Sensor*, requestedEventIdentifier : int, interruptMode : int) : bool
