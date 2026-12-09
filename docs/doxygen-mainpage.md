@@ -64,6 +64,8 @@ The architecture diagram is `docs/class-diagram.puml`. It depicts the v2.0.0 rel
 
 Compilation and host tests are complemented by selective Wokwi automation scenarios for `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, `PipeTemperatureMonitor`, `VibrationMonitor`, `WaterFlowMonitor`, `SmartScaleDevice`, and `IndoorAirQualityDisplay`. These scenarios exercise selected, controllable integration paths and keep the sketches' runtime logic the same for simulation and physical hardware. Some paths require manual interaction or are not modeled; scenario results are simulator evidence only and do not certify wiring, electrical safety, calibration, load-cell accuracy or mounting, physical display readability, actuator movement, vibration fidelity, BME680 gas response, real flow accuracy, or network-service behavior. See each example's `README.md` and `scenario.yaml` for coverage and run instructions.
 
+This list is the **v2.0.0 release-validation baseline**. The [examples and learning guide](examples-guide.md) describes the current checkout's expanded scenario inventory and maps capabilities to example projects.
+
 ## Documentation Conventions
 
 - Header files are the source of truth for API contracts and extension points.
@@ -74,6 +76,7 @@ Compilation and host tests are complemented by selective Wokwi automation scenar
 ## User and Release Guides
 
 - [Quick start](quick-start.md) — run the `StatusIndicator` example in Wokwi or on an ESP32.
+- [Examples and learning guide](examples-guide.md) — find examples by framework capability, prerequisites, and current simulation coverage.
 - [Troubleshooting](troubleshooting.md) — diagnose common setup, connectivity, and runtime issues.
 - [Migration guide](migration.md) — review the `v1.3.0` to `v2.0.0` API and setup changes.
 - [Release process](release.md) — follow the validation and documentation checklist for a release.
