@@ -141,6 +141,14 @@ public:
         return initializeAsynchronousEngine(queueLength);
     }
 
+    void requestStopEngine() {
+        requestAsynchronousEngineStop();
+    }
+
+    bool waitForStopEngine(const uint32_t timeoutMilliseconds) {
+        return waitForAsynchronousEngineStop(timeoutMilliseconds);
+    }
+
     void stopEngine() {
         stopAsynchronousEngine();
     }
@@ -384,6 +392,73 @@ void testEngineStartupRollbackAndRetry() {
         }
         assertNoAllocatedEngineResources();
     }
+}
+
+void testStopRequestDuringStartupIsNotLost() {
+    resetFakeFreeRtosState();
+
+    std::mutex gateMutex;
+    std::condition_variable gateCondition;
+    bool queueCreationEntered = false;
+    bool releaseQueueCreation = false;
+    fakeQueueCreateHook = [&]() {
+        std::unique_lock<std::mutex> lock(gateMutex);
+        queueCreationEntered = true;
+        gateCondition.notify_all();
+        gateCondition.wait(lock, [&]() { return releaseQueueCreation; });
+    };
+
+    {
+        EngineLifecycleDevice device;
+        std::atomic<bool> startupSucceeded{false};
+        std::atomic<bool> stopRequestStarted{false};
+        std::atomic<bool> stopRequestReturned{false};
+
+        std::thread startupThread([&]() {
+            startupSucceeded.store(device.startEngine(), std::memory_order_release);
+        });
+
+        {
+            std::unique_lock<std::mutex> lock(gateMutex);
+            assert(gateCondition.wait_for(lock, std::chrono::seconds(1),
+                                          [&]() { return queueCreationEntered; }));
+        }
+        assert(!device.waitForStopEngine(10));
+
+        std::thread stopThread([&]() {
+            stopRequestStarted.store(true, std::memory_order_release);
+            device.requestStopEngine();
+            stopRequestReturned.store(true, std::memory_order_release);
+        });
+
+        while (!stopRequestStarted.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        for (int waitAttempt = 0; waitAttempt < 50; ++waitAttempt) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        const bool stopReturnedBeforeStartupCompleted =
+            stopRequestReturned.load(std::memory_order_acquire);
+        {
+            std::lock_guard<std::mutex> lock(gateMutex);
+            releaseQueueCreation = true;
+        }
+        gateCondition.notify_all();
+
+        startupThread.join();
+        stopThread.join();
+
+        assert(!stopReturnedBeforeStartupCompleted);
+        assert(startupSucceeded.load(std::memory_order_acquire));
+        assert(stopRequestReturned.load(std::memory_order_acquire));
+        assert(device.getEngineShutdownSnapshot().stopRequested);
+        assert(device.waitForStopEngine(1000));
+        assert(device.getEngineShutdownSnapshot().complete);
+    }
+
+    assertNoAllocatedEngineResources();
+    resetFakeFreeRtosState();
 }
 
 void testTogglableLedDeviceProcessesButtonReleaseEdges() {
@@ -699,6 +774,7 @@ int main() {
     std::printf("Running Device tests...\n");
     testSamplerWorkDurationAndCoalescedTicks();
     testEngineStartupRollbackAndRetry();
+    testStopRequestDuringStartupIsNotLost();
     testTogglableLedDeviceProcessesButtonReleaseEdges();
     testReadinessSeparatesLocalStartupFromNetworkConnectivity();
     testDeliveryOutcomesRetryBackoffAndDiagnostics();
