@@ -6,8 +6,6 @@ All notable changes to the Modest IoT Nano Framework will be documented in this 
 
 ## [2.1.0] - 2026-12-09
 
-> Release-candidate record; v2.1.0 has not been published. Finalize this entry only after the release gates in `docs/release.md` pass.
-
 ### Documentation
 - **Example learning resources**: Add a capability-to-example guide, document BLE NUS setup and Wokwi limits, and correct the `StatusIndicator` quick-start wiring to match its external GPIO 27 LED. Keep the ten-scenario v2.0.0 release baseline distinct from the current checkout's 27 scenarios across 26 examples.
 
