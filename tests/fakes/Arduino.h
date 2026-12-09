@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <iterator>
 #include <mutex>
 #include <string>
@@ -62,6 +63,7 @@ struct FakeFreeRtosState {
     bool failTimerBegin = false;
 };
 extern FakeFreeRtosState fakeFreeRtosState;
+extern std::function<void()> fakeQueueCreateHook;
 extern FakeQueueHandle fakeQueueHandles[64];
 extern FakeTaskHandle fakeTaskHandles[64];
 extern thread_local FakeTaskHandle* currentFakeTaskHandle;
@@ -200,6 +202,9 @@ inline BaseType_t xTaskNotifyWait(BaseType_t clearOnEntry, BaseType_t clearOnExi
     return pdTRUE;
 }
 inline QueueHandle_t xQueueCreate(std::uint32_t queueLength, std::uint32_t itemSize) {
+    if (fakeQueueCreateHook) {
+        fakeQueueCreateHook();
+    }
     const int call = ++fakeFreeRtosState.queueCreateCalls;
     if (queueLength == 0 || itemSize == 0 || call == fakeFreeRtosState.failQueueCreateAtCall) {
         return nullptr;

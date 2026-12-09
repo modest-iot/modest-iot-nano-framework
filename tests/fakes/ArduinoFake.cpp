@@ -8,6 +8,7 @@
 #include "Arduino.h"
 
 FakeFreeRtosState fakeFreeRtosState = {};
+std::function<void()> fakeQueueCreateHook;
 FakeQueueHandle fakeQueueHandles[64] = {};
 FakeTaskHandle fakeTaskHandles[64] = {};
 thread_local FakeTaskHandle* currentFakeTaskHandle = nullptr;
@@ -26,6 +27,7 @@ void joinFakeTasks() {
 void resetFakeFreeRtosState() {
     joinFakeTasks();
     fakeFreeRtosState = {};
+    fakeQueueCreateHook = {};
     fakeFreeRtosState.failQueueCreateAtCall = -1;
     fakeFreeRtosState.failTaskCreateAtCall = -1;
     for (auto& handle : fakeQueueHandles) {
