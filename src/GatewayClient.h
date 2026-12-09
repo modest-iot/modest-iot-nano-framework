@@ -21,6 +21,7 @@
  */
 enum class DeliveryDisposition : uint8_t {
     Delivered, ///< The remote transport confirmed delivery.
+    AcceptedUnconfirmed, ///< The transport accepted the send, but cannot confirm peer receipt.
     Retained, ///< A durable local store accepted responsibility for the packet.
     RetryableFailure, ///< Delivery failed temporarily; retain and retry the packet.
     PermanentFailure ///< The packet cannot be delivered and may be explicitly discarded.
@@ -50,7 +51,7 @@ constexpr uint32_t getGatewayRetryDelayInMilliseconds(const uint32_t retryAttemp
  * @ingroup gateway_module
  */
 struct GatewayStatistics {
-    uint32_t sendsSucceeded = 0; ///< Successful telemetry transmissions.
+    uint32_t sendsSucceeded = 0; ///< Successful local send attempts; remote receipt may be unconfirmed.
     uint32_t sendsFailed = 0; ///< Failed telemetry transmissions.
     uint32_t commandsRejected = 0; ///< Invalid command payloads or commands rejected by bounded admission queues.
 };
@@ -91,12 +92,14 @@ public:
     virtual bool sendTelemetryRecord(const TelemetryPackage& telemetryPackage) = 0;
 
     /**
-     * @brief Sends telemetry and reports whether it was delivered, retained, or failed.
+     * @brief Sends telemetry and reports its delivery or handoff outcome.
      * @param telemetryPackage The payload to serialize and transmit.
      * @return Delivery disposition. Legacy gateways map `false` to a retryable failure.
      *
-     * Subclasses may override this method to identify payloads that are permanently
-     * invalid. A remote acknowledgment may be ambiguous, so retrying can produce duplicates.
+     * Subclasses may report `AcceptedUnconfirmed` when the transport offers no peer receipt
+     * acknowledgment. Such a result completes the in-memory queue item without claiming
+     * remote delivery. Subclasses may also identify payloads that are permanently invalid.
+     * A remote acknowledgment may be ambiguous, so retrying can produce duplicates.
      * @runs_on{network}
      */
     virtual DeliveryDisposition sendTelemetryRecordWithDisposition(
