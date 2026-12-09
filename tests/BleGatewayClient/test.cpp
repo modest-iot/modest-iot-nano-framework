@@ -67,7 +67,8 @@ protected:
         TestTelemetryPayload payload;
         capturedLogMessages.clear();
         modest_iot::setLogSink(captureLogMessage);
-        assert(!gatewayClient.sendTelemetryRecord(payload));
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::RetryableFailure);
         assert(capturedLogMessages.size() == 1);
         assert(capturedLogMessages[0] == "BLE peer not connected; send attempt failed");
         assert(capturedLogMessages[0].find("dropped") == std::string::npos);
@@ -91,7 +92,7 @@ protected:
         assert(gatewayClient.isConnected());
 
         TestTelemetryPayload payload;
-        assert(gatewayClient.sendTelemetryRecord(payload));
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) == DeliveryDisposition::Delivered);
 
         auto stats = gatewayClient.getStatistics();
         assert(stats.sendsSucceeded == 1);
