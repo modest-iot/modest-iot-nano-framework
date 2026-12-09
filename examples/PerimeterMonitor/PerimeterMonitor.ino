@@ -138,18 +138,21 @@ public:
         // Motion detected (RISING) and motion stopped (FALLING) are both captured
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToTriggeringScheduler(&northCornerPir,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
-        appendSensorToTriggeringScheduler(&eastCornerPir,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
-        appendSensorToTriggeringScheduler(&southCornerPir,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
-        appendSensorToTriggeringScheduler(&westCornerPir,
-                                          Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-                                          CHANGE);
+        if (appendSensorToTriggeringScheduler(&northCornerPir,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(&eastCornerPir,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(&southCornerPir,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(&westCornerPir,
+                                              Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                                              CHANGE) == 0) {
+            Serial.println("[PerimeterMonitor] Required PIR interrupt registration failed.");
+            return false;
+        }
 
         static const char* TITLE_MESSAGE = "Perimeter Status";
         statusDisplay.setLineBuffer(0, TITLE_MESSAGE);
