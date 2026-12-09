@@ -7,7 +7,7 @@
 | 2.0.0   | :white_check_mark: |
 | < 2.0.0 | :x:               |
 
-`v2.1.0` is a release candidate and is not listed as supported until it is published. Update this table as part of the post-release checklist.
+`v2.1.0` is not yet published and is therefore not listed as supported. Update this table after publication.
 
 ## Reporting a Vulnerability
 
