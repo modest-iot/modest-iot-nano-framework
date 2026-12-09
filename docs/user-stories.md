@@ -59,8 +59,8 @@ This document contains user stories for the Modest IoT Nano Framework, designed 
     - **Given** typical event/command workloads, **when** execution latency is measured, **then** timing remains within documented real-time targets.
     - Memory behavior is predictable under sustained operation and does not degrade over time.
     - **Given** logging is compiled out, **when** the application runs, **then** `MODEST_LOG_*` macros produce zero Flash and zero runtime overhead.
-    - **Given** a telemetry payload exceeds the bounded serialization buffer, **when** serialization is attempted, **then** a warning is logged and the sending is skipped without heap allocation.
-- **Status**: ✓ Implemented. See `ModestLog.h` (compile-time filtering), `MqttGatewayClient.cpp` (512-byte bounded buffer), and `DiagnosticsSnapshot`.
+    - **Given** a telemetry payload exceeds the bounded serialization buffer, **when** serialization is attempted, **then** an error is logged and sending is skipped without allocating a larger serialization buffer.
+- **Status**: ✓ Implemented. See `ModestLog.h` (compile-time filtering), `JsonTelemetryWriter.cpp` (overflow error logging), `MqttGatewayClient.cpp` (512-byte bounded buffer), and `DiagnosticsSnapshot`.
   Related: [ADR-001](adrs.md#adr-001-framework-naming-convention--modest_log_-macros-with-miot_log_-aliases), [ADR-006](adrs.md#adr-006-bounded-serialization-buffer-in-mqttgatewayclient), [ADR-018](adrs.md#adr-018-diagnosticssnapshot--on-demand-stack-and-heap-metrics)
 
 ### TS06: Manage Connectivity Lifecycle

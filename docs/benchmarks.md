@@ -4,7 +4,7 @@
 **Releases compared**: v2.0.0 and v2.1.0<br>
 **Baseline date**: 2026-11-27<br>
 **v2.0.0 release validation record**: 2026-12-01<br>
-**v2.1.0 candidate validation record**: 2026-12-09<br>
+**v2.1.0 release validation record**: 2026-12-09<br>
 **Platform**: ESP32 (Arduino core 4.0.0)  
 **Methodology**: Source code analysis and static configuration values, compiler-reported v2.0.0 and v2.1.0 builds for three reference sketches, and host-test/example-build results. Runtime performance, free heap after startup, and power were not measured on target hardware.
 
@@ -42,7 +42,7 @@
 
 ### v2.0.0 and v2.1.0 Reference Sketch Build Measurements
 
-The v2.0.0 values were compiled on 2026-12-01; v2.1.0 candidate values were compiled on 2026-12-09. Both use Arduino CLI 1.6.0, ESP32 Arduino core 4.0.0, FQBN `esp32:esp32:esp32`, `build.partitions=huge_app`, and `upload.maximum_size=3145728`. The flash and global-data figures are compiler-reported program-storage and global-variable usage; remaining dynamic memory is the compile-time difference from the 327,680-byte ESP32 DRAM limit, not free heap after startup.
+The v2.0.0 values were compiled on 2026-12-01; v2.1.0 values were compiled on 2026-12-09. Both use Arduino CLI 1.6.0, ESP32 Arduino core 4.0.0, FQBN `esp32:esp32:esp32`, `build.partitions=huge_app`, and `upload.maximum_size=3145728`. The flash and global-data figures are compiler-reported program-storage and global-variable usage; remaining dynamic memory is the compile-time difference from the 327,680-byte ESP32 DRAM limit, not free heap after startup.
 
 The same compile command was run for each sketch (substitute its name for `<Sketch>`):
 
@@ -321,10 +321,10 @@ When physical hardware is available, run the same three reference applications o
 
 ### CI Validation
 
-The release checklist (`docs/release.md`) defines the CI matrix. The following separates historical v2.0.0 evidence from current v2.1.0 candidate validation; neither establishes physical-device behavior.
+The release checklist (`docs/release.md`) defines the CI matrix. The following separates historical v2.0.0 evidence from current v2.1.0 release-preparation validation; neither establishes physical-device behavior.
 
 - **v2.0.0 release record**: The 2026-12-01 host run passed 54/54 and its 2026-11-30 filtered report measured 90.9% line / 84.1% function coverage. These are historical release results.
-- **v2.1.0 local candidate**: `tests/run_all.sh` passed 54/54 with ASan/UBSan on 2026-12-09; `tests/run_coverage.sh` passed all 54 runners and measured 89.2% line / 85.6% function coverage using GCC 16.2.0. The three candidate sketch sizes above were rebuilt locally with core 4.0.0.
+- **v2.1.0 local release-preparation checks**: `tests/run_all.sh` passed 54/54 with ASan/UBSan on 2026-12-09; `tests/run_coverage.sh` passed all 54 runners and measured 89.2% line / 85.6% function coverage using GCC 16.2.0. The three v2.1.0 sketch sizes above were rebuilt locally with core 4.0.0.
 - **Hosted CI**: The latest observed `develop` run was not fully green: Ubuntu tests and lint passed, macOS tests were cancelled, coverage passed, and example compilation was still running when inspected. Recheck the latest run before sign-off. Release-branch workflows have not run because `release/v2.1.0` has not been published.
 - **Runtime/performance**: Host tests, builds, and coverage do not measure ESP32 latency, runtime heap, or physical behavior; those remain unmeasured.
 
@@ -344,10 +344,10 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following s
 | **~73% Flash reduction** | Projected ESP-IDF variant: ~180 KB vs ~680 KB | Projection only |
 | **~40 KB RAM saved** | Projected ESP-IDF variant: ~270 KB vs ~230 KB free heap | Projection only |
 | **140 ms faster boot** | Projected ESP-IDF variant: ~180 ms vs ~320 ms | Projection only |
-| **54 registered CTest cases / 54 shell runners** | CTest, sanitizer, and coverage entry points include `I2cBus`; current filtered coverage is 89.2% line / 85.6% function | ✓ Local candidate evidence; hosted release CI pending |
+| **54 registered CTest cases / 54 shell runners** | CTest, sanitizer, and coverage entry points include `I2cBus`; current filtered coverage is 89.2% line / 85.6% function | ✓ Local release-preparation evidence; hosted release CI pending |
 | **28 examples** | `examples/` directory count | ✓ Verified |
 | **62 headers** | `src/*.h` file count | ✓ Verified |
-| **89.2% line / 85.6% function coverage** | GCC 16.2.0/gcov/lcov run from 2026-12-09, all 54 runners including `I2cBus` | Recorded filtered local candidate result |
+| **89.2% line / 85.6% function coverage** | GCC 16.2.0/gcov/lcov run from 2026-12-09, all 54 runners including `I2cBus` | Recorded filtered local release-preparation result |
 | **BLE core compatibility** | `BleHal` supports ESP32 Arduino core 3.x and 4.x; CI matrix verification remains on release checklist | ✓ Implemented |
 
 ### Release-to-Release Comparison
@@ -357,7 +357,7 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following s
 The following statements describe the released v1.3.0 baseline only; v2.0.0 release changes and validation are listed separately below.
 
 - **Zero external dependencies** beyond MQTT (ArduinoJson removed).
-- **Zero heap allocation** in the critical path (all stack/static buffers).
+- **Historical allocation claim**: the v1.3.0 notes described a zero-heap critical path, but no end-to-end heap profile supports that broad claim. Fixed-buffer serialization avoids allocation in that serialization path; telemetry packages, engine resources, and Arduino `String` paths can allocate.
 - **Diagnostics** with 16 fields in `DiagnosticsSnapshot` at the v1.3.0 release baseline.
 - **Arduino library packaging metadata** in `library.properties` and `library.json`; this is not a production-readiness certification.
 - **28 examples** in the repository at the v1.3.0 baseline.
@@ -373,18 +373,18 @@ These implementation and validation facts describe the v2.0.0 release and are se
 - **Coverage**: the 2026-11-30 filtered report covered all 54 runners and measured 90.9% line / 84.1% function coverage.
 - **Examples**: 28 included in the v2.0.0 release.
 
-#### v2.1.0 candidate record (2026-12-09)
+#### v2.1.0 release record (2026-12-09)
 
-These are local pre-release software checks and compiler reports; hosted release-branch CI and physical qualification are not yet confirmed:
+These are local pre-publication software checks and compiler reports; hosted release-branch CI and physical qualification are not yet confirmed:
 
 - **Host tests**: 54/54 suites passed with sanitizers.
 - **Coverage**: 89.2% line / 85.6% function on the filtered 54-runner report.
 - **Reference builds**: Three ESP32 core 4.0.0 whole-sketch builds are recorded above; no runtime resource or performance result is inferred.
-- **Examples and scenarios**: 28 example projects remain in the tree. The 27 scenario files across 26 examples describe available automation, not a claim that every external-service fixture was run for this candidate.
+- **Examples and scenarios**: 28 example projects remain in the tree. The 27 scenario files across 26 examples describe available automation, not a claim that every external-service fixture was run for the release.
 
 #### Direct release comparison
 
-| Metric | v1.3.0 | v2.0.0 | v2.1.0 candidate | Comparison |
+| Metric | v1.3.0 | v2.0.0 | v2.1.0 | Comparison |
 |--------|--------|--------|----------------|------------|
 | **Diagnostics fields** | 16 | 18 | 18 | v2.0.0 added 2; no further change |
 | **Examples** | 28 | 28 | 28 | No change in example count |

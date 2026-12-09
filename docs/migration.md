@@ -92,7 +92,7 @@ Signed-image verification does not encrypt ArduinoOTA traffic or provide Secure 
 
 ## Migrating from v2.0.0 to v2.1.0
 
-This section describes post-v2.0.0 behavior and API changes in the v2.1.0 release candidate. Review the compatibility notes before upgrading. In particular, the current candidate contains extension/API changes that may require compatibility aliases or a major-version decision before publication.
+This section describes post-v2.0.0 behavior and API changes in the v2.1.0 release. Review the compatibility notes before upgrading. Release preparation identified extension/API changes that may require compatibility aliases or a major-version decision before publication.
 
 ### BME sensor subclass constants
 

@@ -186,7 +186,7 @@ Log levels from most to least verbose: `VERBOSE` (5), `DEBUG` (4), `INFO` (3), `
 |---|---|
 | **Wrong topic** | Verify the publish topic in your sketch matches the subscribe topic on the broker. |
 | **QoS mismatch** | The framework uses QoS 0 by default. Ensure the broker accepts QoS 0 messages. |
-| **Payload too large** | Check that the JSON payload fits within the MQTT message size limit (typically 256 KB). |
+| **Payload too large** | Keep serialized telemetry within the MQTT gateway's fixed 512-byte buffer, including space for its terminating null byte. |
 
 ---
 
@@ -283,9 +283,9 @@ Serial.printf("Free heap: %lu bytes\n", ESP.getFreeHeap());
 
 ## Telemetry Queue Issues
 
-### "First packet dropped: telemetry queue full" warning
+### "Telemetry queue full" warning
 
-**Symptom**: Serial output shows `[W] [Device] First packet dropped: telemetry queue full`.
+**Symptom**: Depending on the admission outcome, Serial output includes `Telemetry queue full; oldest packet evicted to admit newest` or `Telemetry queue full; incoming packet rejected after admission retry`.
 
 **Cause**: The telemetry queue is full because the network task cannot send data fast enough.
 
@@ -324,9 +324,9 @@ Serial.printf("Free heap: %lu | Sampler stack: %lu\n",
 
 The framework's event flow is:
 
-1. **Hardware timer fires** → event placed in queue
-2. **Sampler task processes** → calls `on(Event)` handler
-3. **Device routes** → sensors measure, actuators command
+1. **Hardware timer interrupt fires** → increments the pending-tick count and notifies the sampler task
+2. **Sampler task wakes** → processes pending ticks and dispatches due scheduler slots; timer ticks are not placed in an event queue
+3. **Device and sensors route work** → sensors measure and deliver events to handlers, which may command actuators or enqueue telemetry
 4. **Network task** → sends telemetry via MQTT or BLE
 
 If any step is missing, check the serial output for the corresponding log messages.
@@ -339,5 +339,5 @@ If your issue is not covered here:
 
 1. Check the [examples](../examples/) directory for working code patterns.
 2. Review the [Architecture Decision Records](./adrs.md) for design rationale.
-3. Search the [GitHub Issues](https://github.com/angelvelasquez/Modest-IoT-Nano-Framework/issues) for similar problems.
+3. Search the [GitHub Issues](https://github.com/modest-iot/modest-iot-nano-framework/issues) for similar problems.
 4. File a new issue with: board model, framework version, serial output, and a minimal reproducing sketch.

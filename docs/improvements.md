@@ -53,7 +53,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 
 - **Reliability and example updates**: Includes the post-v2.0.0 fixes and examples recorded under `[2.1.0]` in the changelog, including expanded simulator coverage, safer lifecycle/queue behavior, and sensor/gateway corrections.
 - **Validation evidence**: Local host test run passed all 54 suites; the current filtered coverage run measured 89.2% line and 85.6% function coverage. Three reference sketches were rebuilt for current flash/global-data figures in `docs/benchmarks.md`.
-- **Open gates**: On the pushed `release/v2.1.0` branch at `086d171`, lint, all four example-build jobs, Ubuntu host tests, and coverage passed; the macOS host-test job remains queued after hosted-runner acquisition failures and a macOS arm64 capacity notice. The release itself is not published, and the 18 local release-preparation edits are not covered by that CI run. Selected service-backed Wokwi runs depend on isolated fixtures, and public API/extension compatibility needs final SemVer review.
+- **Open gates**: On remote `release/v2.1.0` commit `f3fc5e8`, Host Unit Tests (Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples passed; `develop` remains at `086d171`, where Host Unit Tests failed. The local checkout is clean at `d7e063a` and two documentation-only commits ahead of the remote release branch, so those commits still need to be pushed and validated. Full Doxygen generation currently crashes with signal 10 while parsing `src/OtaUpdateHandler.h`; successful output for the latest documentation is unverified. GitHub's latest published release remains v2.0.0. Selected service-backed Wokwi runs depend on isolated fixtures, and public API/extension compatibility needs final SemVer review.
 - **Qualification boundary**: Physical ESP32 testing remains deferred; no wiring, electrical safety, calibration, physical actuator, power, or deployed OTA claim is made.
 
 ## Planned Improvements
@@ -76,7 +76,7 @@ The current release scope does not claim physical-device qualification. When sup
 
 **✓ Implemented in v2.0.0.** Read-capable sensors expose validity, freshness age, and latched read-fault state while preserving cached readings on failures; fault/recovery notifications are delivered independently of data-event suppression. `EventAggregator` forwards each raw event once and emits a composite only when a newly received event contributes to the match. The additive checked-command path preserves existing `void` handlers, reports `Unknown` when a handler cannot verify acceptance, and exposes rule-action results; `ServoMotor` separates requested targets from LEDC-accepted output and does not claim measured physical movement. Sampler diagnostics now report measured synchronous work duration and coalesced missed ticks without introducing a hard real-time guarantee.
 
-**v2.0.0 release-baseline validation**: All 54 host coverage runners passed; the 2026-11-30 filtered report measured 90.9% line and 84.1% function. The configured Arduino example-build workflows passed for ESP32 and ESP32-S3 on cores 3.3.13 and 4.0.0. This historical evidence does not replace the v2.1.0 candidate results above. No physical sensor recovery, PWM response, load-safe-state, or electrical validation is claimed.
+**v2.0.0 release-baseline validation**: All 54 host coverage runners passed; the 2026-11-30 filtered report measured 90.9% line and 84.1% function. The configured Arduino example-build workflows passed for ESP32 and ESP32-S3 on cores 3.3.13 and 4.0.0. This historical evidence does not replace the current v2.1.0 release-preparation results above. No physical sensor recovery, PWM response, load-safe-state, or electrical validation is claimed.
 
 ### ArduinoJson Removal (W46) ✓
 
@@ -164,7 +164,7 @@ Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53
 ### Process & Release
 
 - **✓ Automated Release Workflow**: Release validation and artifact generation are documented in `docs/release.md` and implemented in the release workflows.
-- **✓ Code Coverage Reporting**: gcov/lcov reporting is integrated in CI, and all 54 suites including `I2cBus` are in the coverage runner. The v2.0.0 baseline measured 90.9% line / 84.1% function; the v2.1.0 local candidate report measures 89.2% line / 85.6% function. Hosted candidate CI remains a release gate.
+- **✓ Code Coverage Reporting**: gcov/lcov reporting is integrated in CI, and all 54 suites including `I2cBus` are in the coverage runner. The v2.0.0 baseline measured 90.9% line / 84.1% function; the v2.1.0 local release-preparation report measures 89.2% line / 85.6% function. Hosted release-branch CI remains a release gate.
 - **✓ Dependency Update Monitoring**: GitHub Actions and dependency status workflows are present; the supported Arduino core compile matrix is explicitly pinned.
 - **✓ Benchmark Table**: `docs/benchmarks.md` publishes estimates and a validation methodology; physical measurements remain distinct from source/build estimates.
 
@@ -191,9 +191,9 @@ Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53
 
 ## Comparison with traditional development
 
-The tables below preserve the historical comparison between a traditional Arduino `loop()` app, Modest IoT v1.2.1, and v1.3.0. They are not updated measurements for v2.0.0 or the v2.1.0 release candidate; current candidate software evidence is summarized in the release-preparation section above.
+The tables below preserve the historical comparison between a traditional Arduino `loop()` app, Modest IoT v1.2.1, and v1.3.0. They are not updated measurements for v2.0.0 or v2.1.0; current v2.1.0 release-preparation evidence is summarized above.
 
-> **Note**: The tables below preserve the v1.3.0 comparison as historical context. The v2.0.0 release baseline and v2.1.0 candidate scope and software validation are summarized above. Hardware resource and performance figures remain estimates until the validation methodology below is run on physical boards.
+> **Note**: The tables below preserve the v1.3.0 comparison as historical context. The v2.0.0 release baseline and v2.1.0 release scope and software validation are summarized above. Hardware resource and performance figures remain estimates until the validation methodology below is run on physical boards.
 
 ### Developer experience
 

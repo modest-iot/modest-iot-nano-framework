@@ -3,13 +3,13 @@
 **Release scope**: v2.1.0 release preparation<br>
 **Recorded coverage run**: 2026-12-09<br>
 **Toolchain**: GCC 16.2.0, compiler-matched gcov, lcov/genhtml<br>
-**Platform**: Local candidate run on macOS; the latest hosted `develop` coverage job passed on Ubuntu.
+**Platform**: Local release-preparation run on macOS; the latest hosted `develop` coverage job passed on Ubuntu.
 
 ---
 
 ## Overview
 
-The host CMake/CTest configuration has **54 registered test cases**, and the 2026-12-09 local run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`. The current filtered coverage run measures 89.2% line and 85.6% function coverage. This is local release-candidate evidence; hosted release-branch CI has not yet passed.
+The host CMake/CTest configuration has **54 registered test cases**, and the 2026-12-09 local run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`. The current filtered coverage run measures 89.2% line and 85.6% function coverage. This is local release-preparation evidence; hosted release-branch CI has not yet passed.
 
 ## Running Coverage Locally
 
@@ -166,7 +166,7 @@ The runner captures only `src/` with `lcov --include`, removes `GatewayClient.h`
 |-------|---------------|-----------|  
 | **Testable code (filtered; all 54 coverage runners; 2026-12-09)** | **89.2%** | **85.6%** |
 
-The filtered coverage (89.2% line, 85.6% function) is the current local release-candidate result, excluding test code, GCC standard library headers, `GatewayClient.h`, and the eight platform-specific files listed above. The 2026-12-09 run included all 54 runners, including `I2cBus`. `lcov --capture` uses `--include <repository>/src/*` so only project source files are captured; `lcov --remove` excludes `GatewayClient.h`. The HTML report reflects the filtered trace; the script also removes raw platform-specific coverage artifacts before generating HTML.
+The filtered coverage (89.2% line, 85.6% function) is the current local release-preparation result, excluding test code, GCC standard library headers, `GatewayClient.h`, and the eight platform-specific files listed above. The 2026-12-09 run included all 54 runners, including `I2cBus`. `lcov --capture` uses `--include <repository>/src/*` so only project source files are captured; `lcov --remove` excludes `GatewayClient.h`. The HTML report reflects the filtered trace; the script also removes raw platform-specific coverage artifacts before generating HTML.
 
 ## Adding Coverage to New Tests
 
@@ -179,7 +179,7 @@ When adding new source files, ensure they are included in the coverage script:
 ## Limitations
 
 1. **Host-only**: Coverage measures only the host test suites, not the ESP32 firmware behavior.
-2. **No branch coverage**: Only line coverage is measured; branch coverage would require additional configuration.
+2. **No branch coverage**: Line and function coverage are reported; branch coverage is not measured and would require additional configuration.
 3. **Mock influence**: Tests use fakes and mocks, so some production code paths may not be exercised identically to hardware.
 4. **Platform exclusions**: Platform-specific files are excluded from the report. The reported coverage reflects only testable code, not the full source base.
 

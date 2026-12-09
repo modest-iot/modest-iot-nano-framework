@@ -201,30 +201,30 @@ Before finalizing the release, review all documentation for effects of the chang
 ## Pre-Release Checklist
 <!--! @anchor pre-release-checklist -->
 
-Current checklist for the v2.1.0 release candidate, based on evidence reviewed on 2026-12-09. Recheck every item against the final release-branch commit; local results do not substitute for hosted release-branch CI.
+Current checklist for preparing the v2.1.0 release, based on evidence reviewed on 2026-12-09. Recheck every item against the final release-branch commit; local results do not substitute for hosted release-branch CI.
 
-- [x] Release and `develop` heads both point to `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`; GitHub lists no other branches beyond `main`, `develop`, and `release/v2.1.0` as of 2026-12-09.
-- [x] `CHANGELOG.md` contains a dated v2.1.0 candidate entry and retains a fresh `[Unreleased]` section; confirm the date/section when the release is finalized.
-- [ ] Confirm all required workflows pass on the current `develop` and `release/v2.1.0` heads. On release commit `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4` (2026-12-09), lint, all four Compile Examples jobs, Ubuntu host tests, and coverage passed. The macOS host-test job remains queued; annotations from prior attempts report that no hosted runner was acquired after multiple attempts and note macOS arm64 capacity constraints. No macOS test result is available, so Host Unit Tests is not green overall. Recheck the workflow and require a completed green result.
+- [x] Remote `release/v2.1.0` points to `f3fc5e8ed898e5ab54109fb2be3c8b4a3005ccfd` and `develop` points to `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. The clean local release checkout is `d7e063a`, two documentation-only commits ahead of the remote release head.
+- [x] `CHANGELOG.md` contains a dated `[2.1.0]` release entry and retains a fresh `[Unreleased]` section; confirm the date/section when the release is finalized.
+- [ ] Confirm all required workflows pass on the current `develop` and `release/v2.1.0` heads. On remote release commit `f3fc5e8ed898e5ab54109fb2be3c8b4a3005ccfd`, Host Unit Tests (Ubuntu and macOS tests plus Code Coverage on Ubuntu), Lint, and Compile Examples completed successfully. `develop` remains at `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`; its latest Host Unit Tests run failed, while Lint and Compile Examples passed. The local release checkout is two documentation-only commits ahead of the tested remote head; push and rerun CI before signing off.
 - [x] The checkout contains 27 scenario files across 26 examples; recorded deterministic local scenario runs pass. Live broker/API integrations for `RemoteLedController`, `ClimateDataUploader`, and `MqttTlsDevice` remain blocked without isolated test fixtures. Wokwi results are not physical-hardware validation.
 - [x] Physical-only validation is explicitly deferred to a later hardware-enabled release; do not describe this software release as hardware-qualified.
 - [x] `library.properties`, `library.json`, `docs/Doxyfile`, and `CMakeLists.txt` identify v2.1.0.
 - [x] CMake/CTest, `tests/run_all.sh`, and `tests/run_coverage.sh` include all 54 suites, including `I2cBus`.
-- [x] Local candidate host run passed 54/54 suites with ASan/UBSan; local filtered coverage measured 89.2% line and 85.6% function on 2026-12-09.
+- [x] Local release-preparation host run passed 54/54 suites with ASan/UBSan; local filtered coverage measured 89.2% line and 85.6% function on 2026-12-09.
 - [x] `README.md` identifies v2.1.0 and the 2026-12-09 preparation date.
 - [x] `SECURITY.md` continues to list only published v2.0.0 as supported; update the table after v2.1.0 is actually released.
-- [x] `docs/doxygen-mainpage.md` identifies v2.1.0 candidate scope and retains the physical-qualification caveat.
+- [x] `docs/doxygen-mainpage.md` identifies the v2.1.0 release scope and retains the physical-qualification caveat.
 - [x] `docs/migration.md` documents v1.3.0→v2.0.0 and v2.0.0→v2.1.0 changes. The BME subclass identifier and `DeliveryDisposition` ordinal compatibility warnings remain unresolved and are tracked as a SemVer release blocker below.
-- [ ] Regenerate Doxygen after the latest documentation edits. A prior 2026-12-09 run completed, but two attempts during this review exited with signal 10 (Bus error) while scanning example build trees; successful generation for the current content is unverified.
-- [x] `docs/benchmarks.md` preserves historical v1.3.0/v2.0.0 records and reports v2.1.0 candidate build/coverage evidence separately.
+- [ ] Regenerate Doxygen after the latest documentation edits. The canonical run and a fresh-output run both exited with signal 10 (Bus error) during source parsing; the latest log identifies `src/OtaUpdateHandler.h`. No successful output for the current documentation was generated, so keep this gate open and investigate the Doxygen crash separately.
+- [x] `docs/benchmarks.md` preserves historical v1.3.0/v2.0.0 records and reports v2.1.0 build/coverage evidence separately.
 - [x] Updated and reviewed `docs/class-diagram.puml` for current network configuration, parser results, gas-input polarity, and delivery APIs; PlantUML validation passed on 2026-12-09.
 - [x] Updated `keywords.txt` for current public MQTT, parser, and gas-polarity APIs; no duplicate keywords found.
-- [ ] Complete final documentation alignment sign-off after Doxygen successfully generates from the current content; the current review updated release-status wording but does not close this validation gate.
+- [ ] Complete final documentation alignment sign-off after Doxygen successfully generates from the current content; the current review corrected the identified source/document mismatches but the Doxygen crash leaves this validation gate open.
 - [ ] Confirm there are no blocking issues or open pull requests; no open GitHub issues or PRs were found, but the SemVer/API compatibility decision below remains a release blocker.
 - [x] Dependency status badges reflect MQTT 2.6.0 and ESP32 core 4.0.0 (checked in the `develop` badge data on 2026-12-09).
-- [ ] Decide SemVer compatibility: the current candidate removes protected BME subclass identifiers and changes existing `DeliveryDisposition` ordinals. Preserve compatibility or select a major version before publishing v2.1.0.
+- [ ] Decide SemVer compatibility: the current v2.1.0 changes remove protected BME subclass identifiers and change existing `DeliveryDisposition` ordinals. Preserve compatibility or select a major version before publishing v2.1.0.
 
-**Observed branch state on 2026-12-09:** GitHub hosts `release/v2.1.0`; its head and `develop` both point to `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. On the release branch, lint, all four example-build jobs, Ubuntu host tests, and coverage passed. The macOS host-test job remains queued; prior attempts reported hosted-runner acquisition failures and an arm64 capacity notice, so there is no macOS test result and the host workflow is not complete. The `develop` host workflow for this SHA failed after its macOS job was cancelled. The GitHub Release is not yet published. The 18 release-preparation edits in the current worktree are uncommitted and are not represented by that remote commit, so rerun CI after they are committed and pushed. No open GitHub issues or pull requests were found; the SemVer decision remains open.
+**Observed branch state on 2026-12-09:** Remote `release/v2.1.0` is at `f3fc5e8ed898e5ab54109fb2be3c8b4a3005ccfd`, and `develop` is at `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. The release-branch Host Unit Tests workflow (Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples all completed successfully on `f3fc5e8`. The latest Host Unit Tests workflow on `develop` failed on `086d171`; its Lint and Compile Examples workflows passed. The clean local release checkout is `d7e063a`, two documentation-only commits ahead of the remote head; those commits have not been covered by hosted CI. The latest published GitHub Release remains v2.0.0. Full Doxygen generation after the latest documentation edits failed with a signal-10 bus error during source parsing, so generated documentation remains unverified. No open GitHub issues or pull requests were found; the SemVer decision remains open.
 
 **After pushing the release branch (Release Publish), verify:**
 
@@ -258,10 +258,10 @@ The release version is managed in four package/build metadata files and several 
 | `README.md` | Current release-preparation date | Front matter date |
 | `CHANGELOG.md` | `[X.Y.Z] - YYYY-MM-DD` | Versioned release notes and fresh `[Unreleased]` heading |
 | `SECURITY.md` | Supported Versions table | Current version row |
-| `docs/doxygen-mainpage.md` | Current candidate/release scope | API reference and qualification statement |
+| `docs/doxygen-mainpage.md` | Current release scope | API reference and qualification statement |
 | `docs/migration.md` | Previous release → current release | API and behavior migration |
 | `docs/coverage.md` | Current report date/toolchain | Complete 54-suite coverage evidence |
-| `docs/benchmarks.md` | Historical baselines and current candidate measurements | Keep estimates and software validation distinct |
+| `docs/benchmarks.md` | Historical baselines and current release measurements | Keep estimates and software validation distinct |
 | `docs/class-diagram.puml` | Current API structure | Architecture diagram |
 
 ### Version Bump Rules
