@@ -90,6 +90,50 @@ Signed-image verification does not encrypt ArduinoOTA traffic or provide Secure 
 
 ---
 
+## Migrating from v2.0.0 to v2.1.0
+
+This section describes post-v2.0.0 behavior and API changes in the v2.1.0 release candidate. Review the compatibility notes before upgrading. In particular, the current candidate contains extension/API changes that may require compatibility aliases or a major-version decision before publication.
+
+### BME sensor subclass constants
+
+Protected `BmeEnvironmentalSensor` constants were renamed to describe their register or formula roles. Custom subclasses that refer to these protected members must update their source; common replacements include:
+
+| v2.0.0 identifier | v2.1.0 identifier |
+|---|---|
+| `PROPAGATION_SUPPRESSION_IDENTIFIER` | `PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER` |
+| `BME_REGISTER_TEMP_PRESS_X4` | `BME_REGISTER_CONTROL_MEASUREMENT` |
+| `BME_OSRS_TEMP_16` | `BME_TEMPERATURE_OVERSAMPLING_X16` |
+| `BME_OSRS_PRESS_16` | `BME_PRESSURE_OVERSAMPLING_X16` |
+| `BME_OSRS_HUMID_16` | `BME_HUMIDITY_OVERSAMPLING_X16` |
+| `BME_FILTER_COEFF_16` | `BME_FILTER_COEFFICIENT_X16` |
+
+Temperature, pressure, and humidity compensation constants were also replaced with formula-role names. Check `src/BmeEnvironmentalSensor.h` for the current names and values rather than mechanically retaining numeric suffixes. Because these are protected extension points, removal is source-incompatible for downstream subclasses.
+
+### Gateway delivery outcomes
+
+`DeliveryDisposition::AcceptedUnconfirmed` represents a transport handoff that the local driver accepts but cannot confirm at the peer. BLE NUS notifications use this outcome: the in-memory queue item completes, but this does not prove central receipt. Temporary transport failures remain retryable; fixed-buffer serialization overflow is permanent. Do not interpret `GatewayStatistics::sendsSucceeded` as confirmed remote delivery for BLE.
+
+The new enum member is inserted before existing values in the current branch, so the underlying integer values for `Retained`, `RetryableFailure`, and `PermanentFailure` differ from v2.0.0. Applications that persist, transmit, or otherwise depend on enum ordinals must migrate or use named values. Before a v2.1.0 release, preserve the old ordinals or explicitly choose a major version if numeric compatibility is part of the supported contract.
+
+### Other behavior and lifecycle updates
+
+- `WiFiConnectivityDriver` is non-copyable and non-movable because it owns socket resources; keep one stable driver instance and pass references to gateways.
+- MQTT settings are accepted before the first network operation and then frozen. Configure endpoint, topics, QoS, reconnect behavior, retained mode, and timeouts before starting network service; checked setters reject post-freeze changes.
+- `BleVitalsTransmitter` now uses a 20 ms sampler tick and throttles queued telemetry snapshots to five-second intervals. The DHT22 keeps its two-second minimum interval; this sampling rate does not establish medical accuracy.
+- DHT22 negative-temperature readings now preserve the sign. Applications should still treat physical sensor calibration and operating range as hardware-specific.
+- Offline RTC fallback advances by the programmed timer-sleep interval only for timer wake and remains an approximate estimate subject to RTC drift and wake overhead.
+
+### v2.1.0 migration checklist
+
+- [ ] Update custom BME-derived classes that reference renamed protected constants, or verify compatibility aliases are present in the release build.
+- [ ] Check whether application code stores or transmits `DeliveryDisposition` numeric values; do not rely on changed ordinals.
+- [ ] Keep `WiFiConnectivityDriver` as a stable non-copyable instance for the lifetime of gateways using it.
+- [ ] Apply MQTT configuration before first network use and handle checked-setter rejection after configuration freeze.
+- [ ] Review BLE notification statistics as local handoff results, not peer acknowledgments.
+- [ ] Rebuild and run host/build validation; physical sensor, wiring, electrical safety, actuator, power, and OTA behavior remain separately unqualified.
+
+---
+
 ## Why Migrate?
 
 Traditional Arduino sketches have several limitations:
