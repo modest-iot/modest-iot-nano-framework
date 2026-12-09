@@ -396,7 +396,10 @@ public:
     {
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToScheduler(&climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendSensorToScheduler(&climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[ClimateDataUploader] Failed to register the DHT22 sensor with the sampler.");
+            return;
+        }
 
         if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
             return;
@@ -440,6 +443,7 @@ public:
                 unsigned long connectionTimeoutInMilliseconds)
     {
         if (!isAsynchronousEngineStarted()) {
+            Serial.println("[ClimateDataUploader] Sensor registration or asynchronous engine startup failed.");
             return false;
         }
         if (authenticationEndpointUrl == nullptr || strncmp(authenticationEndpointUrl, "https://", 8) != 0 ||
