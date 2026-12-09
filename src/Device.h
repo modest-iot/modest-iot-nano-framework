@@ -144,7 +144,7 @@ private:
     std::atomic<bool> engineShutdownComplete{false}; ///< Makes repeated shutdown calls safe.
     std::atomic<bool> hardwareSamplingWorkerExited{true}; ///< Acknowledges sampler exit before resource cleanup.
     std::atomic<bool> networkDispatcherWorkerExited{true}; ///< Acknowledges network worker exit before resource cleanup.
-    mutable std::mutex engineShutdownMutex; ///< Serializes stop requests and final resource cleanup.
+    mutable std::mutex engineShutdownMutex; ///< Serializes startup, stop requests, and final resource cleanup.
     mutable std::mutex engineResourceMutex; ///< Serializes queue admission with stop and queue cleanup.
 
     TaskHandle_t hardwareSamplingTaskHandle; ///< Handle for the hardware sampling task.
@@ -417,6 +417,8 @@ protected:
      * @return `true` when the engine is running (or already started), `false` if a required resource could not be created.
      *
      * Failed startup releases partial resources, leaves scheduler registrations intact, and can be retried.
+     * Startup is serialized with stop requests; a concurrent stop request takes effect after startup
+     * commits or rolls back.
      */
     bool initializeAsynchronousEngine(uint8_t maximumQueueLength = 10);
 
@@ -426,6 +428,8 @@ protected:
      * @return `true` when the engine is running (or already started), `false` if a required resource could not be created.
      *
      * Failed startup releases partial resources, leaves scheduler registrations intact, and can be retried.
+     * Startup is serialized with stop requests; a concurrent stop request takes effect after startup
+     * commits or rolls back.
      */
     bool initializeAsynchronousEngine(const EngineConfiguration& engineConfiguration);
 

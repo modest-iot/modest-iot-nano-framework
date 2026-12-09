@@ -103,6 +103,7 @@ bool Device::initializeAsynchronousEngine(const uint8_t maximumQueueLength) {
 }
 
 bool Device::initializeAsynchronousEngine(const EngineConfiguration &engineConfiguration) {
+    std::lock_guard<std::mutex> shutdownLock(engineShutdownMutex);
     if (engineStarted.load(std::memory_order_acquire)) {
         return true;
     }
@@ -1300,8 +1301,33 @@ bool Device::waitForAsynchronousEngineStop(const uint32_t timeoutMilliseconds) {
         return true;
     }
 
+    TickType_t timeoutTicks = pdMS_TO_TICKS(timeoutMilliseconds);
+    if (timeoutMilliseconds > 0 && timeoutTicks == 0) {
+        timeoutTicks = 1;
+    }
+    const TickType_t waitStartedAt = xTaskGetTickCount();
+    const auto acquireShutdownLockBeforeDeadline = [&](std::unique_lock<std::mutex>& lock) {
+        bool firstAttempt = true;
+        while (firstAttempt ||
+               (timeoutMilliseconds > 0 &&
+                static_cast<TickType_t>(xTaskGetTickCount() - waitStartedAt) < timeoutTicks)) {
+            firstAttempt = false;
+            if (lock.try_lock()) {
+                return true;
+            }
+            if (timeoutMilliseconds == 0) {
+                return false;
+            }
+            vTaskDelay(1);
+        }
+        return false;
+    };
+
     if (!engineStopping.load(std::memory_order_acquire)) {
-        std::lock_guard<std::mutex> shutdownLock(engineShutdownMutex);
+        std::unique_lock<std::mutex> shutdownLock(engineShutdownMutex, std::defer_lock);
+        if (!acquireShutdownLockBeforeDeadline(shutdownLock)) {
+            return false;
+        }
         std::lock_guard<std::mutex> resourceLock(engineResourceMutex);
         if (engineShutdownComplete.load(std::memory_order_acquire)) {
             return true;
@@ -1319,11 +1345,6 @@ bool Device::waitForAsynchronousEngineStop(const uint32_t timeoutMilliseconds) {
                !hasActiveTriggerRegistration;
     }
 
-    TickType_t timeoutTicks = pdMS_TO_TICKS(timeoutMilliseconds);
-    if (timeoutMilliseconds > 0 && timeoutTicks == 0) {
-        timeoutTicks = 1;
-    }
-    const TickType_t waitStartedAt = xTaskGetTickCount();
     while (!hardwareSamplingWorkerExited.load(std::memory_order_acquire) ||
            !networkDispatcherWorkerExited.load(std::memory_order_acquire)) {
         if (timeoutMilliseconds == 0 ||
@@ -1333,7 +1354,10 @@ bool Device::waitForAsynchronousEngineStop(const uint32_t timeoutMilliseconds) {
         vTaskDelay(1);
     }
 
-    std::lock_guard<std::mutex> shutdownLock(engineShutdownMutex);
+    std::unique_lock<std::mutex> shutdownLock(engineShutdownMutex, std::defer_lock);
+    if (!acquireShutdownLockBeforeDeadline(shutdownLock)) {
+        return false;
+    }
     if (engineShutdownComplete.load(std::memory_order_acquire)) {
         return true;
     }
