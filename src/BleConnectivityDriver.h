@@ -13,6 +13,7 @@
 #include "ConnectivityDriver.h"
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #if defined(CONFIG_BT_ENABLED) || defined(ARDUINO_ARCH_ESP32) || defined(TEST_MOCK_BLE)
 
@@ -40,7 +41,7 @@ public:
     //@} // Nordic UART Service (NUS) UUID Constants
 
 private:
-    const char* localDeviceName; ///< Local Bluetooth advertising broadcast identifier.
+    std::string localDeviceName; ///< Owned local Bluetooth advertising broadcast identifier.
     volatile bool deviceConnected; ///< Whether a central peer is currently connected.
     bool advertisingActive; ///< Whether BLE advertising is currently active.
     bool initialized; ///< Whether the BLE stack and GATT server are initialized.
@@ -55,7 +56,7 @@ private:
 public:
     /**
      * @brief Constructs a BLE Nordic UART connectivity adapter.
-     * @param deviceName Local Bluetooth advertising broadcast identifier.
+     * @param deviceName Local Bluetooth advertising broadcast identifier; copied during construction.
      */
     explicit BleConnectivityDriver(const char* deviceName = "Modest-IoT-Device");
 
