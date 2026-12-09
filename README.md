@@ -22,7 +22,7 @@
 **Date created**: 2025-03-23  
 **Last updated**: 2026-12-09
 
-> **Release candidate scope**: v2.1.0 continues the software-readiness scope; physical ESP32 qualification is deferred and is not claimed. Review the [migration guide](docs/migration.md) before upgrading from v2.0.0.
+> **v2.1.0 release scope**: This release continues the software-readiness scope; physical ESP32 qualification is deferred and is not claimed. Review the [migration guide](docs/migration.md) before upgrading from v2.0.0.
 
 > **Git Flow**: This project uses Git Flow. `main` holds release versions (tagged `v1.0.0`, etc.), `develop` is the integration branch, and feature branches (e.g., `feature/W27-firmware-version`) merge into `develop`.
 
