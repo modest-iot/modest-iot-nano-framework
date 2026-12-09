@@ -98,6 +98,19 @@ struct PendingWorkSnapshot {
     }
 };
 
+/**
+ * @brief Snapshot of asynchronous engine shutdown progress and discarded work.
+ * @ingroup core_module
+ */
+struct EngineShutdownSnapshot {
+    bool stopRequested = false; ///< Worker termination has been requested.
+    bool complete = false; ///< Workers exited and engine resources were released.
+    uint32_t pendingCommands = 0; ///< Commands still queued for the sampler.
+    uint32_t standardTelemetryDiscarded = 0; ///< Standard telemetry discarded during shutdown.
+    uint32_t highPriorityTelemetryDiscarded = 0; ///< High-priority telemetry discarded during shutdown.
+    uint32_t commandsDiscarded = 0; ///< Commands discarded while draining the shutdown queue.
+};
+
 
 /**
  * @brief Base class for composed IoT devices with asynchronous sampling and telemetry pipelines.
@@ -131,6 +144,8 @@ private:
     std::atomic<bool> engineShutdownComplete{false}; ///< Makes repeated shutdown calls safe.
     std::atomic<bool> hardwareSamplingWorkerExited{true}; ///< Acknowledges sampler exit before resource cleanup.
     std::atomic<bool> networkDispatcherWorkerExited{true}; ///< Acknowledges network worker exit before resource cleanup.
+    mutable std::mutex engineShutdownMutex; ///< Serializes stop requests and final resource cleanup.
+    mutable std::mutex engineResourceMutex; ///< Serializes queue admission with stop and queue cleanup.
 
     TaskHandle_t hardwareSamplingTaskHandle; ///< Handle for the hardware sampling task.
     TaskHandle_t networkDispatcherTaskHandle; ///< Handle for the network dispatcher task.
@@ -153,6 +168,10 @@ private:
     mutable std::atomic<uint32_t> deliveryPermanentFailureCount; ///< Terminal packet failures.
     mutable std::atomic<uint32_t> pendingStandardTelemetryCount; ///< Queued and retry-held standard packets.
     mutable std::atomic<uint32_t> pendingHighPriorityTelemetryCount; ///< Queued and retry-held high-priority packets.
+    mutable std::atomic<uint32_t> pendingCommandCount{0}; ///< Commands queued for sampler-side processing.
+    mutable std::atomic<uint32_t> standardTelemetryDiscardedOnShutdownCount{0}; ///< Standard packets abandoned during shutdown.
+    mutable std::atomic<uint32_t> highPriorityTelemetryDiscardedOnShutdownCount{0}; ///< High-priority packets abandoned during shutdown.
+    mutable std::atomic<uint32_t> commandsDiscardedOnShutdownCount{0}; ///< Commands abandoned during shutdown.
     mutable std::atomic<bool> firstDropLogged; ///< Tracks whether the first drop warning was emitted.
     mutable std::atomic<uint32_t> nextSequenceNumber; ///< Monotonically increasing sequence for telemetry envelope.
     mutable std::atomic<uint16_t> samplerStackFreeWordsSnapshot{0}; ///< Last sampler-context stack watermark, in words.
@@ -296,7 +315,8 @@ private:
      * Deletes all pending TelemetryPackage pointers in the queue, then deletes
      * the FreeRTOS queue itself. Used in stopAsynchronousEngine() for cleanup.
      */
-    static void drainTelemetryQueue(QueueHandle_t& queueHandle);
+    static uint32_t drainTelemetryQueue(QueueHandle_t& queueHandle,
+                                        std::atomic<uint32_t>& pendingPacketCount);
 
 public:
     /**
@@ -649,22 +669,42 @@ protected:
      */
     [[nodiscard]] PowerMode getPowerMode() const;
 
+public:
     /**
-     * @brief Gracefully stops the asynchronous engine and releases all resources.
+     * @brief Requests cooperative shutdown of the asynchronous engine.
      *
-     * Stops the hardware timer, disables trigger registrations, signals both
-     * FreeRTOS tasks to exit cooperatively, and waits for their exit acknowledgements
-     * before draining queues. This may block until an in-flight user callback returns.
-     * After calling this method, the engine cannot be restarted; call it from a
-     * context other than either engine worker.
+     * Stops the timer, disables trigger registrations, and signals both workers.
+     * This method does not wait or release worker-owned resources. Call
+     * `waitForAsynchronousEngineStop()` before destroying the device or any objects
+     * used by its callbacks. New queue admissions are rejected after this request.
+     * Volatile queued and retry-held work is discarded after workers exit and is
+     * reported by `getEngineShutdownSnapshot()`; persist important data before stopping.
+     * Call from a context other than either engine worker.
+     */
+    void requestAsynchronousEngineStop();
+
+    /**
+     * @brief Waits up to the requested duration for a stop request to complete.
+     * @param timeoutMilliseconds Maximum wait; zero polls without blocking.
+     * @return `true` when workers have exited and resources were released; `false`
+     *         when the deadline expires. On timeout, the device and its resources
+     *         remain alive and the caller may wait again later.
+     * @note A user callback or transport operation that cannot be interrupted can
+     *       delay worker exit. This method does not cancel such work.
+     */
+    bool waitForAsynchronousEngineStop(uint32_t timeoutMilliseconds);
+
+    /**
+     * @brief Requests shutdown and blocks until all workers exit and resources are released.
      *
-     * Derived classes must call this method at the start of their destructor body,
-     * before performing member cleanup, because sensor/actuator members are destroyed
-     * before `~Device()` executes and a running task could otherwise access freed memory.
+     * This compatibility wrapper can block until an in-flight callback or transport
+     * operation returns. After shutdown the engine cannot be restarted. Derived
+     * classes must call it at the start of their destructor body, before performing
+     * member cleanup. Use request/wait for a timed caller-side wait, and keep the
+     * object alive until the wait reports completion.
      */
     void stopAsynchronousEngine();
 
-public:
     /**
      * @brief Sets the telemetry gateway client for diagnostics aggregation.
      * @param gateway The gateway client to register.
@@ -703,6 +743,12 @@ public:
      * network worker. Durable buffers maintained outside `Device` are not included.
      */
     [[nodiscard]] PendingWorkSnapshot getPendingWorkSnapshot() const;
+
+    /**
+     * @brief Returns a thread-safe snapshot of shutdown progress and discarded work.
+     * @return Stop/completion state, queued command count, and shutdown discard totals.
+     */
+    [[nodiscard]] EngineShutdownSnapshot getEngineShutdownSnapshot() const;
 
     /**
      * @brief Notification bit flags for the sampler task.
