@@ -111,6 +111,7 @@ private:
     Buzzer buzzer;
     std::unique_ptr<WiFiConnectivityDriver> transportDriver;
     std::unique_ptr<MqttGatewayClient> gatewayClient;
+    bool requiredSensorRegistrationsSucceeded = false;
 
     /// @brief Current door/window state (cached for telemetry).
     bool doorOpenState = false;
@@ -169,12 +170,14 @@ public:
         // Register all sensors with interrupt-driven operation (CHANGE edge)
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendSensorToTriggeringScheduler(
-            &waterLeakSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
-            &doorWindowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
-            &pirSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
+        const bool waterLeakRegistered = appendSensorToTriggeringScheduler(
+            &waterLeakSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) != 0;
+        const bool doorWindowRegistered = appendSensorToTriggeringScheduler(
+            &doorWindowSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) != 0;
+        const bool motionRegistered = appendSensorToTriggeringScheduler(
+            &pirSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) != 0;
+        requiredSensorRegistrationsSucceeded =
+            waterLeakRegistered && doorWindowRegistered && motionRegistered;
 
     }
 
@@ -186,6 +189,10 @@ public:
      * and alarm behavior enabled without a network gateway.
      */
     bool start() {
+        if (!requiredSensorRegistrationsSucceeded) {
+            Serial.println("[HomeSecurityDevice] Required sensor interrupt registration failed.");
+            return false;
+        }
         if (isAsynchronousEngineStarted()) {
             return false;
         }
