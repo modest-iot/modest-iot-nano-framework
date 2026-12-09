@@ -1170,6 +1170,7 @@ package "Gateway" #FFF8EE {
 
   enum DeliveryDisposition {
     Delivered
+    AcceptedUnconfirmed
     Retained
     RetryableFailure
     PermanentFailure
