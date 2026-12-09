@@ -164,8 +164,11 @@ public:
         // Hybrid scheduling: interrupt-driven data-ready detection eliminates the 100 ms busy-wait.
         // IMPORTANT: Registration must occur before initializeAsynchronousEngine(), because
         // the engine start guard rejects any registration after the engine is running.
-        appendToBothSchedulers(&vibrationSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
-        appendSensorToScheduler(&tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!appendToBothSchedulers(&vibrationSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING) ||
+            !appendSensorToScheduler(&tempSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            Serial.println("[EquipmentHealthMonitor] Required sensor scheduler registration failed.");
+            return;
+        }
 
         // Establish the HX711 zero before the engine attaches its data-ready interrupt.
         vibrationSensor.tare();
