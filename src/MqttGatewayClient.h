@@ -16,10 +16,14 @@
 #include <MQTT.h>   // MQTT Things (256dpi/arduino-mqtt), actively maintained replacement for PubSubClient
 #include <atomic>
 #include <cstddef>
+#include <mutex>
 
 /**
  * @brief Gateway adapter that publishes `TelemetryPackage` payloads to an MQTT topic
  *        and subscribes to inbound command topics for cloud-to-device communication.
+ * @note Runtime configuration is mutable until the first valid network operation (`service()`,
+ *       publish, `isConnected()`, or `getClientState()`). Checked updates are synchronized with
+ *       that boundary and rejected afterward; invalid initial QoS can be corrected beforehand.
  * @ingroup gateway_module
  */
 class MqttGatewayClient : public GatewayClient {
@@ -32,6 +36,8 @@ private:
     MQTTClient mqttClient; ///< Underlying MQTT client instance (MQTT Things).
     Client& networkSocket; ///< Non-owning stream used by the MQTT client.
     uint16_t operationTimeoutMilliseconds = DEFAULT_OPERATION_TIMEOUT_MILLISECONDS;
+    mutable std::mutex configurationMutex; ///< Serializes configuration updates with the active-use boundary.
+    std::atomic<bool> configurationFrozen{false}; ///< True once a valid network operation begins.
 
     char brokerHostIdentifier[MAX_BROKER_HOST_LENGTH + 1]{}; ///< Owned broker hostname or IP address.
     char clientIdentifier[MAX_CLIENT_IDENTIFIER_LENGTH + 1]{}; ///< Owned unique client identifier.
@@ -94,6 +100,7 @@ private:
 
     void ensureBrokerSessionConnection(); ///< Ensures broker session is active with rate-limited backoff.
     void subscribeToTopic(); ///< Subscribes to the inbound command topic after successful connection.
+    void freezeConfigurationForNetworkUse(); ///< Prevents configuration mutation after active network use begins.
     void initializeMqttConfiguration(const char* brokerHost, uint16_t brokerPort,
                                      const char* telemetryTopic, const char* commandTopic,
                                      Device* device, const char* clientId);
@@ -204,8 +211,16 @@ public:
     /**
      * @brief Sets the cooldown interval between broker reconnection attempts.
      * @param intervalInMilliseconds Cooldown period in milliseconds (default: 5000ms).
+     * @note Configuration updates are accepted only before the first valid network operation.
      */
     void setReconnectInterval(unsigned long intervalInMilliseconds);
+
+    /**
+     * @brief Attempts to set the cooldown interval between broker reconnection attempts.
+     * @param intervalInMilliseconds Cooldown period in milliseconds.
+     * @return `true` when accepted before active network use; otherwise leaves the setting unchanged.
+     */
+    bool trySetReconnectInterval(unsigned long intervalInMilliseconds);
 
     /**
      * @brief Gets the configured cooldown interval between broker reconnection attempts.
@@ -216,8 +231,8 @@ public:
     /**
      * @brief Sets the Quality of Service level for MQTT telemetry publishing.
      * @param qosLevel QoS level: 0 (at most once), 1 (at least once), or 2 (exactly once).
-     * @note Invalid levels are rejected and leave the current value unchanged; use
-     *       `trySetPublishQoSLevel()` when the caller needs the acceptance result.
+     * @note Invalid levels and updates after the first valid network operation are rejected;
+     *       use `trySetPublishQoSLevel()` when the caller needs the acceptance result.
      */
     void setPublishQoSLevel(uint8_t qosLevel);
 
@@ -230,17 +245,17 @@ public:
     /**
      * @brief Attempts to set the telemetry publishing QoS level.
      * @param qosLevel QoS level from 0 through 2.
-     * @return `true` when the level is valid and accepted; otherwise leaves the current level unchanged.
-     * @note Configure QoS before starting asynchronous gateway use; this method is not thread-safe
-     *       with concurrent service or publish calls.
+     * @return `true` when the level is valid and accepted before network use; otherwise leaves the current level unchanged.
+     * @note Updates are synchronized with the first valid network operation; subsequent
+     *       updates are rejected. The method is not suitable for use from an ISR.
      */
     bool trySetPublishQoSLevel(uint8_t qosLevel);
 
     /**
      * @brief Sets the Quality of Service level for MQTT topic subscription.
      * @param qosLevel QoS level: 0 (at most once), 1 (at least once), or 2 (exactly once).
-     * @note Invalid levels are rejected and leave the current value unchanged; use
-     *       `trySetSubscribeQoSLevel()` when the caller needs the acceptance result.
+     * @note Invalid levels and updates after the first valid network operation are rejected;
+     *       use `trySetSubscribeQoSLevel()` when the caller needs the acceptance result.
      */
     void setSubscribeQoSLevel(uint8_t qosLevel);
 
@@ -253,9 +268,9 @@ public:
     /**
      * @brief Attempts to set the command subscription QoS level.
      * @param qosLevel QoS level from 0 through 2.
-     * @return `true` when the level is valid and accepted; otherwise leaves the current level unchanged.
-     * @note Configure QoS before starting asynchronous gateway use; this method is not thread-safe
-     *       with concurrent service or subscription calls.
+     * @return `true` when the level is valid and accepted before network use; otherwise leaves the current level unchanged.
+     * @note Updates are synchronized with the first valid network operation; subsequent
+     *       updates are rejected. The method is not suitable for use from an ISR.
      */
     bool trySetSubscribeQoSLevel(uint8_t qosLevel);
 
@@ -269,8 +284,16 @@ public:
      * @brief Enables or disables the retained flag for MQTT publish messages.
      * When enabled, the broker stores the last message for new subscribers.
      * @param retainEnabled True to enable retained messages, false to disable.
+     * @note Configuration updates are accepted only before the first valid network operation.
      */
     void setRetainedFlag(bool retainEnabled);
+
+    /**
+     * @brief Attempts to change whether MQTT publish messages are retained.
+     * @param retainEnabled True to enable retained messages, false to disable.
+     * @return `true` when accepted before active network use; otherwise leaves the setting unchanged.
+     */
+    bool trySetRetainedFlag(bool retainEnabled);
 
     /**
      * @brief Gets the current retained flag setting for MQTT publish messages.
@@ -296,6 +319,7 @@ public:
      * @return `true` when accepted; zero leaves the current timeout unchanged.
      * @note TCP connection establishment remains subject to the underlying client's
      *       connect implementation and is not a hard real-time deadline.
+     *       Updates are accepted only before the first valid network operation.
      */
     bool setOperationTimeoutMilliseconds(uint16_t timeoutMilliseconds);
 

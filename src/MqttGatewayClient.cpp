@@ -184,11 +184,22 @@ void MqttGatewayClient::ensureBrokerSessionConnection() {
     }
 }
 
+void MqttGatewayClient::freezeConfigurationForNetworkUse() {
+    if (configurationFrozen.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    configurationFrozen.store(true, std::memory_order_release);
+}
+
 void MqttGatewayClient::service() {
     if (!networkConfigurationValid || !isQoSConfigurationValid()) {
         commandSubscriptionReady.store(false, std::memory_order_release);
         return;
     }
+
+    freezeConfigurationForNetworkUse();
 
     if (!communicationTransportDriver.canTransmit()) {
         commandSubscriptionReady.store(false, std::memory_order_release);
@@ -208,8 +219,12 @@ void MqttGatewayClient::loop() {
 }
 
 bool MqttGatewayClient::isConnected() {
-    return networkConfigurationValid && isQoSConfigurationValid() && communicationTransportDriver.isConnected() &&
-           mqttClient.connected();
+    if (!networkConfigurationValid || !isQoSConfigurationValid()) {
+        return false;
+    }
+
+    freezeConfigurationForNetworkUse();
+    return communicationTransportDriver.isConnected() && mqttClient.connected();
 }
 
 bool MqttGatewayClient::isCommandSubscriptionReady() const {
@@ -221,30 +236,48 @@ bool MqttGatewayClient::isNetworkConfigurationValid() const {
 }
 
 int MqttGatewayClient::getClientState() {
+    if (networkConfigurationValid && isQoSConfigurationValid()) {
+        freezeConfigurationForNetworkUse();
+    }
     return mqttClient.lastError();
 }
 
 void MqttGatewayClient::setReconnectInterval(const unsigned long intervalInMilliseconds) {
+    if (!trySetReconnectInterval(intervalInMilliseconds)) {
+        MODEST_LOG_W(LOG_TAG, "Rejected MQTT reconnect interval update because network use has begun");
+    }
+}
+
+bool MqttGatewayClient::trySetReconnectInterval(const unsigned long intervalInMilliseconds) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    if (configurationFrozen.load(std::memory_order_acquire)) {
+        return false;
+    }
+
     reconnectIntervalInMilliseconds = intervalInMilliseconds;
+    return true;
 }
 
 unsigned long MqttGatewayClient::getReconnectInterval() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return reconnectIntervalInMilliseconds;
 }
 
 void MqttGatewayClient::setPublishQoSLevel(const uint8_t qosLevel) {
     if (!trySetPublishQoSLevel(qosLevel)) {
-        MODEST_LOG_W(LOG_TAG, "Rejected invalid MQTT publish QoS level %u; expected 0 through 2",
+        MODEST_LOG_W(LOG_TAG, "Rejected MQTT publish QoS update; level must be 0 through 2 and configuration must be unused (requested %u)",
                      static_cast<unsigned int>(qosLevel));
     }
 }
 
 uint8_t MqttGatewayClient::getPublishQoSLevel() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return publishQoS;
 }
 
 bool MqttGatewayClient::trySetPublishQoSLevel(const uint8_t qosLevel) {
-    if (!isValidQoSLevel(qosLevel)) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    if (configurationFrozen.load(std::memory_order_acquire) || !isValidQoSLevel(qosLevel)) {
         return false;
     }
     publishQoS = qosLevel;
@@ -254,17 +287,19 @@ bool MqttGatewayClient::trySetPublishQoSLevel(const uint8_t qosLevel) {
 
 void MqttGatewayClient::setSubscribeQoSLevel(const uint8_t qosLevel) {
     if (!trySetSubscribeQoSLevel(qosLevel)) {
-        MODEST_LOG_W(LOG_TAG, "Rejected invalid MQTT subscribe QoS level %u; expected 0 through 2",
+        MODEST_LOG_W(LOG_TAG, "Rejected MQTT subscribe QoS update; level must be 0 through 2 and configuration must be unused (requested %u)",
                      static_cast<unsigned int>(qosLevel));
     }
 }
 
 uint8_t MqttGatewayClient::getSubscribeQoSLevel() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return subscribeQoS;
 }
 
 bool MqttGatewayClient::trySetSubscribeQoSLevel(const uint8_t qosLevel) {
-    if (!isValidQoSLevel(qosLevel)) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    if (configurationFrozen.load(std::memory_order_acquire) || !isValidQoSLevel(qosLevel)) {
         return false;
     }
     subscribeQoS = qosLevel;
@@ -273,14 +308,28 @@ bool MqttGatewayClient::trySetSubscribeQoSLevel(const uint8_t qosLevel) {
 }
 
 bool MqttGatewayClient::isQoSConfigurationValid() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return publishQoSConfigurationValid && subscribeQoSConfigurationValid;
 }
 
 void MqttGatewayClient::setRetainedFlag(const bool retainEnabled) {
+    if (!trySetRetainedFlag(retainEnabled)) {
+        MODEST_LOG_W(LOG_TAG, "Rejected MQTT retained-flag update because network use has begun");
+    }
+}
+
+bool MqttGatewayClient::trySetRetainedFlag(const bool retainEnabled) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    if (configurationFrozen.load(std::memory_order_acquire)) {
+        return false;
+    }
+
     retained = retainEnabled;
+    return true;
 }
 
 bool MqttGatewayClient::getRetainedFlag() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return retained;
 }
 
@@ -304,6 +353,8 @@ bool MqttGatewayClient::sendTelemetryRecord(const TelemetryPackage &telemetryPac
         }
         return false;
     }
+
+    freezeConfigurationForNetworkUse();
 
     // Check transport capability before processing
     if (!communicationTransportDriver.canTransmit()) {
@@ -377,9 +428,14 @@ const char *MqttGatewayClient::getSubscribeTopic() const {
 }
 
 bool MqttGatewayClient::setOperationTimeoutMilliseconds(const uint16_t timeoutMilliseconds) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     if (timeoutMilliseconds == 0) {
         return false;
     }
+    if (configurationFrozen.load(std::memory_order_acquire)) {
+        return false;
+    }
+
     operationTimeoutMilliseconds = timeoutMilliseconds;
     mqttClient.setTimeout(timeoutMilliseconds);
     networkSocket.setTimeout(timeoutMilliseconds);
@@ -387,6 +443,7 @@ bool MqttGatewayClient::setOperationTimeoutMilliseconds(const uint16_t timeoutMi
 }
 
 uint16_t MqttGatewayClient::getOperationTimeoutMilliseconds() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return operationTimeoutMilliseconds;
 }
 
