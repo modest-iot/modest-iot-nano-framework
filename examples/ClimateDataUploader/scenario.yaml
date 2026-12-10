@@ -1,0 +1,26 @@
+name: ClimateDataUploader authenticated upload and replay
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 27
+  - set-control:
+      part-id: dht
+      name: humidity
+      value: 65
+  - wait-serial: "[ClimateDataUploader] HTTPS telemetry online with Bearer token authentication."
+  - wait-serial: "[ClimateDataUploader] DHT22 sample read."
+  - wait-serial: "[ClimateDataUploader] Send failed; payload retained for offline replay."
+  - wait-serial: "delivered and acknowledged."
+  - set-control:
+      part-id: dht
+      name: temperature
+      value: 18
+  - set-control:
+      part-id: dht
+      name: humidity
+      value: 42
+  - wait-serial: "[ClimateDataUploader] DHT22 sample read."
+  - wait-serial: "Telemetry POST acknowledged (HTTP 201)."

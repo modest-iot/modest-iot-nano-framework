@@ -29,10 +29,16 @@ BleGatewayClient::BleGatewayClient(ConnectivityDriver& transportDriver, const ch
 }
 
 bool BleGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPackage) {
+    return sendTelemetryRecordWithDisposition(telemetryPackage) ==
+           DeliveryDisposition::AcceptedUnconfirmed;
+}
+
+DeliveryDisposition BleGatewayClient::sendTelemetryRecordWithDisposition(
+    const TelemetryPackage& telemetryPackage) {
     if (!communicationTransportDriver.canTransmit()) {
         sendsFailedCount++;
         MODEST_LOG_W(LOG_TAG, "BLE peer not connected; send attempt failed");
-        return false;
+        return DeliveryDisposition::RetryableFailure;
     }
 
     // Serialize telemetry to fixed-size buffer
@@ -41,7 +47,7 @@ bool BleGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPack
         sendsFailedCount++;
         MODEST_LOG_W(LOG_TAG, "Payload too large for serialization buffer (%zu bytes)",
                      static_cast<size_t>(SERIALIZATION_BUFFER_SIZE));
-        return false;
+        return DeliveryDisposition::PermanentFailure;
     }
 
     // Append newline terminator for JSON lines framing
@@ -51,12 +57,12 @@ bool BleGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPack
     const bool success = communicationTransportDriver.transmit(nullptr, serializationBuffer);
     if (success) {
         sendsSucceededCount++;
+        return DeliveryDisposition::AcceptedUnconfirmed;
     } else {
         sendsFailedCount++;
         MODEST_LOG_W(LOG_TAG, "BLE transmit attempt failed; delivery was not confirmed");
+        return DeliveryDisposition::RetryableFailure;
     }
-
-    return success;
 }
 
 void BleGatewayClient::service() {

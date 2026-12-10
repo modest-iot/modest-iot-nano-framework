@@ -8,7 +8,7 @@ This document describes the complete release process for the Modest IoT Nano Fra
 - [Git Flow Helper Plugin Process](#git-flow-helper-plugin-process)
 - [Automated Release Workflow](#automated-release-workflow)
 - [Documentation Alignment](#documentation-alignment)
-- [Pre-Release Checklist](#pre-release-checklist)
+- [Release Readiness Checklist](#release-readiness-checklist)
 - [Version Bump](#version-bump)
 - [Registry Publishing](#registry-publishing)
 - [Post-Release](#post-release)
@@ -16,93 +16,73 @@ This document describes the complete release process for the Modest IoT Nano Fra
 ## Overview
 <!--! @anchor overview -->
 
-The Modest IoT Nano Framework uses [Git Flow](https://nvie.com/posts/a-successful-git-branching-model/) with the **Git Flow Helper Plugin** in CLion for release management. The release process combines manual Git Flow steps with automated GitHub Actions workflows. Validation runs on the release branch via existing CI workflows, and a tag-triggered workflow generates documentation and creates the GitHub Release.
+The Modest IoT Nano Framework uses [Git Flow](https://nvie.com/posts/a-successful-git-branching-model/) with the **Git Flow Helper Plugin** in CLion for release management. This guide describes the repeatable process and acceptance gates; it is not a status log for a particular release. Record release-specific checkoffs, workflow URLs, commit SHAs, and open decisions in the release pull request or tracking issue, not in this guide.
 
-### Release Architecture
+### Release Flow
 
 ```
-Git Flow Helper Plugin                    GitHub Actions CI (on release/* push)
-─────────────────────────                 ───────────────────────────────────
-                                         
-1. Release Start                          (Existing workflows validate)
-   - Create release branch               - Host tests (54 suites)
-   - Specify version tag                 - Code coverage (gcov/lcov)
-                                         
-2. Release Publish                        - Compile examples (28 × 4 board/core combinations)
-   - Push release branch to remote       - Lint (strict compliance)
-   → Triggers CI validation              - Dependency status (weekly)
-                                        
-3. Manual merge:                          (All must pass before merging)
-   - git checkout main
-   - git merge release/vX.X.X
-   - git checkout develop
-   - git merge release/vX.X.X
-                                        
-4. Release Finish                         GitHub Actions Release (on tag push)
-   - Close and delete branch             ───────────────────────────────────
-   - Create tag vX.X.X                   - Generate Doxygen HTML
-   - Push tag to remote                  - Create GitHub Release
-                                          - Upload ZIP + Doxygen artifacts
-                                         
-5. Publish to PlatformIO                 (Manual step after tag workflow)
-   - pio pkg publish                     - Library available on PlatformIO Registry
+Release Start
+    ↓
+Prepare and review release/vX.Y.Z
+    ↓
+Release Publish (push release branch)
+    ↓
+Release-branch CI passes on the latest pushed commit
+    ↓
+Merge release/vX.Y.Z into develop in CLion
+    ↓
+Release Finish (merge into main; create and push vX.Y.Z tag)
+    ↓
+Tag workflow generates Doxygen and creates the GitHub Release
+    ↓
+Publish to PlatformIO; verify both registries
 ```
 
 ## Git Flow Helper Plugin Process
 <!--! @anchor git-flow-helper-plugin-process -->
 
-The Git Flow Helper Plugin in CLion provides the following release commands:
+The release flow uses these Git Flow Helper commands and merge actions in CLion:
 
 | Command | Description | When |
 |---------|-------------|------|
 | **Release Start** | Creates the release branch from `develop` and specifies the version tag | Begin release preparation |
 | **Release Publish** | Pushes the release branch to the remote (or creates it on first publish) | After finalizing changes |
-| **Manual merge** | Merge the release branch into `main` and `develop` | After Release Publish |
-| **Release Finish** | Closes the release branch, creates the tag, and deletes the branch | Final step — triggers automated workflow |
+| **Merge to develop** | Merge the validated release branch into `develop` in CLion | After release-branch CI passes |
+| **Release Finish** | Completes the merge into `main`, creates and pushes the release tag, and closes the release branch | After merging to `develop` |
 
 ### Step-by-Step
 
 1. **Release Start**
    - In CLion: `Git → Git Flow → Release Start`
-   - Specify the version tag (for this release: `v2.0.0`)
-   - This creates the `release/v2.0.0` branch from `develop`
+   - Specify the version tag (for example, `vX.Y.Z`)
+   - This creates the matching `release/vX.Y.Z` branch from `develop`
 
 2. **Prepare the Release**
    - Update version numbers (see [Version Bump](#version-bump))
    - Update `CHANGELOG.md` — move `[Unreleased]` section to the new version
    - Review documentation alignment (see [Documentation Alignment](#documentation-alignment))
-   - Verify all tests pass: `bash tests/run_all.sh`
-   - Verify Doxygen generates: `doxygen docs/Doxyfile`
+   - Run the host tests, coverage, supported example-build matrix, lint, and documentation checks listed in this guide.
+   - Decide and document the SemVer impact of public API or behavior changes.
    - Commit all changes
 
 3. **Release Publish**
    - In CLion: `Git → Git Flow → Release Publish`
    - This pushes the release branch to the remote
 
-4. **Manual Merge**
-   ```bash
-   # Merge into main
-   git checkout main
-   git merge --no-ff release/v2.0.0
-   
-   # Merge into develop
-   git checkout develop
-   git merge --no-ff release/v2.0.0
-   
-   # Push both branches
-   git push origin main develop
-   ```
+4. **Merge to `develop`**
+   - Merge `release/vX.Y.Z` into `develop` in CLion.
+   - Resolve any conflicts and verify the resulting `develop` branch before finishing the release.
 
 5. **Release Finish**
    - In CLion: `Git → Git Flow → Release Finish`
-   - Select the release branch (`release/v2.0.0`)
-   - This closes the branch, creates the tag (`v2.0.0`), and deletes the branch
-   - **The tag push triggers the automated Release workflow**
+   - Select the release branch (`release/vX.Y.Z`)
+   - Follow the plugin prompts to merge the release into `main`, create and push tag `vX.Y.Z`, and close/delete the release branch.
+   - **The pushed tag triggers the automated Release workflow.**
 
 6. **Publish to PlatformIO Registry**
    - Wait for the Release workflow to complete (Doxygen + GitHub Release)
    - Publish to PlatformIO Registry (see [Registry Publishing](#registry-publishing))
-   - Verify the new version is available on both registries
+   - Verify the version is available through both registries
 
 ## Automated Release Workflow
 <!--! @anchor automated-release-workflow -->
@@ -111,16 +91,16 @@ The release process uses two phases of automated checks:
 
 ### Phase 1: Release Branch Validation (existing CI)
 
-When you push the release branch (step 2: Release Publish), the existing CI workflows automatically run on the `release/*` branch:
+When you push the release branch in step 3 (**Release Publish**), the existing CI workflows automatically run on the `release/*` branch:
 
 | Workflow | Purpose |
 |----------|---------|
-| **Host Unit Tests** | Runs all 54 suites enumerated by `tests/run_all.sh`, including `I2cBus`, with AddressSanitizer and UBSan (Ubuntu + macOS) |
-| **Code Coverage** | Runs all 54 test runners, including `I2cBus`, and generates a filtered gcov/lcov report |
-| **Compile Examples** | Compiles all 28 examples for esp32 and esp32s3 on ESP32 Arduino cores 3.3.13 and 4.0.0 |
-| **Lint** | Validates library metadata with strict compliance |
+| **Host Unit Tests** | Runs the host test runner with AddressSanitizer and UndefinedBehaviorSanitizer on the configured operating systems |
+| **Code Coverage** | Runs the coverage runner and enforces its configured coverage threshold |
+| **Compile Examples** | Builds the maintained examples across the board and Arduino-core matrix configured in the workflow |
+| **Lint** | Validates library metadata against the configured Arduino Library Manager compliance level |
 
-**Important:** Verify all CI workflows pass on the release branch before proceeding to the manual merge step. If any job fails, fix the issues on the release branch and push again.
+**Important:** Verify every required CI workflow passes on the latest pushed release-branch commit before merging into `develop`. Workflow definitions are the source of truth for the test inventory, toolchain versions, and build matrix; this guide intentionally avoids duplicating values that change with CI configuration. If a job fails, fix the issue on the release branch, push again, and verify the new branch head.
 
 ### Phase 2: Tag Release (release.yml)
 
@@ -134,7 +114,7 @@ When the tag is pushed by **Release Finish**, the `.github/workflows/release.yml
 ### Job Flow
 
 ```
-Tag push (v2.0.0)
+Tag push (vX.Y.Z)
   │
   ├──→ doxygen ──→ release
   │    (HTML)      (GitHub Release)
@@ -198,70 +178,70 @@ Before finalizing the release, review all documentation for effects of the chang
 4. Mark historical ADRs as superseded if decisions were reversed
 5. Ensure all version references are consistent
 
-## Pre-Release Checklist
-<!--! @anchor pre-release-checklist -->
+## Release Readiness Checklist
+<!--! @anchor release-readiness-checklist -->
 
-Before starting the release process, verify:
+Use this reusable checklist for each release. It describes acceptance gates; it does not record the status of the current release. Track checkoffs, evidence links, tested commit SHAs, exceptions, and unresolved decisions in that release’s pull request or tracking issue. Verify the latest workflow definitions rather than relying on counts or toolchain versions copied into this guide.
 
-- [ ] All feature branches are merged into `develop`
-- [x] `CHANGELOG.md` has the v2.0.0 release entry and retains a new `[Unreleased]` section
-- [ ] All CI workflows pass on `develop` (host tests, coverage, compile examples, lint)
-- [ ] Run applicable Wokwi scenarios for changed examples when simulator access and models are available; record unsupported or manual paths. Scenario results are simulated evidence, not physical-hardware validation, and an unavailable simulator credential must not block unrelated build checks.
-- [ ] Confirm physical-only validation is tracked for a later hardware-enabled release; do not describe the current software release as physically validated or hardware-ready.
-- [x] `library.properties` version is updated to `2.0.0`
-- [x] `library.json` version is updated to `2.0.0`
-- [x] `docs/Doxyfile` `PROJECT_NUMBER` is updated to `2.0.0`
-- [x] `CMakeLists.txt` `VERSION` is updated to `2.0.0`
-- [x] Align the test entry points: CMake/CTest, `tests/run_all.sh`, and `tests/run_coverage.sh` include all 54 suites, including `I2cBus`; the refreshed filtered coverage baseline is 90.9% line and 84.1% function.
-- [x] `README.md` `**Version**` and `**Last updated**` date are updated
-- [x] `SECURITY.md` Supported Versions table is updated
-- [x] `docs/doxygen-mainpage.md` version and qualification statement are updated
-- [x] `docs/migration.md` documents the v1.3.0-to-v2.0.0 API and behavior changes
-- [ ] Doxygen API documentation is aligned with current codebase behavior and `doxygen docs/Doxyfile` succeeds
-- [x] `docs/benchmarks.md` preserves the dated v1.3.0 estimate baseline and separates v2.0.0 software-validation evidence
-- [ ] `docs/class-diagram.puml` matches the current codebase structure and relationships
-- [ ] `keywords.txt` entries match the current public API
-- [ ] Documentation alignment review is complete (see [Documentation Alignment](#documentation-alignment))
-- [ ] No blocking issues or open pull requests
-- [ ] Dependency status badges are current (check README badges)
+### Prepare and review
 
-**After pushing the release branch (Release Publish), verify:**
+- [ ] Confirm the release scope, support claims, and SemVer version before changing release metadata.
+- [ ] Create `release/vX.Y.Z` from `develop` with **Release Start** in Git Flow Helper.
+- [ ] Synchronize package/build version metadata and release-facing references (see [Version Bump](#version-bump)).
+- [ ] Move the intended changes from `[Unreleased]` into a dated changelog entry and retain a fresh `[Unreleased]` section.
+- [ ] Review documentation affected by APIs, behavior, dependencies, security, examples, validation evidence, and hardware-support claims (see [Documentation Alignment](#documentation-alignment)).
+- [ ] Confirm migration guidance for public API or behavior changes and resolve compatibility decisions before release.
 
-- [ ] All CI workflows pass on the `release/*` branch
-- [ ] Host CI: all 54 `tests/run_all.sh` runner entries pass on Ubuntu and macOS
-- [ ] Code coverage: 80% threshold met
-- [ ] Compile examples: All 28 examples compile for esp32 and esp32s3 on ESP32 Arduino cores 3.3.13 and 4.0.0
-- [ ] Lint: Strict compliance passes
+### Validate the release branch
 
-**Only proceed to the manual merge step after all CI checks pass on the release branch.**
+- [ ] Run the local host test suite and coverage workflow; confirm coverage meets the configured threshold.
+- [ ] Run the supported example-build matrix and library lint.
+- [ ] Generate Doxygen and validate the class diagram and other release documentation artifacts.
+- [ ] Run applicable Wokwi scenarios. Identify service-dependent tests that are blocked separately; do not present blocked checks as passing.
+- [ ] Confirm every required GitHub workflow passed for the latest pushed `release/vX.Y.Z` commit. If fixes are pushed, verify the new commit’s workflows before proceeding.
+- [ ] Record any physical or deployment validation deferred to later hardware as an explicit limitation; do not claim qualification from host or simulator results.
+
+### Merge, tag, and publish
+
+- [ ] Use **Release Publish** to push the release branch and wait for its required validation to pass.
+- [ ] Merge the validated release branch into `develop` using the project’s Git Flow process.
+- [ ] Use **Release Finish** to merge into `main`, create and push tag `vX.Y.Z`, and close the release branch.
+- [ ] Confirm the tag-triggered Release workflow succeeds and verify the GitHub Release notes and assets.
+- [ ] Publish to PlatformIO and verify availability in PlatformIO and Arduino Library Manager.
+
+### Complete post-release follow-up
+
+- [ ] Update `SECURITY.md` and other current-version/support statements only after publication is complete.
+- [ ] Start the next development cycle with a fresh `[Unreleased]` section and separately agreed development version.
+- [ ] Announce the release and retain release-specific validation evidence with its tracking record.
 
 ## Version Bump
 <!--! @anchor version-bump -->
 
-The release version is managed in four package/build metadata files and several release-facing documents. Keep them synchronized; do not relabel old benchmark measurements as v2.0.0 measurements.
+The release version is managed in four package/build metadata files and several release-facing documents. Keep them synchronized; do not relabel historical benchmark measurements as current-release measurements.
 
 **Core version files:**
 
 | File | Field | Example |
 |------|-------|---------|
-| `library.properties` | `version=2.0.0` | Arduino Library Manager |
-| `library.json` | `"version": "2.0.0"` | PlatformIO Registry |
-| `docs/Doxyfile` | `PROJECT_NUMBER = 2.0.0` | Doxygen API reference |
-| `CMakeLists.txt` | `VERSION 2.0.0` | CMake host test builds |
+| `library.properties` | `version=X.Y.Z` | Arduino Library Manager |
+| `library.json` | `"version": "X.Y.Z"` | PlatformIO Registry |
+| `docs/Doxyfile` | `PROJECT_NUMBER = X.Y.Z` | Doxygen API reference |
+| `CMakeLists.txt` | `VERSION X.Y.Z` | CMake host test builds |
 
 **Documentation version references:**
 
 | File | Field | Example |
 |------|-------|---------|
-| `README.md` | `**Version**: 2.0.0` | Front matter version |
-| `README.md` | `**Last updated**: 2026-12-02` | Front matter date |
-| `CHANGELOG.md` | `[2.0.0] - 2026-12-02` | Versioned release notes and fresh `[Unreleased]` heading |
+| `README.md` | `**Version**: X.Y.Z` | Front matter version |
+| `README.md` | Current release-preparation date | Front matter date |
+| `CHANGELOG.md` | `[X.Y.Z] - YYYY-MM-DD` | Versioned release notes and fresh `[Unreleased]` heading |
 | `SECURITY.md` | Supported Versions table | Current version row |
-| `docs/doxygen-mainpage.md` | v2.0.0 release scope | API reference and qualification statement |
-| `docs/migration.md` | v1.3.0 → v2.0.0 | Breaking API and behavior migration |
-| `docs/coverage.md` | 2026-11-30 recorded run | Complete 54-suite coverage evidence |
-| `docs/benchmarks.md` | v1.3.0 estimate baseline; v2.0.0 release validation record | Keep estimates and software validation distinct |
-| `docs/class-diagram.puml` | v2.0.0 release baseline | Architecture diagram |
+| `docs/doxygen-mainpage.md` | Current release scope | API reference and qualification statement |
+| `docs/migration.md` | Previous release → current release | API and behavior migration |
+| `docs/coverage.md` | Current report date, toolchain, methodology, and exclusions | Coverage evidence and scope |
+| `docs/benchmarks.md` | Historical baselines and current release measurements | Keep estimates and software validation distinct |
+| `docs/class-diagram.puml` | Current API structure | Architecture diagram |
 
 ### Version Bump Rules
 
@@ -273,12 +253,7 @@ Follow [Semantic Versioning 2.0.0](https://semver.org/):
 | **MINOR** | Backward-compatible features | `1.0.0` → `1.1.0` |
 | **PATCH** | Backward-compatible bug fixes | `1.0.0` → `1.0.1` |
 
-After updating the version files, commit:
-
-```bash
-git add library.properties library.json docs/Doxyfile CMakeLists.txt README.md CHANGELOG.md SECURITY.md docs/doxygen-mainpage.md docs/migration.md docs/coverage.md docs/benchmarks.md docs/class-diagram.puml
-git commit -m "chore(release): prepare v2.0.0 documentation and metadata"
-```
+Commit the reviewed version and documentation updates to the release branch using the repository’s normal contribution and commit conventions.
 
 ## Registry Publishing
 <!--! @anchor registry-publishing -->
@@ -287,18 +262,18 @@ After the Release workflow completes (Doxygen + GitHub Release), publish to both
 
 | Registry | Automation | Timing |
 |----------|-----------|--------|
-| **Arduino Library Manager** | Fully automatic | Within ~1 hour after tag push |
+| **Arduino Library Manager** | Automatically indexed after a tag | Indexing time varies |
 | **PlatformIO Registry** | **Manual step required** | After Release workflow completes |
 
 ### Arduino Library Manager
 
-**Fully automatic.** The Arduino Library Manager indexer checks repositories hourly for new tags. After the tag is pushed:
+**Automatic indexing.** The Arduino Library Manager indexer checks repositories for new tags. After the tag is pushed:
 
-1. The Arduino indexer detects the new tag (`v2.0.0`)
+1. The Arduino indexer detects the new tag (`vX.Y.Z`)
 2. The library is validated against the Arduino Library Manager requirements
-3. The new version appears in the Library Manager within ~1 hour
+3. Verify that the new version appears in the Library Manager; indexing time can vary.
 
-**No manual action needed** for updates — the library is already approved since v1.1.2.
+No manual submission is needed for routine updates after the library has been accepted into the index.
 
 ### PlatformIO Registry
 <!--! @anchor platformio-registry -->
@@ -347,30 +322,22 @@ To automate PlatformIO publishing in CI:
 After the release is complete:
 
 1. **Publish to PlatformIO Registry** (required): Follow the steps in [PlatformIO Registry](#platformio-registry) above. This is the only manual registry step — Arduino Library Manager updates automatically.
-2. **Verify Arduino Library Manager**: Check that the new version appears in the Library Manager within ~1 hour.
+2. **Verify Arduino Library Manager**: Check that the new version appears in the Library Manager; indexing time can vary.
 3. **Verify PlatformIO Registry**: Check that the new version is available at [registry.platformio.org](https://registry.platformio.org/libraries/modest-iot/Modest-IoT-Nano-Framework).
 4. **Update CHANGELOG.md**: Add a new `[Unreleased]` section at the top for future changes.
-5. **Prepare the next development cycle**: Choose its version separately; update development metadata and release-facing docs only after that version is agreed. Preserve v2.0.0 changelog and migration history.
+5. **Prepare the next development cycle**: Choose its version separately; update development metadata and release-facing docs only after that version is agreed. Preserve the just-published changelog and migration history.
 6. **Announce the release**: Update any relevant communication channels (GitHub Discussions, social media, etc.).
 
 ### Post-Release Version Bump on develop
 
-After the release, update `develop` to the separately selected next development version:
-
-```bash
-git checkout develop
-# Replace <next-version>-dev with the agreed development version in package metadata and release-facing docs.
-git add library.properties library.json docs/Doxyfile CMakeLists.txt README.md SECURITY.md docs/doxygen-mainpage.md docs/benchmarks.md
-git commit -m "chore: prepare next development version"
-git push origin develop
-```
+After the release, update `develop` to the separately selected next development version. Keep package metadata, release-facing documentation, and the changelog consistent with that decision, then commit and push through the project’s normal Git Flow process.
 
 ## Troubleshooting
 
 ### Release branch CI fails
 
 - Check the GitHub Actions run log for the specific workflow that failed on the `release/*` branch.
-- Fix the issues on the release branch and push again: `git push origin release/v2.0.0`
+- Fix the issues on the release branch and push again: `git push origin release/vX.Y.Z`
 - **Do not merge to `main` or `develop` until all CI checks pass on the release branch.**
 - If host tests fail, fix the tests and push the fix to the release branch.
 - If example compilation fails, verify the example compiles locally with `arduino-cli`.
@@ -384,7 +351,7 @@ git push origin develop
 
 ### Arduino Library Manager doesn't pick up the tag
 
-- The Arduino indexer runs hourly. Wait up to 1 hour.
+- Indexing time can vary; check the Arduino Library Manager status if the version does not appear.
 - Verify the tag exists: `git ls-remote --tags origin`
 - Check the [Arduino Library Manager status](https://github.com/arduino/Arduino-Library-Index).
 

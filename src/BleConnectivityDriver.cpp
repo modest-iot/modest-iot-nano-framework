@@ -28,7 +28,7 @@ BleConnectivityDriver::~BleConnectivityDriver() {
 
 void BleConnectivityDriver::connect() {
     if (!initialized) {
-        bleHalBegin(localDeviceName);
+        bleHalBegin(localDeviceName.c_str());
 
         bleServer = bleHalCreateServer();
         bleServer.onConnect([this]() {
@@ -89,7 +89,7 @@ bool BleConnectivityDriver::transmitBytes(const uint8_t* payload, const size_t l
 }
 
 const char* BleConnectivityDriver::getDeviceName() const {
-    return localDeviceName;
+    return localDeviceName.c_str();
 }
 
 bool BleConnectivityDriver::isAdvertising() const {

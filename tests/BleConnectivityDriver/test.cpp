@@ -36,7 +36,9 @@ void testDataReceivedCallback(const char* data, const size_t length) {
 
     // 2. Custom device name and connect() initialization sequence
     BLE_reset();
-    BleConnectivityDriver driver("Custom-ESP32-Node");
+    char customDeviceName[] = "Custom-ESP32-Node";
+    BleConnectivityDriver driver(customDeviceName);
+    customDeviceName[0] = 'X';
     assert(std::strcmp(driver.getDeviceName(), "Custom-ESP32-Node") == 0);
 
     driver.setReceivedDataCallback(testDataReceivedCallback);

@@ -21,7 +21,7 @@ steps:
   - wait-serial: "[WeatherStation] Boot #1"
   - wait-serial: "Light threshold crossed: dark."
   - wait-serial: "Temp: 27.0°C, Humidity: 60.0%"
-  - wait-serial: "Pressure: 967.2 hPa"
+  - wait-serial: "Pressure: 1006.5 hPa"
   - wait-serial: "Light: 0.0 lux"
   - wait-serial: "[WeatherStation] Battery: 3720 mV (60.0%)"
   - wait-serial: "Waiting for next sample (Periodic mode)..."

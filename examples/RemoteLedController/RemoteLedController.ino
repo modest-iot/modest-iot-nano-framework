@@ -54,6 +54,7 @@ static constexpr int SET_COLOR_WHITE_COMMAND_IDENTIFIER = 404;
 static const int SAMPLER_QUEUE_LENGTH = 10;
 
 #include <Arduino.h>
+#include <cstdio>
 #include "ModestIoT.h"
 
 #if __has_include("secrets.h")
@@ -74,6 +75,54 @@ static const unsigned long MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 static const char* REMOTE_LED_CONTROLLER_LOG_PREFIX = "[RemoteLedController]";
 //@} // Serial Output Configuration
 
+/** @name MQTT Test Configuration */
+//@{
+static constexpr size_t MQTT_TOPIC_BUFFER_SIZE = 128;
+static constexpr size_t MQTT_DEVICE_IDENTIFIER_BUFFER_SIZE = 64;
+static constexpr char MQTT_TOPIC_PREFIX[] = "modest-iot/remote-led-controller/";
+
+static char MQTT_PUBLISH_TOPIC[MQTT_TOPIC_BUFFER_SIZE]{};
+static char MQTT_SUBSCRIBE_TOPIC[MQTT_TOPIC_BUFFER_SIZE]{};
+static char MQTT_DEVICE_ID[MQTT_DEVICE_IDENTIFIER_BUFFER_SIZE]{};
+
+static bool isValidMqttTestRunIdentifier(const char* runIdentifier) {
+    if (runIdentifier == nullptr || runIdentifier[0] == '\0') {
+        return false;
+    }
+
+    for (const char* character = runIdentifier; *character != '\0'; ++character) {
+        const bool isLowercaseLetter = *character >= 'a' && *character <= 'z';
+        const bool isUppercaseLetter = *character >= 'A' && *character <= 'Z';
+        const bool isDigit = *character >= '0' && *character <= '9';
+        if (!isLowercaseLetter && !isUppercaseLetter && !isDigit && *character != '-' && *character != '_') {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool configureMqttTestIdentity() {
+    if (!isValidMqttTestRunIdentifier(ExampleSecrets::MQTT_TEST_RUN_IDENTIFIER)) {
+        return false;
+    }
+
+    const int publishTopicLength = std::snprintf(MQTT_PUBLISH_TOPIC, sizeof(MQTT_PUBLISH_TOPIC),
+                                                  "%s%s/telemetry", MQTT_TOPIC_PREFIX,
+                                                  ExampleSecrets::MQTT_TEST_RUN_IDENTIFIER);
+    const int subscribeTopicLength = std::snprintf(MQTT_SUBSCRIBE_TOPIC, sizeof(MQTT_SUBSCRIBE_TOPIC),
+                                                   "%s%s/commands", MQTT_TOPIC_PREFIX,
+                                                   ExampleSecrets::MQTT_TEST_RUN_IDENTIFIER);
+    const int deviceIdentifierLength = std::snprintf(MQTT_DEVICE_ID, sizeof(MQTT_DEVICE_ID),
+                                                      "remote-led-controller-%s",
+                                                      ExampleSecrets::MQTT_TEST_RUN_IDENTIFIER);
+
+    return publishTopicLength > 0 && static_cast<size_t>(publishTopicLength) < sizeof(MQTT_PUBLISH_TOPIC) &&
+           subscribeTopicLength > 0 && static_cast<size_t>(subscribeTopicLength) < sizeof(MQTT_SUBSCRIBE_TOPIC) &&
+           deviceIdentifierLength > 0 && static_cast<size_t>(deviceIdentifierLength) < sizeof(MQTT_DEVICE_ID);
+}
+//@} // MQTT Test Configuration
+
 /** @name Application Mediator Implementation */
 //@{
 
@@ -87,6 +136,21 @@ static const char* REMOTE_LED_CONTROLLER_LOG_PREFIX = "[RemoteLedController]";
 class RemoteLedController : public Device {
 private:
     RgbLed smartLamp;
+    mutable bool commandSubscriptionReadyReported = false;
+
+    void logRgbOutputState() const {
+        const bool ledIsActive = smartLamp.isActive();
+        const unsigned int redOutput = ledIsActive ? smartLamp.getRedIntensity() : 0;
+        const unsigned int greenOutput = ledIsActive ? smartLamp.getGreenIntensity() : 0;
+        const unsigned int blueOutput = ledIsActive ? smartLamp.getBlueIntensity() : 0;
+
+        Serial.printf("%s RGB_OUTPUT active=%s red=%u green=%u blue=%u\n",
+                      REMOTE_LED_CONTROLLER_LOG_PREFIX,
+                      ledIsActive ? "ON" : "OFF",
+                      redOutput,
+                      greenOutput,
+                      blueOutput);
+    }
 
 protected:
     void processQueuedTelemetryData(const TelemetryPackage* rawQueueItemPayload) const override {
@@ -98,6 +162,12 @@ protected:
         GatewayClient* gateway = getTelemetryGateway();
         if (gateway != nullptr) {
             gateway->service();
+            auto* mqttGateway = static_cast<MqttGatewayClient*>(gateway);
+            if (!commandSubscriptionReadyReported && mqttGateway->isCommandSubscriptionReady()) {
+                Serial.printf("%s MQTT_COMMAND_SUBSCRIPTION_READY topic=%s\n",
+                              REMOTE_LED_CONTROLLER_LOG_PREFIX, MQTT_SUBSCRIBE_TOPIC);
+                commandSubscriptionReadyReported = true;
+            }
         }
     }
 
@@ -148,45 +218,53 @@ public:
                 smartLamp.setColor(RgbLed::RED);
                 smartLamp.handle(RgbLed::SET_COLOR_COMMAND);
                 Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Cloud command -> LED set to RED").c_str());
+                logRgbOutputState();
                 break;
 
             case SET_COLOR_GREEN_COMMAND_IDENTIFIER:
                 smartLamp.setColor(RgbLed::GREEN);
                 smartLamp.handle(RgbLed::SET_COLOR_COMMAND);
                 Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Cloud command -> LED set to GREEN").c_str());
+                logRgbOutputState();
                 break;
 
             case SET_COLOR_BLUE_COMMAND_IDENTIFIER:
                 smartLamp.setColor(RgbLed::BLUE);
                 smartLamp.handle(RgbLed::SET_COLOR_COMMAND);
                 Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Cloud command -> LED set to BLUE").c_str());
+                logRgbOutputState();
                 break;
 
             case SET_COLOR_ORANGE_COMMAND_IDENTIFIER:
                 smartLamp.setColor(RgbLed::ORANGE);
                 smartLamp.handle(RgbLed::SET_COLOR_COMMAND);
                 Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Cloud command -> LED set to ORANGE").c_str());
+                logRgbOutputState();
                 break;
 
             case SET_COLOR_WHITE_COMMAND_IDENTIFIER:
                 smartLamp.setColor(RgbLed::WHITE);
                 smartLamp.handle(RgbLed::SET_COLOR_COMMAND);
                 Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Cloud command -> LED set to WHITE").c_str());
+                logRgbOutputState();
                 break;
 
             case RgbLed::TURN_ON_COMMAND_IDENTIFIER:
                 smartLamp.handle(RgbLed::TURN_ON_COMMAND);
                 Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Cloud command -> LED turned ON").c_str());
+                logRgbOutputState();
                 break;
 
             case RgbLed::TURN_OFF_COMMAND_IDENTIFIER:
                 smartLamp.handle(RgbLed::TURN_OFF_COMMAND);
                 Serial.println((String(REMOTE_LED_CONTROLLER_LOG_PREFIX) + " Cloud command -> LED turned OFF").c_str());
+                logRgbOutputState();
                 break;
 
             case RgbLed::ADJUST_BRIGHTNESS_COMMAND_IDENTIFIER:
                 smartLamp.handle(Command{RgbLed::ADJUST_BRIGHTNESS_COMMAND_IDENTIFIER, command.payload});
                 Serial.printf("%s Cloud command -> LED brightness adjusted to %ld\n", REMOTE_LED_CONTROLLER_LOG_PREFIX, command.payload);
+                logRgbOutputState();
                 break;
 
             default:
@@ -222,6 +300,7 @@ public:
         // Set initial color to orange
         smartLamp.setColor(RgbLed::ORANGE);
         smartLamp.handle(RgbLed::SET_COLOR_COMMAND);
+        logRgbOutputState();
 
         if (!initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH)) {
             smartLamp.handle(RgbLed::TURN_OFF_COMMAND);
@@ -246,12 +325,9 @@ static const int RGB_LED_BLUE_PIN = 27;
 static const char* WIRELESS_SSID = ExampleSecrets::WIFI_SSID;
 static const char* WIRELESS_PASSWORD = ExampleSecrets::WIFI_PASSWORD;
 
-static const char* MQTT_BROKER_ADDRESS = "192.168.1.100";
+static const char* MQTT_BROKER_ADDRESS = ExampleSecrets::MQTT_BROKER_ADDRESS;
 /** @brief Plaintext demo MQTT port; restrict this example to an isolated trusted network. */
-static const int MQTT_BROKER_PORT = 1883;
-static const char* MQTT_PUBLISH_TOPIC = "home/lamp/01/status";
-static const char* MQTT_SUBSCRIBE_TOPIC = "home/lamp/01/color";
-static const char* MQTT_DEVICE_ID = "smart-lamp-01";
+static const uint16_t MQTT_BROKER_PORT = ExampleSecrets::MQTT_BROKER_PORT;
 
 static const unsigned long SAMPLING_INTERVAL_IN_MILLISECONDS = 1000;
 static const unsigned long CONNECTION_TIMEOUT_IN_MILLISECONDS = 15000;
@@ -274,8 +350,13 @@ static void releaseStartupResources() {
 void setup() {
     Serial.begin(SERIAL_BAUD_RATE);
 
-    if (WIRELESS_SSID[0] == '\0' || WIRELESS_PASSWORD[0] == '\0') {
-        Serial.println("[RemoteLedController] Configure Wi-Fi credentials in local secrets.h; do not commit it.");
+    if (WIRELESS_SSID[0] == '\0') {
+        Serial.println("[RemoteLedController] Configure Wi-Fi SSID in local secrets.h; do not commit it.");
+        return;
+    }
+
+    if (MQTT_BROKER_ADDRESS[0] == '\0' || MQTT_BROKER_PORT == 0 || !configureMqttTestIdentity()) {
+        Serial.println("[RemoteLedController] Configure a dedicated test broker and unique MQTT test run identifier in local secrets.h.");
         return;
     }
 
@@ -291,7 +372,7 @@ void setup() {
 
     // Construct MqttGatewayClient with subscribe topic and target device for cloud-to-device commands
     gatewayClient = new MqttGatewayClient(*transportDriver, transportDriver->getNetworkSocket(),
-                                         MQTT_BROKER_ADDRESS, MQTT_BROKER_PORT,
+                                          MQTT_BROKER_ADDRESS, MQTT_BROKER_PORT,
                                          MQTT_PUBLISH_TOPIC, MQTT_SUBSCRIBE_TOPIC,
                                          remoteLedApplication, MQTT_DEVICE_ID);
 

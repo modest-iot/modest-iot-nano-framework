@@ -10,11 +10,32 @@
 #include "JsonParser.h"
 #include "ModestLog.h"
 #include <inttypes.h>
+#include <cstring>
 
 namespace {
 
 static constexpr char LOG_TAG[] = "MQTT";
 thread_local MqttGatewayClient* currentMqttCallbackOwner = nullptr;
+
+bool copyBoundedString(char* destination, const std::size_t destinationCapacity,
+                       const char* source, const bool allowEmpty = false) {
+    if (destination == nullptr || source == nullptr || destinationCapacity == 0) {
+        return false;
+    }
+
+    std::size_t sourceLength = 0;
+    while (sourceLength < destinationCapacity && source[sourceLength] != '\0') {
+        ++sourceLength;
+    }
+    if (sourceLength == destinationCapacity || (!allowEmpty && sourceLength == 0)) {
+        destination[0] = '\0';
+        return false;
+    }
+
+    std::memcpy(destination, source, sourceLength);
+    destination[sourceLength] = '\0';
+    return true;
+}
 
 class MqttCallbackOwnerScope {
 public:
@@ -44,29 +65,26 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
     : GatewayClient(transportDriver, ""), // We don't use serviceEndpointUrl here, so pass ""
       mqttClient(networkClient),
       networkSocket(networkClient),
-      clientIdentifier(deviceId),
-      publishTopic(publishT),
-      subscribeTopic(subscribeT),
       lastReconnectAttemptTimestamp(0),
       reconnectIntervalInMilliseconds(DEFAULT_RECONNECT_INTERVAL_MILLISECONDS),
       sendsSucceededCount(0),
       sendsFailedCount(0),
       lastTelemetryFailurePermanent(false),
       commandsRejectedCount(0),
+      commandSubscriptionReady(false),
       firstFailureLogged(false),
       serializationBuffer{},
       targetDevice(targetDev),
       subscribePayloadBuffer{},
-      publishQoS(publishQos),
-      subscribeQoS(subscribeQos),
+      publishQoS(isValidQoSLevel(publishQos) ? publishQos : DEFAULT_QOS_LEVEL),
+      subscribeQoS(isValidQoSLevel(subscribeQos) ? subscribeQos : DEFAULT_QOS_LEVEL),
+      publishQoSConfigurationValid(isValidQoSLevel(publishQos)),
+      subscribeQoSConfigurationValid(isValidQoSLevel(subscribeQos)),
       retained(retainedFlag) {
-    mqttClient.setTimeout(operationTimeoutMilliseconds);
-    networkSocket.setTimeout(operationTimeoutMilliseconds);
-    mqttClient.begin(brokerIpAddress, brokerPort, networkClient);
+    initializeMqttConfiguration(brokerIpAddress, brokerPort, publishT, subscribeT, targetDev, deviceId);
 
-    // Register the static callback if subscribe is enabled
-    if (subscribeTopic != nullptr) {
-        mqttClient.onMessage(mqttMessageCallback);
+    if (!isQoSConfigurationValid()) {
+        MODEST_LOG_E(LOG_TAG, "Invalid MQTT QoS configuration; configure levels from 0 through 2 before use");
     }
 }
 
@@ -77,36 +95,77 @@ MqttGatewayClient::MqttGatewayClient(ConnectivityDriver &transportDriver, Client
     : GatewayClient(transportDriver, ""), // We don't use serviceEndpointUrl here, so pass ""
       mqttClient(networkClient),
       networkSocket(networkClient),
-      clientIdentifier(deviceId),
-      publishTopic(topic),
-      subscribeTopic(nullptr),
       lastReconnectAttemptTimestamp(0),
       reconnectIntervalInMilliseconds(DEFAULT_RECONNECT_INTERVAL_MILLISECONDS),
       sendsSucceededCount(0),
       sendsFailedCount(0),
       lastTelemetryFailurePermanent(false),
       commandsRejectedCount(0),
+      commandSubscriptionReady(false),
       firstFailureLogged(false),
       serializationBuffer{},
       targetDevice(nullptr),
       subscribePayloadBuffer{},
-      publishQoS(publishQosLevel),
-      subscribeQoS(0),
+      publishQoS(isValidQoSLevel(publishQosLevel) ? publishQosLevel : DEFAULT_QOS_LEVEL),
+      subscribeQoS(DEFAULT_QOS_LEVEL),
+      publishQoSConfigurationValid(isValidQoSLevel(publishQosLevel)),
+      subscribeQoSConfigurationValid(true),
       retained(retainedFlag) {
+    initializeMqttConfiguration(brokerIpAddress, brokerPort, topic, nullptr, nullptr, deviceId);
+
+    if (!isQoSConfigurationValid()) {
+        MODEST_LOG_E(LOG_TAG, "Invalid MQTT QoS configuration; configure levels from 0 through 2 before use");
+    }
+}
+
+void MqttGatewayClient::initializeMqttConfiguration(const char* brokerHost, const uint16_t brokerPort,
+                                                   const char* telemetryTopic, const char* commandTopic,
+                                                   Device* device, const char* clientId) {
+    const bool brokerHostValid = copyBoundedString(brokerHostIdentifier, sizeof(brokerHostIdentifier),
+                                                   brokerHost);
+    const bool clientIdValid = copyBoundedString(clientIdentifier, sizeof(clientIdentifier), clientId);
+    const bool telemetryTopicValid = copyBoundedString(publishTopic, sizeof(publishTopic), telemetryTopic);
+
+    subscriptionEnabled = commandTopic != nullptr;
+    bool commandTopicValid = true;
+    if (subscriptionEnabled) {
+        commandTopicValid = copyBoundedString(subscribeTopic, sizeof(subscribeTopic), commandTopic) &&
+                            device != nullptr;
+    }
+
+    networkConfigurationValid = brokerHostValid && clientIdValid && telemetryTopicValid &&
+                                commandTopicValid && brokerPort != 0;
+
     mqttClient.setTimeout(operationTimeoutMilliseconds);
     networkSocket.setTimeout(operationTimeoutMilliseconds);
-    mqttClient.begin(brokerIpAddress, brokerPort, networkClient);
+    if (!networkConfigurationValid) {
+        MODEST_LOG_E(LOG_TAG, "Invalid MQTT connection strings or broker port; configuration limits are host 253, topic 127, client ID 63 bytes");
+        return;
+    }
+
+    mqttClient.begin(brokerHostIdentifier, brokerPort, networkSocket);
+    if (subscriptionEnabled) {
+        mqttClient.onMessage(mqttMessageCallback);
+    }
 }
 
 void MqttGatewayClient::ensureBrokerSessionConnection() {
+    if (!networkConfigurationValid || !isQoSConfigurationValid()) {
+        commandSubscriptionReady.store(false, std::memory_order_release);
+        return;
+    }
+
     // If the network interface state is broken, do not attempt a broker connection
     if (!communicationTransportDriver.canTransmit()) {
+        commandSubscriptionReady.store(false, std::memory_order_release);
         return;
     }
 
     if (mqttClient.connected()) {
         return;
     }
+
+    commandSubscriptionReady.store(false, std::memory_order_release);
 
     // Rate-limit connection attempts to avoid blocking the network task during outages
     if (const unsigned long currentTimestamp = millis(); lastReconnectAttemptTimestamp == 0 ||
@@ -125,8 +184,25 @@ void MqttGatewayClient::ensureBrokerSessionConnection() {
     }
 }
 
+void MqttGatewayClient::freezeConfigurationForNetworkUse() {
+    if (configurationFrozen.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    configurationFrozen.store(true, std::memory_order_release);
+}
+
 void MqttGatewayClient::service() {
+    if (!networkConfigurationValid || !isQoSConfigurationValid()) {
+        commandSubscriptionReady.store(false, std::memory_order_release);
+        return;
+    }
+
+    freezeConfigurationForNetworkUse();
+
     if (!communicationTransportDriver.canTransmit()) {
+        commandSubscriptionReady.store(false, std::memory_order_release);
         communicationTransportDriver.connect();
         return;
     }
@@ -143,47 +219,143 @@ void MqttGatewayClient::loop() {
 }
 
 bool MqttGatewayClient::isConnected() {
+    if (!networkConfigurationValid || !isQoSConfigurationValid()) {
+        return false;
+    }
+
+    freezeConfigurationForNetworkUse();
     return communicationTransportDriver.isConnected() && mqttClient.connected();
 }
 
+bool MqttGatewayClient::isCommandSubscriptionReady() const {
+    return commandSubscriptionReady.load(std::memory_order_acquire);
+}
+
+bool MqttGatewayClient::isNetworkConfigurationValid() const {
+    return networkConfigurationValid;
+}
+
 int MqttGatewayClient::getClientState() {
+    if (networkConfigurationValid && isQoSConfigurationValid()) {
+        freezeConfigurationForNetworkUse();
+    }
     return mqttClient.lastError();
 }
 
 void MqttGatewayClient::setReconnectInterval(const unsigned long intervalInMilliseconds) {
+    if (!trySetReconnectInterval(intervalInMilliseconds)) {
+        MODEST_LOG_W(LOG_TAG, "Rejected MQTT reconnect interval update because network use has begun");
+    }
+}
+
+bool MqttGatewayClient::trySetReconnectInterval(const unsigned long intervalInMilliseconds) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    if (configurationFrozen.load(std::memory_order_acquire)) {
+        return false;
+    }
+
     reconnectIntervalInMilliseconds = intervalInMilliseconds;
+    return true;
 }
 
 unsigned long MqttGatewayClient::getReconnectInterval() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return reconnectIntervalInMilliseconds;
 }
 
 void MqttGatewayClient::setPublishQoSLevel(const uint8_t qosLevel) {
-    publishQoS = qosLevel;
+    if (!trySetPublishQoSLevel(qosLevel)) {
+        MODEST_LOG_W(LOG_TAG, "Rejected MQTT publish QoS update; level must be 0 through 2 and configuration must be unused (requested %u)",
+                     static_cast<unsigned int>(qosLevel));
+    }
 }
 
 uint8_t MqttGatewayClient::getPublishQoSLevel() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return publishQoS;
 }
 
+bool MqttGatewayClient::trySetPublishQoSLevel(const uint8_t qosLevel) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    if (configurationFrozen.load(std::memory_order_acquire) || !isValidQoSLevel(qosLevel)) {
+        return false;
+    }
+    publishQoS = qosLevel;
+    publishQoSConfigurationValid = true;
+    return true;
+}
+
 void MqttGatewayClient::setSubscribeQoSLevel(const uint8_t qosLevel) {
-    subscribeQoS = qosLevel;
+    if (!trySetSubscribeQoSLevel(qosLevel)) {
+        MODEST_LOG_W(LOG_TAG, "Rejected MQTT subscribe QoS update; level must be 0 through 2 and configuration must be unused (requested %u)",
+                     static_cast<unsigned int>(qosLevel));
+    }
 }
 
 uint8_t MqttGatewayClient::getSubscribeQoSLevel() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return subscribeQoS;
 }
 
+bool MqttGatewayClient::trySetSubscribeQoSLevel(const uint8_t qosLevel) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    if (configurationFrozen.load(std::memory_order_acquire) || !isValidQoSLevel(qosLevel)) {
+        return false;
+    }
+    subscribeQoS = qosLevel;
+    subscribeQoSConfigurationValid = true;
+    return true;
+}
+
+bool MqttGatewayClient::isQoSConfigurationValid() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    return publishQoSConfigurationValid && subscribeQoSConfigurationValid;
+}
+
 void MqttGatewayClient::setRetainedFlag(const bool retainEnabled) {
+    if (!trySetRetainedFlag(retainEnabled)) {
+        MODEST_LOG_W(LOG_TAG, "Rejected MQTT retained-flag update because network use has begun");
+    }
+}
+
+bool MqttGatewayClient::trySetRetainedFlag(const bool retainEnabled) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
+    if (configurationFrozen.load(std::memory_order_acquire)) {
+        return false;
+    }
+
     retained = retainEnabled;
+    return true;
 }
 
 bool MqttGatewayClient::getRetainedFlag() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return retained;
 }
 
 bool MqttGatewayClient::sendTelemetryRecord(const TelemetryPackage &telemetryPackage) {
     lastTelemetryFailurePermanent = false;
+    if (!networkConfigurationValid) {
+        sendsFailedCount++;
+        lastTelemetryFailurePermanent = true;
+        if (!firstFailureLogged) {
+            MODEST_LOG_E(LOG_TAG, "Cannot publish telemetry with invalid MQTT connection configuration");
+            firstFailureLogged = true;
+        }
+        return false;
+    }
+    if (!isQoSConfigurationValid()) {
+        sendsFailedCount++;
+        lastTelemetryFailurePermanent = true;
+        if (!firstFailureLogged) {
+            MODEST_LOG_E(LOG_TAG, "Cannot publish telemetry with invalid MQTT QoS configuration");
+            firstFailureLogged = true;
+        }
+        return false;
+    }
+
+    freezeConfigurationForNetworkUse();
+
     // Check transport capability before processing
     if (!communicationTransportDriver.canTransmit()) {
         communicationTransportDriver.connect(); // Asynchronously attempt a link recovery
@@ -252,13 +424,18 @@ GatewayStatistics MqttGatewayClient::getStatistics() const {
 }
 
 const char *MqttGatewayClient::getSubscribeTopic() const {
-    return subscribeTopic;
+    return subscriptionEnabled ? subscribeTopic : nullptr;
 }
 
 bool MqttGatewayClient::setOperationTimeoutMilliseconds(const uint16_t timeoutMilliseconds) {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     if (timeoutMilliseconds == 0) {
         return false;
     }
+    if (configurationFrozen.load(std::memory_order_acquire)) {
+        return false;
+    }
+
     operationTimeoutMilliseconds = timeoutMilliseconds;
     mqttClient.setTimeout(timeoutMilliseconds);
     networkSocket.setTimeout(timeoutMilliseconds);
@@ -266,6 +443,7 @@ bool MqttGatewayClient::setOperationTimeoutMilliseconds(const uint16_t timeoutMi
 }
 
 uint16_t MqttGatewayClient::getOperationTimeoutMilliseconds() const {
+    std::lock_guard<std::mutex> lock(configurationMutex);
     return operationTimeoutMilliseconds;
 }
 
@@ -278,11 +456,13 @@ uint16_t MqttGatewayClient::getOperationTimeoutMilliseconds() const {
  */
 
 void MqttGatewayClient::subscribeToTopic() {
-    if (subscribeTopic == nullptr) {
+    if (!subscriptionEnabled || !networkConfigurationValid || !isQoSConfigurationValid()) {
         return;
     }
 
+    commandSubscriptionReady.store(false, std::memory_order_release);
     if (mqttClient.subscribe(subscribeTopic, subscribeQoS)) {
+        commandSubscriptionReady.store(true, std::memory_order_release);
         MODEST_LOG_I(LOG_TAG, "Subscribed to topic: %s", subscribeTopic);
     } else {
         MODEST_LOG_W(LOG_TAG, "Failed to subscribe to topic: %s", subscribeTopic);
@@ -298,7 +478,7 @@ void MqttGatewayClient::mqttMessageCallback(String &topic, String &payload) {
     }
 
     // Guard: ignore messages that don't match the subscribe topic
-    if (callbackOwner->subscribeTopic == nullptr) {
+    if (!callbackOwner->subscriptionEnabled) {
         return;
     }
 
@@ -321,7 +501,13 @@ void MqttGatewayClient::mqttMessageCallback(String &topic, String &payload) {
     }
 
     int32_t commandPayload = 0;
-    JsonParser::parseInt32(callbackOwner->subscribePayloadBuffer, JSON_KEY_COMMAND_PAYLOAD, &commandPayload);
+    const JsonParser::OptionalInt32Result payloadParseResult = JsonParser::parseOptionalInt32(
+        callbackOwner->subscribePayloadBuffer, JSON_KEY_COMMAND_PAYLOAD, &commandPayload);
+    if (payloadParseResult == JsonParser::OptionalInt32Result::Invalid) {
+        callbackOwner->commandsRejectedCount.fetch_add(1, std::memory_order_relaxed);
+        MODEST_LOG_W(LOG_TAG, "Incoming command %d has an invalid integer payload", commandId);
+        return;
+    }
     MODEST_LOG_D(LOG_TAG, "Received command %d (payload %" PRId32 ") on topic: %s",
                  commandId, commandPayload, topic.c_str());
 

@@ -1,15 +1,15 @@
 # Modest IoT Nano Framework — Code Coverage
 
-**Release scope**: v2.0.0<br>
-**Recorded coverage run**: 2026-11-30<br>
-**Toolchain**: GCC gcov + lcov/genhtml  
-**Platform**: Ubuntu CI coverage run; host tests also validated on macOS
+**Release scope**: v2.1.0 release-branch validation<br>
+**Recorded coverage run**: 2026-12-09<br>
+**Toolchain**: GCC 16.2.0, compiler-matched gcov, lcov/genhtml<br>
+**Platform**: Local coverage run on macOS; hosted release-branch coverage passed on Ubuntu.
 
 ---
 
 ## Overview
 
-The host CMake/CTest configuration has **54 registered test cases**, and the recorded CTest run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`; the sanitizer and coverage runners passed after this alignment. The latest filtered coverage report for the complete 54-runner suite measures 90.9% line and 84.1% function coverage.
+The host CMake/CTest configuration has **54 registered test cases**, and the 2026-12-09 local run passed 54/54. Both `tests/run_all.sh` and `tests/run_coverage.sh` enumerate **54 suites**, including `I2cBus`. The local filtered coverage run measures 89.2% line and 85.6% function coverage. Hosted Host Unit Tests and coverage passed on the current remote release head `8f54e7d`.
 
 ## Running Coverage Locally
 
@@ -151,21 +151,22 @@ The coverage report excludes files that use Arduino.h, FreeRTOS, or LittleFS API
 | DhtSensor.cpp | DHT sensor protocol (GPIO timing) |
 | UltrasonicSensor.cpp | Ultrasonic timing (GPIO, delays) |
 | LoadCellAmplifier.cpp | ADC calibration (hardware-specific) |
+| ImuSensor.cpp | ESP32-specific I²C/timing paths are not exercised by host tests |
 | TelemetryBuffer.cpp | LittleFS file operations |
 | PowerManager.cpp | ESP32 deep sleep API |
 | GatewayClient.h | Abstract interface (pure-virtual methods) |
 
-Additionally, `LCOV_EXCL_START/END` markers in `Device.cpp` exclude FreeRTOS-specific functions (ISR, task creation, queue operations, power management) that cannot run in host tests.
+Additionally, `LCOV_EXCL_START/LCOV_EXCL_STOP` markers in `Device.cpp` exclude FreeRTOS-specific functions (ISR, task creation, queue operations, power management) that cannot run in host tests.
 
-The coverage script ensures these exclusions are visible in the final HTML report by deleting the raw `.gcda`/`.gcno` files for excluded sources before `genhtml` runs, preventing `genhtml` from re-discovering them.
+The runner captures only `src/` with `lcov --include`, removes `GatewayClient.h` from the trace, and deletes raw `.gcda`/`.gcno` files for the eight platform-specific sources before `genhtml` runs. The latter prevents `genhtml` from re-discovering excluded files from the build directory.
 
 ### Current Coverage Numbers
 
 | Scope | Line Coverage | Functions |
 |-------|---------------|-----------|  
-| **Testable code (filtered; all 54 coverage runners)** | **90.9%** | **84.1%** |
+| **Testable code (filtered; all 54 coverage runners; 2026-12-09)** | **89.2%** | **85.6%** |
 
-The filtered coverage (90.9% line, 84.1% function) is the latest recorded result, excluding test code, GCC standard library headers, and the 7 platform-specific files listed above. The 2026-11-30 run included all 54 runners, including `I2cBus`. The `lcov --capture` step uses `--exclude` patterns to filter system include paths (Homebrew GCC, Xcode SDK, Linux system headers) so only project source files appear in the report. The genhtml HTML report reflects only this filtered set — excluded files do not appear.
+The filtered coverage (89.2% line, 85.6% function) is the recorded local v2.1.0 validation result, excluding test code, GCC standard library headers, `GatewayClient.h`, and the eight platform-specific files listed above. The 2026-12-09 run included all 54 runners, including `I2cBus`. Hosted release-branch coverage also passed on `8f54e7d`. `lcov --capture` uses `--include <repository>/src/*` so only project source files are captured; `lcov --remove` excludes `GatewayClient.h`. The HTML report reflects the filtered trace; the script also removes raw platform-specific coverage artifacts before generating HTML.
 
 ## Adding Coverage to New Tests
 
@@ -178,7 +179,7 @@ When adding new source files, ensure they are included in the coverage script:
 ## Limitations
 
 1. **Host-only**: Coverage measures only the host test suites, not the ESP32 firmware behavior.
-2. **No branch coverage**: Only line coverage is measured; branch coverage would require additional configuration.
+2. **No branch coverage**: Line and function coverage are reported; branch coverage is not measured and would require additional configuration.
 3. **Mock influence**: Tests use fakes and mocks, so some production code paths may not be exercised identically to hardware.
 4. **Platform exclusions**: Platform-specific files are excluded from the report. The reported coverage reflects only testable code, not the full source base.
 

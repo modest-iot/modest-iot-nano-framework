@@ -77,6 +77,26 @@ int main() {
         assert_false(JsonParser::parseInt32("{\"a\":1}", "a", nullptr), "parseInt32 should fail with null outValue");
     }
 
+    // Optional int32 parsing distinguishes missing fields from invalid values
+    {
+        int32_t value = 17;
+        assert_true(JsonParser::parseOptionalInt32("{\"commandId\":1}", "payload", &value) ==
+                        JsonParser::OptionalInt32Result::Missing,
+                    "parseOptionalInt32 should report a missing field");
+        assert_equal_int(17, static_cast<int>(value), "missing optional field should preserve output");
+
+        assert_true(JsonParser::parseOptionalInt32("{\"payload\":-2147483648}", "payload", &value) ==
+                        JsonParser::OptionalInt32Result::Valid,
+                    "parseOptionalInt32 should accept int32 minimum");
+        assert_equal_int(-2147483647 - 1, static_cast<int>(value), "parseOptionalInt32 should return int32 minimum");
+
+        value = 23;
+        assert_true(JsonParser::parseOptionalInt32("{\"payload\":2147483648}", "payload", &value) ==
+                        JsonParser::OptionalInt32Result::Invalid,
+                    "parseOptionalInt32 should reject out-of-range values");
+        assert_equal_int(23, static_cast<int>(value), "invalid optional field should preserve output");
+    }
+
     // Test 7: parseFloat
     {
         const char* json = "{\"temperature\": 23.5, \"humidity\": 60.2}";
@@ -184,6 +204,82 @@ int main() {
         assert_equal_int(1, cmdId, "commandId should be 1");
         assert_true(JsonParser::parseInt32(json, "commandPayload", &payload), "parseInt32 should find commandPayload");
         assert_equal_int(42, static_cast<int>(payload), "commandPayload should be 42");
+    }
+
+    // Test 21: JSON whitespace around flat-object separators
+    {
+        const char* json = "{\n\t\"commandId\" \r\n:\t42\n}";
+        int value = 0;
+        assert_true(JsonParser::parseInt(json, "commandId", &value), "parseInt should accept JSON whitespace around separators");
+        assert_equal_int(42, value, "parseInt should return the whitespace-delimited value");
+    }
+
+    // Test 22: parseInt rejects non-integer suffixes and values outside int range
+    {
+        int value = 7;
+        assert_false(JsonParser::parseInt("{\"value\":12.5}", "value", &value), "parseInt should reject fractional values");
+        assert_false(JsonParser::parseInt("{\"value\":12abc}", "value", &value), "parseInt should reject trailing characters");
+        assert_false(JsonParser::parseInt("{\"value\":2147483648}", "value", &value), "parseInt should reject values outside int range");
+        assert_equal_int(7, value, "parseInt should not modify output on failure");
+
+        int32_t int32Value = 9;
+        assert_false(JsonParser::parseInt32("{\"value\":2147483648}", "value", &int32Value), "parseInt32 should reject values outside int32 range");
+        assert_equal_int(9, static_cast<int>(int32Value), "parseInt32 should not modify output on failure");
+    }
+
+    // Test 23: parseFloat rejects malformed suffixes and out-of-range values
+    {
+        float value = 1.0f;
+        assert_false(JsonParser::parseFloat("{\"value\":12.5tail}", "value", &value), "parseFloat should reject trailing characters");
+        assert_false(JsonParser::parseFloat("{\"value\":1e9999}", "value", &value), "parseFloat should reject overflow");
+        assert_equal_float(1.0f, value, "parseFloat should not modify output on failure");
+    }
+
+    // Test 24: parseBool accepts only complete literals and documented 1/0 values
+    {
+        bool value = false;
+        assert_false(JsonParser::parseBool("{\"value\":trueX}", "value", &value), "parseBool should reject true prefixes");
+        assert_false(JsonParser::parseBool("{\"value\":2}", "value", &value), "parseBool should reject undocumented numeric values");
+        assert_false(JsonParser::parseBool("{\"value\":falsehood}", "value", &value), "parseBool should reject false prefixes");
+    }
+
+    // Test 25: parseString decodes JSON escapes and UTF-16 surrogate pairs
+    {
+        const char* json = "{\"text\":\"quote: \\\"\\\\\\n\\t\\/ \\u0041 \\uD83D\\uDE80\"}";
+        const char expected[] = "quote: \"\\\n\t/ A " "\xF0\x9F\x9A\x80";
+        char buffer[64];
+        assert_true(JsonParser::parseString(json, "text", buffer, sizeof(buffer)), "parseString should decode valid JSON escapes");
+        assert_true(std::strcmp(buffer, expected) == 0, "parseString should decode quotes, controls, and Unicode");
+    }
+
+    // Test 26: parseString rejects malformed escapes and unrepresentable embedded NUL
+    {
+        char buffer[16];
+        assert_false(JsonParser::parseString("{\"text\":\"bad\\q\"}", "text", buffer, sizeof(buffer)), "parseString should reject unknown escapes");
+        assert_false(JsonParser::parseString("{\"text\":\"\\uD800x\"}", "text", buffer, sizeof(buffer)), "parseString should reject unpaired high surrogates");
+        assert_false(JsonParser::parseString("{\"text\":\"\\uDC00\"}", "text", buffer, sizeof(buffer)), "parseString should reject unpaired low surrogates");
+        assert_false(JsonParser::parseString("{\"text\":\"\\u0000\"}", "text", buffer, sizeof(buffer)), "parseString should reject embedded NUL without a length output");
+        assert_true(buffer[0] == '\0', "parseString should leave a terminated output on failure");
+    }
+
+    // Test 27: parseString truncation preserves complete UTF-8 code points
+    {
+        const char* json = "{\"text\":\"\\u20ACx\"}";
+        char buffer[3];
+        assert_true(JsonParser::parseString(json, "text", buffer, sizeof(buffer)), "parseString should safely truncate when output is small");
+        assert_true(buffer[0] == '\0', "parseString should not write a partial UTF-8 sequence");
+    }
+
+    // Test 28: parseString preserves valid raw UTF-8 and rejects invalid encoding
+    {
+        const char* json = "{\"text\":\"caf\xC3\xA9\"}";
+        const char expected[] = "caf\xC3\xA9";
+        char buffer[16];
+        assert_true(JsonParser::parseString(json, "text", buffer, sizeof(buffer)), "parseString should accept valid raw UTF-8");
+        assert_true(std::strcmp(buffer, expected) == 0, "parseString should preserve raw UTF-8 bytes");
+
+        const char malformedUtf8[] = "{\"text\":\"\xC0\xAF\"}";
+        assert_false(JsonParser::parseString(malformedUtf8, "text", buffer, sizeof(buffer)), "parseString should reject overlong UTF-8");
     }
 
     std::printf("All JsonParser tests passed successfully!\n");

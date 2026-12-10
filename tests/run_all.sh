@@ -423,7 +423,9 @@ run_test "test_Device" \
     tests/fakes/ArduinoFake.cpp \
     src/Sensor.cpp \
     src/Actuator.cpp \
+    src/Button.cpp \
     src/Device.cpp \
+    src/Led.cpp \
     src/SamplingScheduler.cpp \
     src/JsonTelemetryWriter.cpp \
     src/JsonParser.cpp \
@@ -433,9 +435,13 @@ run_test "test_Device" \
 # 48. EventAggregator Suite
 run_test "test_EventAggregator" \
     tests/fakes/ArduinoFake.cpp \
+    src/Actuator.cpp \
+    src/Buzzer.cpp \
     src/EventAggregator.cpp \
+    src/RelayActuator.cpp \
     src/RulesEngine.cpp \
     src/TimeSynchronizationDriver.cpp \
+    tests/DigitalLightIntensitySensor/MillisCLinkage.cpp \
     tests/EventAggregator/test.cpp
 
 # 49. RulesEngine Suite

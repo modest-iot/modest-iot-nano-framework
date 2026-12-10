@@ -7,6 +7,8 @@
 | 2.0.0   | :white_check_mark: |
 | < 2.0.0 | :x:               |
 
+`v2.1.0` is not yet published and is therefore not listed as supported. Update this table after publication.
+
 ## Reporting a Vulnerability
 
 We take the security of the Modest IoT Nano Framework seriously. If you discover a security vulnerability, please report it responsibly so we can address it before affected devices are compromised.

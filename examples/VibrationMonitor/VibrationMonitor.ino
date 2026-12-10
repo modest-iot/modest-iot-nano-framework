@@ -178,11 +178,14 @@ public:
         // The accelerometer samples at 1 Hz (1000 ms interval) for vibration analysis.
         // Cast to EventHandler* to disambiguate the period-based overload from the
         // Sensor* deadband overload, since ImuSensor inherits from both.
-        appendSensorToScheduler(
-            static_cast<EventHandler*>(&accelerometer),
-            Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
-            VIBRATION_SAMPLE_INTERVAL_IN_MILLISECONDS
-        );
+        if (!appendSensorToScheduler(
+                static_cast<EventHandler*>(&accelerometer),
+                Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER,
+                VIBRATION_SAMPLE_INTERVAL_IN_MILLISECONDS)) {
+            Serial.printf("%s Accelerometer scheduler registration failed; inference was not started.\n",
+                          VIBRATION_MONITOR_LOG_PREFIX);
+            return false;
+        }
 
         return initializeAsynchronousEngine(SAMPLER_QUEUE_LENGTH);
     }

@@ -17,12 +17,12 @@
 [![MQTT](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/modest-iot/modest-iot-nano-framework/develop/.badges/mqtt.json)](https://github.com/256dpi/arduino-mqtt)
 [![ESP32](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/modest-iot/modest-iot-nano-framework/develop/.badges/esp32.json)](https://github.com/espressif/arduino-esp32)
 
-**Version**: 2.0.0<br>
+**Version**: 2.1.0<br>
 **Author**: Angel Velasquez  
 **Date created**: 2025-03-23  
-**Last updated**: 2026-12-02
+**Last updated**: 2026-12-09
 
-> **Release scope**: v2.0.0 is a software-readiness release. Physical ESP32 qualification is deferred and is not claimed. This major release has API migrations; see the [migration guide](docs/migration.md) before upgrading from v1.3.0.
+> **v2.1.0 release scope**: This release continues the software-readiness scope; physical ESP32 qualification is deferred and is not claimed. Review the [migration guide](docs/migration.md) before upgrading from v2.0.0.
 
 > **Git Flow**: This project uses Git Flow. `main` holds release versions (tagged `v1.0.0`, etc.), `develop` is the integration branch, and feature branches (e.g., `feature/W27-firmware-version`) merge into `develop`.
 
@@ -280,16 +280,23 @@ When neither is set (the default), both fields are omitted from the JSON output 
 Monitor battery voltage and level for battery-powered devices:
 
 ```cpp
-// Configure battery monitoring on ADC pin 34 with a 2:1 voltage divider
-PowerManager::begin(34, 2.0f);
+void setup() {
+    Serial.begin(115200);
+    // Configure battery monitoring on ADC pin 34 with a 2:1 voltage divider.
+    if (!PowerManager::begin(34, 2.0f)) {
+        Serial.println("Battery monitoring initialization failed");
+        return;
+    }
+}
 
-// Read battery voltage and level
-uint32_t voltage = PowerManager::getBatteryVoltageInMillivolts(); // in millivolts
-float level = PowerManager::getBatteryLevelInPercentage();        // 0.0 to 100.0
+void loop() {
+    // Read battery voltage and level only after successful initialization.
+    const uint32_t voltage = PowerManager::getBatteryVoltageInMillivolts(); // millivolts
+    const float level = PowerManager::getBatteryLevelInPercentage();        // 0.0 to 100.0
 
-// Check low battery status
-if (PowerManager::isLowBattery()) {
-    // Take action: reduce sampling, enter deep sleep, etc.
+    if (PowerManager::isLowBattery()) {
+        // Take action: reduce sampling, enter deep sleep, etc.
+    }
 }
 ```
 
@@ -557,9 +564,9 @@ Documentation is split between architecture artifacts in `docs/` and code-level 
 
 | Artifact | Description |
 |---|---|
-| [`docs/quick-start.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/quick-start.md) | Step-by-step guide to go from zero to a working device in under 10 minutes. |
-| [`docs/troubleshooting.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/troubleshooting.md) | Common issues and solutions: serial output, board detection, Wi-Fi, BLE, MQTT, memory, and sensors. |
-| [`docs/migration.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/migration.md) | How to convert traditional `loop()` sketches to the framework's event-driven pattern with before/after examples. |
+| [`docs/quick-start.md`](docs/quick-start.md) | Step-by-step guide to go from zero to a working device in under 10 minutes. |
+| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Common issues and solutions: serial output, board detection, Wi-Fi, BLE, MQTT, memory, and sensors. |
+| [`docs/migration.md`](docs/migration.md) | Traditional `loop()` migration patterns and v1.3.0-to-v2.0.0 / v2.0.0-to-v2.1.0 release migration guidance. |
 | [`docs/adrs.md`](docs/adrs.md) | 36 Architecture Decision Records with rationale, trade-offs, and consequences. |
 | [`docs/user-stories.md`](docs/user-stories.md) | 55 user stories covering functional and non-functional requirements. |
 | [`docs/improvements.md`](docs/improvements.md) | Active work items, comparison tables, and future work. |
@@ -568,17 +575,17 @@ Documentation is split between architecture artifacts in `docs/` and code-level 
 | [`docs/doxygen-mainpage.md`](docs/doxygen-mainpage.md) | Doxygen API reference main page with module navigation and generation instructions. |
 | [`docs/benchmarks.md`](docs/benchmarks.md) | Source estimates, CI evidence, and a methodology for physical performance measurements. |
 | [`docs/coverage.md`](docs/coverage.md) | Code coverage guide with latest scoped results, local execution, CI integration, and report interpretation. |
-| [`docs/dependencies.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/dependencies.md) | External dependencies list with update processes: Dependabot for GitHub Actions, weekly status badges for MQTT library and ESP32 core. |
-| [`docs/release.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/release.md) | Complete release process: Git Flow Helper Plugin steps, automated release workflow, version bump, registry publishing, and troubleshooting. |
+| [`docs/dependencies.md`](docs/dependencies.md) | External dependencies list with update processes: Dependabot for GitHub Actions, weekly status badges for MQTT library and ESP32 core. |
+| [`docs/release.md`](docs/release.md) | Complete release process: Git Flow Helper Plugin steps, automated release workflow, version bump, registry publishing, and troubleshooting. |
 
 ### Project Standards
 
 | Artifact | Description |
 |---|---|
-| [`ACCESSIBILITY.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/ACCESSIBILITY.md) | Accessibility statement, reporting guidance, and known limitations. |
-| [`CODE_OF_CONDUCT.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/CODE_OF_CONDUCT.md) | Contributor Covenant Code of Conduct. |
-| [`CONTRIBUTING.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/CONTRIBUTING.md) | Contribution guidelines, Git Flow workflow, and coding standards. |
-| [`SECURITY.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/SECURITY.md) | Security policy and vulnerability reporting process. |
+| [`ACCESSIBILITY.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v2.1.0/ACCESSIBILITY.md) | Accessibility statement, reporting guidance, and known limitations. |
+| [`CODE_OF_CONDUCT.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v2.1.0/CODE_OF_CONDUCT.md) | Contributor Covenant Code of Conduct. |
+| [`CONTRIBUTING.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v2.1.0/CONTRIBUTING.md) | Contribution guidelines, Git Flow workflow, and coding standards. |
+| [`SECURITY.md`](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v2.1.0/SECURITY.md) | Security policy and vulnerability reporting process. |
 
 ### API and Code-Level Reference (`src/`)
 
@@ -649,12 +656,14 @@ Every device in the Modest-IoT Nano-Framework extends the `Device` base class, w
 
 The example below demonstrates a minimal status indicator that toggles an LED at a fixed interval using a hardware timer event:
 
+It drives an **external LED on GPIO 27**, not an onboard LED. Wire the output through a 220 Ω series resistor to the LED and ground; wiring and board-specific notes are in `examples/StatusIndicator/README.md`.
+
 ```cpp
 #include <ModestIoT.h>
 
 class StatusIndicator : public Device {
 private:
-    static constexpr int STATUS_LED_PIN = 2;
+    static constexpr int STATUS_LED_PIN = 27;
     static constexpr unsigned long BLINK_INTERVAL_IN_MILLISECONDS = 500;
     static constexpr int TIMER_EVENT_IDENTIFIER = 300;
 
@@ -700,7 +709,7 @@ void loop() {
 }
 ```
 
-For complete, grounded examples with connectivity, telemetry, and cloud integration, browse the [example sketches](examples/) (28 sketches covering MQTT, HTTP, BLE, TLS, deep sleep, battery monitoring, offline buffering, OTA updates, vibration monitoring, and composite-event automation).
+For complete, grounded examples with connectivity, telemetry, and cloud integration, browse the [example sketches](examples/) (28 sketches covering MQTT, HTTP, BLE, TLS, deep sleep, battery monitoring, offline buffering, OTA updates, vibration monitoring, and composite-event automation). The [Examples and learning guide](docs/examples-guide.md) maps framework capabilities to recommended examples, prerequisites, and simulation limits. The ten Wokwi examples named above are the v2.0.0 release baseline; the guide gives the current checkout's separate scenario inventory.
 
 ## Notes
 

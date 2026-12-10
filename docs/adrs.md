@@ -942,17 +942,17 @@ Add `PowerMode` enum (`Periodic`, `Tickless`) to Device. In tickless mode, the t
 
 ### Context
 
-Battery-powered IoT devices need true deep sleep (~10µA) rather than light sleep (~100mA). Deep sleep shuts down the CPU, Wi-Fi, and most peripherals, retaining only RTC (Real-Time Clock) memory. The device reboots on each wake, requiring state to survive via `RTC_DATA_ATTR` variables.
+Deep sleep can reduce energy use for battery-powered devices by powering down the CPU, Wi-Fi, and most peripherals while retaining configured RTC memory. The ~10µA deep-sleep and ~100mA light-sleep/active figures in the original proposal are illustrative planning estimates only: actual current depends on the SoC, board, peripherals, configuration, and measurement setup. No physical current measurements are recorded here. The device reboots on each wake, requiring retained state to use `RTC_DATA_ATTR` variables.
 
-Light sleep (W16) keeps Wi-Fi and RAM alive but consumes ~100mA. For coin-cell battery operation, deep sleep is essential — it reduces power by 10,000×, enabling months of operation.
+The original proposal also inferred a 10,000× reduction and months of coin-cell life from those estimates. Those figures are not validated results or guarantees; battery life requires a board-specific current profile, battery capacity, and application duty-cycle measurement.
 
 Two alternatives were evaluated:
 1. **Deep sleep with RTC memory** — Add `PowerMode::DeepSleep`, use `esp_deep_sleep_start()` after each sampler dispatch. Store state in RTC memory via `RTC_DATA_ATTR`. Report wake reason on boot.
-2. **Light sleep only** — Accept ~100mA idle consumption; suitable for mains-powered devices but not battery operation.
+2. **Light sleep only** — Accept higher idle consumption than deep sleep; actual current depends on the target hardware and configuration and is not measured here. This may suit mains-powered devices better than battery-operated devices.
 
 ### Decision
 
-Add `PowerMode::DeepSleep` to the existing `PowerMode` enum in `Device`. When set, the device enters deep sleep after each sampler dispatch via `Device::enterDeepSleep()`, which configures the timer wake source and calls `esp_deep_sleep_start()`. On wake, `Device::reportWakeReason()` uses `esp_sleep_get_wakeup_cause()` to report the wake source (timer, GPIO, reset).
+Add `PowerMode::DeepSleep` to the existing `PowerMode` enum in `Device`. When set, the device enters deep sleep after each sampler dispatch via `Device::enterDeepSleep()`, which configures the timer wake source and calls `esp_deep_sleep_start()`. On wake, `Device::reportWakeReason()` uses `esp_sleep_get_wakeup_causes()` and checks the wake-cause bitmask to report the wake source.
 
 Application state that must survive deep sleep uses the `RTC_DATA_ATTR` compiler attribute on free-standing variables, as ESP32 compiler restrictions prevent class member attributes.
 
@@ -960,7 +960,7 @@ The `WeatherStation` example demonstrates deep sleep with DHT22 and BH1750 senso
 
 ### Consequences
 
-- **Positive**: Enables true battery operation (~10µA vs ~100mA active). With 5-minute sleep intervals, the device spends >99.9% of its time asleep. Coin cell batteries last months.
+- **Positive**: Enables applications to use a deep-sleep duty cycle for battery-powered designs. Actual current, time asleep, and battery life depend on the board and application and require physical measurement; the original estimates above are not validation evidence.
 - **Negative**: Wi-Fi is disconnected during deep sleep; the device must reconnect on each wake (~200ms boot time). RAM is lost except for RTC memory. Application code must use `RTC_DATA_ATTR` for state survival.
 - **Rationale**: Deep sleep is the standard pattern for battery-powered IoT devices. The infrastructure is minimal — one enum value, two methods, and RTC memory attributes. The `WeatherStation` example provides a template for battery-powered deployments.
 
@@ -980,7 +980,7 @@ The `WeatherStation` example demonstrates deep sleep with DHT22 and BH1750 senso
 
 ### Context
 
-The Modest IoT ecosystem spans two frameworks with different complexity levels: the Nano Framework (ESP32 C++ Arduino library with 48 headers) and the Edge Framework (Raspberry Pi Python/Flask application with SQLite). As the ecosystem grows, explicit architectural guidance is needed to ensure consistent terminology, clear context boundaries, and appropriate design patterns for each framework's constraints.
+The Modest IoT ecosystem spans two frameworks with different complexity levels: the Nano Framework (ESP32 C++ Arduino library) and the Edge Framework (Raspberry Pi Python/Flask application with SQLite). As the ecosystem grows, explicit architectural guidance is needed to ensure consistent terminology, clear context boundaries, and appropriate design patterns for each framework's constraints.
 
 The Nano Framework already embodies several Domain-Driven Design (DDD) concepts implicitly:
 - **CQRS-inspired separation**: `EventHandler`/`Event` (queries/events) vs `CommandHandler`/`Command` (commands).
@@ -989,7 +989,7 @@ The Nano Framework already embodies several Domain-Driven Design (DDD) concepts 
 - **Repository-like pattern**: `SamplingScheduler` manages sensor registration and per-slot scheduling.
 - **Domain Events**: Sensor fault events (IDs 22/23), measurement requests.
 - **Anti-Corruption Layer**: `ConnectivityDriver` interface isolates framework from Arduino/ESP-IDF core APIs.
-- **Ubiquitous Language**: Consistent naming across 56 headers, 26 examples, and documentation.
+- **Ubiquitous Language**: Consistent naming across the Nano Framework APIs, examples, and documentation.
 
 However, the framework lacked explicit DDD **strategic design**: no documented bounded contexts, no context map, no documented aggregate invariants, and no shared glossary between Nano and Edge frameworks.
 

@@ -5,6 +5,12 @@ from a BME680 and renders them on a 128×64 SSD1306 OLED. Gas resistance is show
 as an uncalibrated VOC proxy only; the example does not calculate a validated
 IAQ index, VOC concentration, or health/safety threshold.
 
+## Framework capabilities and adaptation ideas
+
+**Capabilities illustrated:** The example uses the framework’s BME680 environmental-sensor driver and shared I²C bus alongside an SSD1306 OLED actuator. It demonstrates collecting multiple environmental values and presenting them locally, while keeping the gas-resistance value explicitly separate from a validated air-quality index.
+
+**Applying these patterns:** Reuse the sensor and display interfaces to build a local dashboard for other measured quantities. Confirm sensor calibration and units, handle failed bus transfers, and only label derived values as an IAQ or safety metric when a validated algorithm and suitable calibration support that claim.
+
 ## Wokwi simulation
 
 Wokwi does not provide a native BME680 part, so this example uses a local

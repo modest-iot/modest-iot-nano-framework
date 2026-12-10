@@ -12,6 +12,7 @@
 #include "SecureNetworkSocket.h"
 #endif // ARDUINO_ARCH_ESP32
 #include <Arduino.h>
+#include <Stream.h>
 #include <cstddef>
 #include <cstring>
 
@@ -26,6 +27,48 @@ static constexpr int HTTP_CLIENT_ERROR_STATUS_MAX = 499;
 static constexpr int HTTP_REQUEST_TIMEOUT_STATUS = 408;
 static constexpr int HTTP_TOO_EARLY_STATUS = 425;
 static constexpr int HTTP_TOO_MANY_REQUESTS_STATUS = 429;
+
+class BoundedResponseStream final : public Stream {
+private:
+    char* buffer;
+    size_t bufferSize;
+    size_t storedLength = 0;
+
+public:
+    BoundedResponseStream(char* buffer, const size_t bufferSize)
+        : buffer(buffer), bufferSize(bufferSize) {
+        if (bufferSize > 0) {
+            buffer[0] = '\0';
+        }
+    }
+
+    int available() override { return 0; }
+    int read() override { return -1; }
+    int peek() override { return -1; }
+    void flush() override {}
+
+    size_t write(const uint8_t value) override {
+        return write(&value, 1);
+    }
+
+    size_t write(const uint8_t* source, const size_t sourceLength) override {
+        if (bufferSize == 0 || source == nullptr) {
+            return 0;
+        }
+
+        const size_t availableLength = bufferSize - 1 - storedLength;
+        const size_t copyLength = sourceLength < availableLength ? sourceLength : availableLength;
+        if (copyLength > 0) {
+            memcpy(buffer + storedLength, source, copyLength);
+            storedLength += copyLength;
+            buffer[storedLength] = '\0';
+        }
+        // Consume all input bytes while retaining only the bounded response prefix.
+        return sourceLength;
+    }
+
+    [[nodiscard]] size_t getStoredLength() const { return storedLength; }
+};
 }
 
 HttpGatewayClient::HttpGatewayClient(ConnectivityDriver& transportDriver, const char* targetEndpoint,
@@ -141,6 +184,13 @@ bool HttpGatewayClient::sendRequest(const HttpMethod method, const char* payload
 
 bool HttpGatewayClient::sendTelemetryRecord(const TelemetryPackage& telemetryPackage) {
     lastTelemetryFailurePermanent = false;
+    if (!isServiceEndpointUrlConfigured()) {
+        MODEST_LOG_E(LOG_TAG, "Cannot send HTTP request without a valid endpoint URL");
+        sendsFailedCount++;
+        lastTelemetryFailurePermanent = true;
+        return false;
+    }
+
     // Check transport capability before processing
     if (!communicationTransportDriver.canTransmit()) {
         communicationTransportDriver.connect();
@@ -180,6 +230,12 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
     clearResponseBody();
     lastResponseStatusCode = 0;
 
+    if (!isServiceEndpointUrlConfigured()) {
+        MODEST_LOG_E(LOG_TAG, "Cannot send HTTP request without a valid endpoint URL");
+        sendsFailedCount++;
+        return false;
+    }
+
     // Check transport capability before processing
     if (!communicationTransportDriver.canTransmit()) {
         communicationTransportDriver.connect();
@@ -189,8 +245,7 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
 
     // HTTPS requires the driver's certificate-validating TLS capability; never
     // silently downgrade or accept an explicitly insecure TLS socket.
-    const bool usesHttpsEndpoint = serviceEndpointUrl != nullptr &&
-                                   strncmp(serviceEndpointUrl, HTTPS_SCHEME, HTTPS_SCHEME_LENGTH) == 0;
+    const bool usesHttpsEndpoint = strncmp(serviceEndpointUrl, HTTPS_SCHEME, HTTPS_SCHEME_LENGTH) == 0;
 #if defined(ARDUINO_ARCH_ESP32)
     const bool hasConfiguredSecureSocket = secureNetworkSocket != nullptr &&
                                            secureNetworkSocket->isConfigured();
@@ -283,16 +338,10 @@ bool HttpGatewayClient::executeHttpRequest(const HttpMethod method, const char* 
 
     lastResponseStatusCode = httpResponseStatusCode;
 
-    // Read response body into fixed-size buffer using getString()
-    responseBodyLength = 0;
     if (httpResponseStatusCode > 0) {
-        const String responseString = httpClientEndpoint.getString();
-        responseBodyLength = responseString.length();
-        if (responseBodyLength > 0) {
-            responseBodyLength = responseBodyLength < RESPONSE_BUFFER_SIZE ? responseBodyLength : RESPONSE_BUFFER_SIZE - 1;
-            memcpy(responseBuffer, responseString.c_str(), responseBodyLength);
-            responseBuffer[responseBodyLength] = '\0';
-        }
+        BoundedResponseStream responseStream(responseBuffer, sizeof(responseBuffer));
+        (void) httpClientEndpoint.writeToStream(&responseStream);
+        responseBodyLength = responseStream.getStoredLength();
     }
 
     httpClientEndpoint.end();

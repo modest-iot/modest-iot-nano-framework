@@ -42,6 +42,16 @@ protected:
     }
 };
 
+class OversizedTelemetryPayload : public TelemetryPackage {
+protected:
+    void write(TelemetryWriter& writer) const override {
+        char oversizedValue[600];
+        std::memset(oversizedValue, 'x', sizeof(oversizedValue) - 1);
+        oversizedValue[sizeof(oversizedValue) - 1] = '\0';
+        writer.field("payload", oversizedValue);
+    }
+};
+
 } // namespace
 
 [[nodiscard]] int main() {
@@ -67,7 +77,8 @@ protected:
         TestTelemetryPayload payload;
         capturedLogMessages.clear();
         modest_iot::setLogSink(captureLogMessage);
-        assert(!gatewayClient.sendTelemetryRecord(payload));
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::RetryableFailure);
         assert(capturedLogMessages.size() == 1);
         assert(capturedLogMessages[0] == "BLE peer not connected; send attempt failed");
         assert(capturedLogMessages[0].find("dropped") == std::string::npos);
@@ -91,7 +102,8 @@ protected:
         assert(gatewayClient.isConnected());
 
         TestTelemetryPayload payload;
-        assert(gatewayClient.sendTelemetryRecord(payload));
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::AcceptedUnconfirmed);
 
         auto stats = gatewayClient.getStatistics();
         assert(stats.sendsSucceeded == 1);
@@ -212,6 +224,24 @@ protected:
         auto stats = gatewayClient.getStatistics();
         assert(stats.sendsSucceeded == 2);
         assert(stats.sendsFailed == 2);
+    }
+
+    // 9. Oversized telemetry is rejected permanently instead of retrying forever
+    BLE_reset();
+    {
+        BleConnectivityDriver driver("TestBleDevice");
+        driver.connect();
+        BleGatewayClient gatewayClient(driver);
+        (*BLEServer::onConnectCallback)(BLE.serverInstance, BLEConnInfo("test-conn"));
+
+        OversizedTelemetryPayload payload;
+        assert(gatewayClient.sendTelemetryRecordWithDisposition(payload) ==
+               DeliveryDisposition::PermanentFailure);
+        assert(*BLECharacteristic::notifyCount == 0);
+
+        const GatewayStatistics stats = gatewayClient.getStatistics();
+        assert(stats.sendsSucceeded == 0);
+        assert(stats.sendsFailed == 1);
     }
 
     return 0;

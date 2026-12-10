@@ -90,6 +90,50 @@ Signed-image verification does not encrypt ArduinoOTA traffic or provide Secure 
 
 ---
 
+## Migrating from v2.0.0 to v2.1.0
+
+This section describes post-v2.0.0 behavior and API changes in the v2.1.0 release. Review the compatibility notes before upgrading. Release preparation identified extension/API changes that may require compatibility aliases or a major-version decision before publication.
+
+### BME sensor subclass constants
+
+Protected `BmeEnvironmentalSensor` constants were renamed to describe their register or formula roles. Custom subclasses that refer to these protected members must update their source; common replacements include:
+
+| v2.0.0 identifier | v2.1.0 identifier |
+|---|---|
+| `PROPAGATION_SUPPRESSION_IDENTIFIER` | `PROPAGATION_SUPPRESSION_EVENT_IDENTIFIER` |
+| `BME_REGISTER_TEMP_PRESS_X4` | `BME_REGISTER_CONTROL_MEASUREMENT` |
+| `BME_OSRS_TEMP_16` | `BME_TEMPERATURE_OVERSAMPLING_X16` |
+| `BME_OSRS_PRESS_16` | `BME_PRESSURE_OVERSAMPLING_X16` |
+| `BME_OSRS_HUMID_16` | `BME_HUMIDITY_OVERSAMPLING_X16` |
+| `BME_FILTER_COEFF_16` | `BME_FILTER_COEFFICIENT_X16` |
+
+Temperature, pressure, and humidity compensation constants were also replaced with formula-role names. Check `src/BmeEnvironmentalSensor.h` for the current names and values rather than mechanically retaining numeric suffixes. Because these are protected extension points, removal is source-incompatible for downstream subclasses.
+
+### Gateway delivery outcomes
+
+`DeliveryDisposition::AcceptedUnconfirmed` represents a transport handoff that the local driver accepts but cannot confirm at the peer. BLE NUS notifications use this outcome: the in-memory queue item completes, but this does not prove central receipt. Temporary transport failures remain retryable; fixed-buffer serialization overflow is permanent. Do not interpret `GatewayStatistics::sendsSucceeded` as confirmed remote delivery for BLE.
+
+The new enum member is inserted before existing values in the current branch, so the underlying integer values for `Retained`, `RetryableFailure`, and `PermanentFailure` differ from v2.0.0. Applications that persist, transmit, or otherwise depend on enum ordinals must migrate or use named values. Before a v2.1.0 release, preserve the old ordinals or explicitly choose a major version if numeric compatibility is part of the supported contract.
+
+### Other behavior and lifecycle updates
+
+- `WiFiConnectivityDriver` is non-copyable and non-movable because it owns socket resources; keep one stable driver instance and pass references to gateways.
+- MQTT settings are accepted before the first network operation and then frozen. Configure endpoint, topics, QoS, reconnect behavior, retained mode, and timeouts before starting network service; checked setters reject post-freeze changes.
+- `BleVitalsTransmitter` now uses a 20 ms sampler tick and throttles queued telemetry snapshots to five-second intervals. The DHT22 keeps its two-second minimum interval; this sampling rate does not establish medical accuracy.
+- DHT22 negative-temperature readings now preserve the sign. Applications should still treat physical sensor calibration and operating range as hardware-specific.
+- Offline RTC fallback advances by the programmed timer-sleep interval only for timer wake and remains an approximate estimate subject to RTC drift and wake overhead.
+
+### v2.1.0 migration checklist
+
+- [ ] Update custom BME-derived classes that reference renamed protected constants, or verify compatibility aliases are present in the release build.
+- [ ] Check whether application code stores or transmits `DeliveryDisposition` numeric values; do not rely on changed ordinals.
+- [ ] Keep `WiFiConnectivityDriver` as a stable non-copyable instance for the lifetime of gateways using it.
+- [ ] Apply MQTT configuration before first network use and handle checked-setter rejection after configuration freeze.
+- [ ] Review BLE notification statistics as local handoff results, not peer acknowledgments.
+- [ ] Rebuild and run host/build validation; physical sensor, wiring, electrical safety, actuator, power, and OTA behavior remain separately unqualified.
+
+---
+
 ## Why Migrate?
 
 Traditional Arduino sketches have several limitations:
@@ -136,14 +180,19 @@ void loop() {
 
 class Blinker : public Device {
     Led led;
+    const unsigned long blinkIntervalMs;
 public:
     static constexpr int TIMER_EVENT = 300;
 
     Blinker(int pin, unsigned long intervalMs, uint8_t timerChannel = 0)
-    : Device(intervalMs, timerChannel), led(pin, false, this)
-    {
-        appendSensorToScheduler(this, TIMER_EVENT, intervalMs, 0);
-        initializeAsynchronousEngine(5);
+    : Device(intervalMs, timerChannel), led(pin, false, this), blinkIntervalMs(intervalMs)
+    {}
+
+    bool start() {
+        if (!appendSensorToScheduler(this, TIMER_EVENT, blinkIntervalMs, 0)) {
+            return false;
+        }
+        return initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -156,7 +205,13 @@ public:
 static Blinker* app;
 
 void setup() {
-    app = new Blinker(2, 500);
+    Serial.begin(115200);
+    app = new Blinker(27, 500);
+    if (!app->start()) {
+        Serial.println("Blinker startup failed");
+        delete app;
+        app = nullptr;
+    }
 }
 
 void loop() {
@@ -165,9 +220,9 @@ void loop() {
 ```
 
 **Benefits**:
-- `loop()` is empty — all work happens in background FreeRTOS tasks.
-- The LED toggles every 500ms via hardware timer, not `delay()`.
-- You can add sensors, network, or buttons without affecting the LED timing.
+- `loop()` yields to FreeRTOS while event work runs in framework tasks.
+- The LED timer is registered before the asynchronous engine starts.
+- Scheduler intervals are targets, not hard real-time guarantees; other sampler work can delay an event.
 
 ---
 
@@ -222,17 +277,24 @@ class SensorDevice : public Device {
     SoilMoistureSensor sensor;
 public:
     static constexpr int BLINK_EVENT = 300;
-    static constexpr int SENSOR_EVENT = 301;
 
     SensorDevice(int ledPin, int sensorPin)
-    : Device(1000, 0), led(ledPin, false, this), sensor(sensorPin, nullptr)
+    : Device(500, 0), led(ledPin, false, this), sensor(sensorPin, nullptr)
     {
         sensor.setHandler(this);
-        // LED blinks every 500ms
-        appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
-        // Sensor reads every 1000ms
-        appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        initializeAsynchronousEngine(5);
+    }
+
+    bool start() {
+        const bool timerRegistered = appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
+        const bool sensorRegistered = timerRegistered && appendSensorToScheduler(
+            &sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!sensorRegistered) {
+            if (!rollbackSensorRegistrations()) {
+                Serial.println("Sensor registration rollback failed");
+            }
+            return false;
+        }
+        return initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -249,7 +311,12 @@ static SensorDevice* app;
 
 void setup() {
     Serial.begin(115200);
-    app = new SensorDevice(2, 4);
+    app = new SensorDevice(27, 34);
+    if (!app->start()) {
+        Serial.println("Sensor device startup failed");
+        delete app;
+        app = nullptr;
+    }
 }
 
 void loop() {
@@ -258,13 +325,13 @@ void loop() {
 ```
 
 **Benefits**:
-- No `millis()` variables, no timing flags, no overflow handling.
+- No application `millis()` variables or timing flags.
 - Each sensor and timer is registered independently.
-- The framework guarantees precise timing via hardware timers.
+- Scheduler intervals are targets, not hard real-time guarantees; synchronous sampler work can delay later events.
 
 ---
 
-## Pattern 3: From Blocking Sensor Reads to Non-Blocking Handlers
+## Pattern 3: From Blocking Sensor Reads to Scheduled Sampling
 
 ### Before: Blocking Sensor Read
 
@@ -287,9 +354,9 @@ void loop() {
 }
 ```
 
-**Problems**: `dht.readTemperature()` blocks the entire sketch for ~250ms. Nothing else can happen during that time.
+**Problems**: `dht.readTemperature()` blocks the Arduino `loop()` for about 250 ms, delaying any other work performed there.
 
-### After: Non-Blocking Sensor Handler
+### After: Scheduler-Driven Sensor Handler
 
 ```cpp
 #include <Arduino.h>
@@ -302,8 +369,14 @@ public:
     : Device(2000, 0), climateSensor(pin, DhtSensor::SENSOR_MODEL_DHT22, nullptr)
     {
         climateSensor.setHandler(this);
-        appendSensorToScheduler(&climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        initializeAsynchronousEngine(5);
+    }
+
+    bool start() {
+        if (!appendSensorToScheduler(
+                &climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            return false;
+        }
+        return initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -320,6 +393,11 @@ static ClimateDevice* app;
 void setup() {
     Serial.begin(115200);
     app = new ClimateDevice(4);
+    if (!app->start()) {
+        Serial.println("Climate device startup failed");
+        delete app;
+        app = nullptr;
+    }
 }
 
 void loop() {
@@ -327,9 +405,9 @@ void loop() {
 }
 ```
 
-**Benefits**:
-- The DHT sensor read runs in a background FreeRTOS task, not the main loop.
-- Other tasks (LED, network, buttons) continue running during the sensor read.
+**Behavior and limits**:
+- Sensor sampling and event handling run on the framework sampler task, so the Arduino `loop()` stays free.
+- DHT reads execute synchronously on that sampler task and can delay other sampler-side work; the separate network task can continue.
 - The framework's `DhtSensor` implements the single-wire protocol natively — no external library needed.
 
 ---
@@ -399,11 +477,23 @@ public:
     {
         sensor.setHandler(this);
         button.setHandler(this);
-        appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
-        appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        appendSensorToTriggeringScheduler(&button,
-            Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
-        initializeAsynchronousEngine(5);
+    }
+
+    bool start() {
+        const bool timerRegistered = appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
+        const bool sensorRegistered = timerRegistered && appendSensorToScheduler(
+            &sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        const uint32_t buttonTriggerHandle = sensorRegistered
+            ? appendSensorToTriggeringScheduler(
+                &button, Button::BUTTON_PRESSED_EVENT_IDENTIFIER, FALLING)
+            : 0;
+        if (buttonTriggerHandle == 0) {
+            if (!rollbackSensorRegistrations()) {
+                Serial.println("Sensor registration rollback failed");
+            }
+            return false;
+        }
+        return initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -423,7 +513,12 @@ static MyDevice* app;
 
 void setup() {
     Serial.begin(115200);
-    app = new MyDevice(2, 4, 14);
+    app = new MyDevice(27, 34, 14);
+    if (!app->start()) {
+        Serial.println("Device startup failed");
+        delete app;
+        app = nullptr;
+    }
 }
 
 void loop() {
@@ -494,7 +589,7 @@ void loop() {
 **Problems**:
 - `setup()` blocks waiting for Wi-Fi and MQTT — if the network is down, the device never starts.
 - `loop()` mixes MQTT keep-alive, sensor reading, and JSON serialization.
-- Uses external libraries (`PubSubClient`) that the framework replaces natively.
+- Uses an application-level `PubSubClient` directly instead of the framework gateway abstraction.
 
 ### After: Framework-Managed Concerns
 
@@ -539,9 +634,15 @@ public:
     : Device(intervalMs, 0), sensor(sensorPin, nullptr), gatewayClient(client)
     {
         sensor.setHandler(this);
-        appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+    }
+
+    bool start() {
+        if (!appendSensorToScheduler(
+                &sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            return false;
+        }
         setTelemetryGateway(&gatewayClient);
-        if (!initializeAsynchronousEngine(10)) return;
+        return initializeAsynchronousEngine(10);
     }
 
     void on(Event event) override {
@@ -569,8 +670,14 @@ void setup() {
     );
 
     app = new SensorDevice(4, *mqttClient, 2000);
-    if (!app->isAsynchronousEngineStarted()) {
+    if (!app->start()) {
         Serial.println("Device engine startup failed");
+        delete app;
+        app = nullptr;
+        delete mqttClient;
+        mqttClient = nullptr;
+        delete wifiDriver;
+        wifiDriver = nullptr;
         return;
     }
 }
@@ -584,7 +691,7 @@ void loop() {
 - `setup()` returns immediately — Wi-Fi connects in the background.
 - MQTT keep-alive is handled by `maintainNetworkServices()` in the network task.
 - Telemetry flows through a queue: sensor → package → queue → network task → MQTT.
-- No external libraries: `MqttGatewayClient` and `WiFiConnectivityDriver` are framework components.
+- The application uses `MqttGatewayClient` and `WiFiConnectivityDriver`; the MQTT gateway itself depends on the Arduino `MQTT` library (minimum version 2.6.0).
 
 ---
 

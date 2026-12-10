@@ -37,23 +37,20 @@ static const uint32_t MAIN_LOOP_DELAY_IN_MILLISECONDS = 60000;
 static const uint32_t SAMPLING_INTERVAL_IN_MILLISECONDS = 1000;
 
 // --- Pin assignments ---
-static const int WATER_LEAK_PIN = 4;
-static const int DOOR_WINDOW_PIN = 5;
+static const int WATER_LEAK_PIN = 25;
+static const int DOOR_WINDOW_PIN = 26;
 static const int BUZZER_PIN = 18;
 static const int EMERGENCY_VENTILATION_PIN = 19;
 
-// --- MQTT configuration ---
-static const char* MQTT_BROKER = "broker.example.com";
-/** @brief Plaintext demo MQTT; use only on an isolated trusted network. */
-static const int MQTT_PORT = 1883;
-static const char* MQTT_TOPIC = "factory/alarm";
-
 // --- Rule configuration ---
 static const int WATER_AND_DOOR_COMPOSITE_EVENT_ID = 100;
+static const uint8_t ALARM_PATTERN_EVENT_COUNT = 2;
 static const uint32_t PATTERN_TIME_WINDOW_SECONDS = 10;
+static const int ALARM_TONE_FREQUENCY_IN_HERTZ = 2000;
+static const uint32_t ALARM_TONE_DURATION_IN_MILLISECONDS = 1000;
 
 // --- Log prefix ---
-static const char* LOG_PREFIX = "SmartFactoryAlarm";
+static const char* LOG_PREFIX = "[SmartFactoryAlarm]";
 
 /**
  * @name SmartFactoryAlarm Application
@@ -79,46 +76,68 @@ public:
         , eventAggregator()
         , rulesEngine()
     {
-        // Register sensors with the triggering scheduler before starting the engine
-        appendSensorToTriggeringScheduler(
-            &waterLeakSensor, WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, CHANGE);
-        appendSensorToTriggeringScheduler(
-            &doorWindowSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE);
-
         // Wire EventAggregator to Device (this) as output handler
         eventAggregator.setOutputHandler(this);
-
-        // Launch internal background task workers
-        if (!initializeAsynchronousEngine()) {
-            return;
-        }
     }
 
     bool start() {
-        if (!isAsynchronousEngineStarted()) {
-            return false;
+        if (isAsynchronousEngineStarted()) {
+            return true;
         }
         Serial.println((String(LOG_PREFIX) + " starting...").c_str());
 
+        // Register sensors before configuring the rules and starting workers.
+        if (appendSensorToTriggeringScheduler(
+                &waterLeakSensor, WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER, CHANGE) == 0 ||
+            appendSensorToTriggeringScheduler(
+                &doorWindowSensor, DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER, CHANGE) == 0) {
+            rollbackSensorRegistrations();
+            Serial.println((String(LOG_PREFIX) + " required sensor interrupt registration failed.").c_str());
+            return false;
+        }
+
+        // Configure the alarm output before any rule can dispatch its command.
+        buzzer.setTone(ALARM_TONE_FREQUENCY_IN_HERTZ, ALARM_TONE_DURATION_IN_MILLISECONDS);
+
         // --- EventAggregator: composite event pattern ---
         // When water leak AND door opened within 10 seconds, emit composite event 100
-        int eventIds[] = {
+        const int eventIds[] = {
             WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER,
             DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER
         };
-        eventAggregator.addAllMatchPattern(
-            eventIds, 2, PATTERN_TIME_WINDOW_SECONDS, WATER_AND_DOOR_COMPOSITE_EVENT_ID);
+        if (!eventAggregator.addAllMatchPattern(
+                eventIds, ALARM_PATTERN_EVENT_COUNT, PATTERN_TIME_WINDOW_SECONDS,
+                WATER_AND_DOOR_COMPOSITE_EVENT_ID)) {
+            rollbackSensorRegistrations();
+            Serial.println((String(LOG_PREFIX) + " failed to register the alarm event pattern.").c_str());
+            return false;
+        }
 
         // --- RulesEngine: automated actions ---
         // When composite event 100 occurs, sound buzzer AND activate emergency
         // ventilation fan. Using RulesEngine instead of a manual on(Event) switch
         // statement: one rule can dispatch multiple Commands to different actuators,
         // keeping the event handler clean and declarative.
-        rulesEngine.addRule(WATER_AND_DOOR_COMPOSITE_EVENT_ID, &buzzer,
-                           Buzzer::PLAY_TONE_COMMAND_IDENTIFIER, 2000);
-        rulesEngine.addActionToRule(WATER_AND_DOOR_COMPOSITE_EVENT_ID,
-                                    &emergencyVentilationController,
-                                    RelayActuator::RELAY_ON_COMMAND_IDENTIFIER);
+        if (!rulesEngine.addRule(WATER_AND_DOOR_COMPOSITE_EVENT_ID, &buzzer,
+                                 Buzzer::PLAY_TONE_COMMAND_IDENTIFIER) ||
+            !rulesEngine.addActionToRule(WATER_AND_DOOR_COMPOSITE_EVENT_ID,
+                                         &emergencyVentilationController,
+                                         RelayActuator::RELAY_ON_COMMAND_IDENTIFIER)) {
+            rulesEngine.cleanupRules();
+            eventAggregator.cleanupPatterns();
+            rollbackSensorRegistrations();
+            Serial.println((String(LOG_PREFIX) + " failed to register alarm actions.").c_str());
+            return false;
+        }
+
+        // Start workers only after event patterns and all rule actions are ready.
+        if (!initializeAsynchronousEngine()) {
+            rulesEngine.cleanupRules();
+            eventAggregator.cleanupPatterns();
+            rollbackSensorRegistrations();
+            Serial.println((String(LOG_PREFIX) + " asynchronous engine startup failed.").c_str());
+            return false;
+        }
 
         Serial.println((String(LOG_PREFIX) + " ready. Monitoring for water leak + door intrusion.").c_str());
         return true;
@@ -147,9 +166,17 @@ public:
             case WATER_AND_DOOR_COMPOSITE_EVENT_ID:
                 // Composite event from EventAggregator: forward to RulesEngine
                 rulesEngine.on(event);
+                if (buzzer.isActive() && emergencyVentilationController.isActive()) {
+                    Serial.println((String(LOG_PREFIX) + " RULE=alarm-actions-dispatched").c_str());
+                    Serial.println((String(LOG_PREFIX) + " ACTUATOR=buzzer-active").c_str());
+                    Serial.println((String(LOG_PREFIX) + " ACTUATOR=ventilation-relay-active").c_str());
+                } else {
+                    Serial.println((String(LOG_PREFIX) + " RULE=alarm-action-failed").c_str());
+                }
                 break;
 
             case WaterLeakSensor::WATER_LEAK_DETECTED_EVENT_IDENTIFIER:
+                Serial.println((String(LOG_PREFIX) + " EVENT=water-leak-detected").c_str());
                 Serial.println((String(LOG_PREFIX) + " WARNING: Water leak detected!").c_str());
                 break;
 
@@ -158,6 +185,7 @@ public:
                 break;
 
             case DoorWindowSensor::DOOR_OPENED_EVENT_IDENTIFIER:
+                Serial.println((String(LOG_PREFIX) + " EVENT=door-opened").c_str());
                 Serial.println((String(LOG_PREFIX) + " NOTICE: Door opened.").c_str());
                 break;
 
@@ -187,6 +215,8 @@ void setup() {
         WATER_LEAK_PIN, DOOR_WINDOW_PIN, BUZZER_PIN, EMERGENCY_VENTILATION_PIN);
     if (!smartFactoryAlarmApplication->start()) {
         Serial.println("[SmartFactoryAlarm] Engine startup failed; monitoring was not started.");
+        delete smartFactoryAlarmApplication;
+        smartFactoryAlarmApplication = nullptr;
         return;
     }
 }

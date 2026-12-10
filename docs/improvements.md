@@ -6,7 +6,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 >
 > **Internal planning**: A full internal planning document with detailed prioritization, cost/impact analysis, interdependency graphs, and implementation paths is maintained separately for framework maintainers.
 >
-> **v2.0.0 release status** (updated 2026-12-02): This roadmap describes the software-readiness release; tier completion does not mean all platform-readiness or deployment gates are closed. Physical-board validation is deferred to a later hardware-enabled release.
+> **v2.1.0 release-branch status** (updated 2026-12-09): Required hosted CI passed on `release/v2.1.0` at `8f54e7d`. Publication remains pending the SemVer/API compatibility decision and release tagging; physical-board validation is deferred to a later hardware-enabled release.
 
 ## Document Map
 
@@ -16,7 +16,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 | Troubleshooting guide | [troubleshooting.md](troubleshooting.md) |
 | Migration guide | [migration.md](migration.md) |
 | Quick start & components | [README.md](../README.md) |
-| Version history | `CHANGELOG.md` — v2.0.0 release and future unreleased entries |
+| Version history | `CHANGELOG.md` — v2.1.0 release entry and future unreleased changes |
 | Architecture decisions | [adrs.md](adrs.md) |
 | User stories | [user-stories.md](user-stories.md) |
 | Class diagram | [class-diagram.puml](class-diagram.puml) |
@@ -29,7 +29,8 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 |-----------|--------|
 | Tiers 0–5 and pre-release work (scoped items) | **Complete for the recorded scope** |
 | v1.3.0 release features (W29, W43, W47 and listed release items) | **Released; historical baseline** |
-| v2.0.0 software-readiness scope | **Prepared for release; physical qualification deferred** |
+| v2.0.0 software-readiness scope | **Released; historical baseline** |
+| v2.1.0 software-readiness scope | **Release-branch CI passed; publication awaits SemVer sign-off; physical qualification deferred** |
 | Hardware & Platform Readiness | **Split scope** — core Arduino software and selected simulator validation are implemented and host/build tested. The `RemoteLedController` startup rollback, diagnostics race/metadata isolation, and `I2cBus` test-runner gap are closed. A host signing-tool round trip passed and rejected a tampered image; application-specific command/safe-output policies, deployed OTA/trust evidence, and physical-board qualification remain open, with physical checks deferred to a later hardware-enabled release. |
 | Other planned improvements below | **Open unless explicitly marked implemented or released** |
 
@@ -47,6 +48,13 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 - **Security and OTA**: certificate-validated HTTPS, owned authorization data, protected example credentials, signed-image verification requirements, and explicit OTA deployment limits.
 - **Validation evidence**: 54 host suites, the configured ESP32/ESP32-S3 build matrix, and ten selective Wokwi scenarios. These do not establish physical wiring, electrical safety, calibration, or hardware behavior.
 - **Deferred qualification**: physical ESP32 validation, deployed OTA/rollback evidence, and application-specific command authorization remain open; see [release guidance](release.md).
+
+## v2.1.0 Release Status
+
+- **Reliability and example updates**: Includes the post-v2.0.0 fixes and examples recorded under `[2.1.0]` in the changelog, including expanded simulator coverage, safer lifecycle/queue behavior, and sensor/gateway corrections.
+- **Validation evidence**: Local host test run passed all 54 suites; the current filtered coverage run measured 89.2% line and 85.6% function coverage. Three reference sketches were rebuilt for current flash/global-data figures in `docs/benchmarks.md`.
+- **Open gates**: Host Unit Tests (Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples all passed on remote `release/v2.1.0` head `8f54e7d`; `develop` validation also passed on `086d171`. Doxygen 1.18.0 generated the current documentation without warnings or errors. The SemVer/API compatibility decision for protected BME subclass identifiers and `DeliveryDisposition` ordinals remains unresolved and must be resolved before publication. No `v2.1.0` tag or GitHub Release exists yet; v2.0.0 remains the latest published release. Some service-backed Wokwi runs still depend on isolated fixtures, and physical ESP32 qualification remains deferred.
+- **Qualification boundary**: Physical ESP32 testing remains deferred; no wiring, electrical safety, calibration, physical actuator, power, or deployed OTA claim is made.
 
 ## Planned Improvements
 
@@ -68,7 +76,7 @@ The current release scope does not claim physical-device qualification. When sup
 
 **✓ Implemented in v2.0.0.** Read-capable sensors expose validity, freshness age, and latched read-fault state while preserving cached readings on failures; fault/recovery notifications are delivered independently of data-event suppression. `EventAggregator` forwards each raw event once and emits a composite only when a newly received event contributes to the match. The additive checked-command path preserves existing `void` handlers, reports `Unknown` when a handler cannot verify acceptance, and exposes rule-action results; `ServoMotor` separates requested targets from LEDC-accepted output and does not claim measured physical movement. Sampler diagnostics now report measured synchronous work duration and coalesced missed ticks without introducing a hard real-time guarantee.
 
-**Validation**: All 54 host coverage runners passed; the latest filtered report measures 90.9% line and 84.1% function. The configured Arduino example-build workflows passed for ESP32 and ESP32-S3 on cores 3.3.13 and 4.0.0. No physical sensor recovery, PWM response, load-safe-state, or electrical validation is claimed.
+**v2.0.0 release-baseline validation**: All 54 host coverage runners passed; the 2026-11-30 filtered report measured 90.9% line and 84.1% function. The configured Arduino example-build workflows passed for ESP32 and ESP32-S3 on cores 3.3.13 and 4.0.0. This historical evidence does not replace the current v2.1.0 release-branch validation above. No physical sensor recovery, PWM response, load-safe-state, or electrical validation is claimed.
 
 ### ArduinoJson Removal (W46) ✓
 
@@ -133,12 +141,12 @@ Uncommitted candidate: consider only for a concrete multi-device use case requir
 ### Developer Experience
 
 - **PlatformIO Registry** (✓ v1.1.2): `library.json` manifest created for PlatformIO Registry compatibility. The framework is installable via `lib_deps` in `platformio.ini`.
-- **Quick Start Guide** (✓ v1.1.2): Step-by-step onboarding from installation to first device. See [quick-start.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/quick-start.md).
-- **Troubleshooting Guide** (✓ v1.1.2): Common issues and solutions covering serial output, board detection, upload failures, Wi-Fi, BLE, MQTT, memory, sensors, and scheduler. See [troubleshooting.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/troubleshooting.md).
-- **Migration Guide** (✓ v1.1.2): Converting traditional `loop()` code to Modest IoT patterns with before/after examples. See [migration.md](https://github.com/modest-iot/modest-iot-nano-framework/blob/release/v1.3.0/docs/migration.md).
+- **Quick Start Guide** (✓ v1.1.2): Step-by-step onboarding from installation to first device. See [quick-start.md](quick-start.md).
+- **Troubleshooting Guide** (✓ v1.1.2): Common issues and solutions covering serial output, board detection, upload failures, Wi-Fi, BLE, MQTT, memory, sensors, and scheduler. See [troubleshooting.md](troubleshooting.md).
+- **Migration Guide** (✓ v1.1.2): Traditional `loop()` migration patterns and v1.3.0-to-v2.0.0 / v2.0.0-to-v2.1.0 release migration guidance. See [migration.md](migration.md).
 - **Example Template Generator**: CLI tool to generate skeleton device projects.
 
-**Status**: PlatformIO, Quick Start, Troubleshooting, and Migration are complete; the v1.3.0-to-v2.0.0 breaking changes are documented in the migration guide. The example template generator remains planned without a release target.
+**Status**: PlatformIO, Quick Start, Troubleshooting, and Migration are complete; the migration guide covers v1.3.0-to-v2.0.0 and v2.0.0-to-v2.1.0 changes. The example template generator remains planned without a release target.
 
 ### Sensor/Actuator Expansion
 
@@ -156,11 +164,11 @@ Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53
 ### Process & Release
 
 - **✓ Automated Release Workflow**: Release validation and artifact generation are documented in `docs/release.md` and implemented in the release workflows.
-- **✓ Code Coverage Reporting**: gcov/lcov reporting is integrated in CI, and all 54 suites including `I2cBus` are in the coverage runner. The latest filtered report measures 90.9% line and 84.1% function coverage across the complete runner inventory.
+- **✓ Code Coverage Reporting**: gcov/lcov reporting is integrated in CI, and all 54 suites including `I2cBus` are in the coverage runner. The v2.0.0 baseline measured 90.9% line / 84.1% function; the v2.1.0 local report measures 89.2% line / 85.6% function, and hosted release-branch coverage passed at `8f54e7d`.
 - **✓ Dependency Update Monitoring**: GitHub Actions and dependency status workflows are present; the supported Arduino core compile matrix is explicitly pinned.
 - **✓ Benchmark Table**: `docs/benchmarks.md` publishes estimates and a validation methodology; physical measurements remain distinct from source/build estimates.
 
-**Status**: Process and reporting infrastructure implemented; the latest filtered coverage report includes all 54 suites. Physical hardware benchmarks are deferred to a later hardware-enabled release and must not be presented as measured results before then.
+**Status**: Process and reporting infrastructure implemented; both recorded coverage reports include all 54 suites. Physical hardware benchmarks are deferred to a later hardware-enabled release and must not be presented as measured results before then.
 
 ---
 
@@ -183,9 +191,9 @@ Candidate components include BMP280, INA219, SGP30/SGP40, BMA4000/LIS2DH12, VL53
 
 ## Comparison with traditional development
 
-Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (previous), and Modest IoT v1.3.0 (historical baseline). v2.0.0 changes are not attributed to v1.3.0; v2.0.0 testing and documentation counts are release evidence, not v1.3.0 evidence.
+The tables below preserve the historical comparison between a traditional Arduino `loop()` app, Modest IoT v1.2.1, and v1.3.0. They are not updated measurements for v2.0.0 or v2.1.0; current v2.1.0 release-branch validation evidence is summarized above.
 
-> **Note**: The tables below preserve the v1.3.0 comparison as a historical baseline; v2.0.0 scope and software validation are summarized above. Hardware resource and performance figures remain estimates until the validation methodology below is run on physical boards.
+> **Note**: The tables below preserve the v1.3.0 comparison as historical context. The v2.0.0 release baseline and v2.1.0 release scope and software validation are summarized above. Hardware resource and performance figures remain estimates until the validation methodology below is run on physical boards.
 
 ### Developer experience
 
@@ -240,7 +248,7 @@ Compares three points: a traditional Arduino `loop()` app, Modest IoT v1.2.1 (pr
 
 ## How to validate the comparison
 
-When physical hardware is available, run the same three reference applications on the same ESP32 board for comparable variants (plain `loop()`, Modest IoT v1.2.1, v1.3.0, and v2.0.0). Preserve the v1.3.0 comparison as historical; do not label carried-forward estimates as v2.0.0 measurements.
+When physical hardware is available, run the same three reference applications on the same ESP32 board for comparable variants (plain `loop()`, Modest IoT v1.2.1, v1.3.0, v2.0.0, and v2.1.0). Preserve the older comparison as historical; do not label carried-forward estimates as measurements for either newer version.
 
 1. **Multi-sensor monitor:** DHT, BH1750 and a button, with a display and Wi-Fi/MQTT telemetry.
 2. **Blocking-sensor stress:** the monitor plus an HX711 and an ultrasonic sensor.

@@ -94,6 +94,13 @@ public:
                   uint32_t minimumPeriodInMilliseconds = 0);
 
     /**
+     * @brief Removes all registered slots and resets their scheduling phase.
+     *
+     * Must not be called during `advance()` or from a dispatched handler.
+     */
+    void clear();
+
+    /**
      * @brief Advances time by `elapsedTicks` and dispatches every due slot.
      * @param elapsedTicks Number of ticks since the last advance call (>= 1).
      * @return Number of slots dispatched.
@@ -126,10 +133,10 @@ public:
     /**
      * @brief Returns the effective period in milliseconds for a slot.
      * @param index Slot index (0-based).
-     * @return Effective period in milliseconds (periodInTicks * baseTickInMilliseconds).
+     * @return Exact effective period in milliseconds (periodInTicks * baseTickInMilliseconds).
      * @pre index < count()
      */
-    uint32_t effectivePeriodInMilliseconds(uint8_t index) const;
+    uint64_t effectivePeriodInMilliseconds(uint8_t index) const;
 
     /**
      * @brief Returns the minimum ticksUntilDue across all registered slots.

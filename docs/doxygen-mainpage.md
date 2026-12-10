@@ -1,9 +1,9 @@
 # Modest IoT Nano Framework (C++ Edition)
 
 This API reference documents the public abstractions and built-in components in
-`Modest-IoT-Nano-Framework` (v2.0.0 release).
+`Modest-IoT-Nano-Framework` (v2.1.0 release).
 
-> **Release scope**: v2.0.0 is a software-readiness release. Host tests, example builds, and selected simulator scenarios do not establish physical-device qualification; hardware validation remains deferred.
+> **Release scope**: v2.1.0 continues the software-readiness scope. Host tests, example builds, and selected simulator scenarios do not establish physical-device qualification; hardware validation remains deferred.
 
 > **Note**: The repository and directory names use hyphens (`Modest-IoT-Nano-Framework`) as a file system convention. The display name is "Modest IoT Nano Framework" (with spaces).
 
@@ -33,9 +33,10 @@ For sketch-level use, include:
 #include <ModestIoT.h>
 ```
 
-This umbrella header imports all 62 source headers: core engine contracts, connectivity
-adapters, gateway clients, and 18 concrete sensor implementations plus 7 concrete actuator
-implementations. Abstract base classes are excluded from these counts.
+This umbrella header currently imports 55 framework headers covering core engine contracts,
+connectivity adapters, gateway clients, and built-in hardware components. The API includes
+18 concrete sensor implementations and 7 concrete actuator implementations; abstract base
+classes are excluded from these component counts.
 
 ## Module Navigation
 
@@ -46,12 +47,12 @@ implementations. Abstract base classes are excluded from these counts.
 - @ref connectivity_module — Wi-Fi and BLE transport drivers
 - @ref gateway_module — MQTT, HTTP, and BLE NUS telemetry gateways
 
-The architecture diagram is `docs/class-diagram.puml`. It depicts the v2.0.0 release baseline.
+The architecture diagram is `docs/class-diagram.puml`. It depicts the v2.1.0 API and relationships.
 
 ## Key Features
 
 - **Asynchronous engine**: Two FreeRTOS tasks isolate hardware I/O from network operations.
-- **Per-slot scheduler**: Each sensor declares its own sampling period; tickless sleep reduces power.
+- **Per-slot scheduler**: Each sensor declares its own sampling period; tickless sleep supports low-power operation, but power savings are not measured here.
 - **Interrupt-driven sensors**: GPIO triggers are marshaled to the sampler task for safe execution.
 - **Cross-task commands**: `Device::enqueueCommand()` enables cloud-to-device control via MQTT subscribe.
 - **Fault detection**: Configurable consecutive-failure threshold per sensor instance.
@@ -64,6 +65,8 @@ The architecture diagram is `docs/class-diagram.puml`. It depicts the v2.0.0 rel
 
 Compilation and host tests are complemented by selective Wokwi automation scenarios for `AirConditioningDevice`, `DriverAssistantDevice`, `ColdChainMonitor`, `SmartGreenhouseDevice`, `WeatherStation`, `PipeTemperatureMonitor`, `VibrationMonitor`, `WaterFlowMonitor`, `SmartScaleDevice`, and `IndoorAirQualityDisplay`. These scenarios exercise selected, controllable integration paths and keep the sketches' runtime logic the same for simulation and physical hardware. Some paths require manual interaction or are not modeled; scenario results are simulator evidence only and do not certify wiring, electrical safety, calibration, load-cell accuracy or mounting, physical display readability, actuator movement, vibration fidelity, BME680 gas response, real flow accuracy, or network-service behavior. See each example's `README.md` and `scenario.yaml` for coverage and run instructions.
 
+This list is the **v2.0.0 release-validation baseline**. The [examples and learning guide](examples-guide.md) describes the current checkout's expanded inventory of 27 scenario files across 26 examples and maps capabilities to example projects. Service-backed scenarios still depend on their isolated test fixtures.
+
 ## Documentation Conventions
 
 - Header files are the source of truth for API contracts and extension points.
@@ -74,8 +77,10 @@ Compilation and host tests are complemented by selective Wokwi automation scenar
 ## User and Release Guides
 
 - [Quick start](quick-start.md) — run the `StatusIndicator` example in Wokwi or on an ESP32.
+- [Examples and learning guide](examples-guide.md) — find examples by framework capability, prerequisites, and current simulation coverage.
 - [Troubleshooting](troubleshooting.md) — diagnose common setup, connectivity, and runtime issues.
-- [Migration guide](migration.md) — review the `v1.3.0` to `v2.0.0` API and setup changes.
+- [Migration guide](migration.md) — review the `v1.3.0` to `v2.0.0` and `v2.0.0` to `v2.1.0` API and setup changes.
+- [Dependencies](dependencies.md) — review external libraries, platform packages, and dependency-update policy.
 - [Release process](release.md) — follow the validation and documentation checklist for a release.
 
 ## Generating The Docs

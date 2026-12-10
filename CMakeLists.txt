@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15...4.3)
 
 # 1. Project Configuration & Metadata
-project(Modest-IoT-Nano-Framework VERSION 2.0.0 LANGUAGES C CXX)
+project(Modest-IoT-Nano-Framework VERSION 2.1.0 LANGUAGES C CXX)
 
 # Work around macOS SDK bug where <atomic> triggers <ctime> before <time.h> defines tm
 add_compile_options(-D_LIBCPP_DISABLE_AVAILABILITY)
@@ -67,6 +67,7 @@ target_compile_definitions(${PROJECT_NAME} PUBLIC
 )
 
 file(GLOB ESP32_COMPONENT_INCLUDES "${ESP32_TOOLS_BASE}/include/*/include")
+file(GLOB ESP32_APP_INCLUDES "${ESP32_TOOLS_BASE}/include/*/include/apps")
 file(GLOB ESP32_PORT_INCLUDES "${ESP32_TOOLS_BASE}/include/*/port/include")
 
 target_include_directories(${PROJECT_NAME} PUBLIC
@@ -89,6 +90,7 @@ target_include_directories(${PROJECT_NAME} PUBLIC
         "${ESP32_PLATFORM_BASE}/libraries/ArduinoOTA/src"
         "${ARDUINO_CORE_PATH}"
         ${ESP32_COMPONENT_INCLUDES}
+        ${ESP32_APP_INCLUDES}
         ${ESP32_PORT_INCLUDES}
         "${ARDUINO_ESP32_LIBS_INCLUDE_PATH}"
         "${ARDUINO_ESP32_FREERTOS_INCLUDE_PATH}"
@@ -647,7 +649,9 @@ add_executable(test_Device
         tests/Device/test.cpp
         src/Sensor.cpp
         src/Actuator.cpp
+        src/Button.cpp
         src/Device.cpp
+        src/Led.cpp
         src/SamplingScheduler.cpp
         src/JsonTelemetryWriter.cpp
         src/JsonParser.cpp
@@ -681,9 +685,13 @@ target_compile_options(test_LoadCellAmplifier PRIVATE -Wall -Wextra -Werror)
 
 add_executable(test_EventAggregator
         tests/EventAggregator/test.cpp
+        src/Actuator.cpp
+        src/Buzzer.cpp
         src/EventAggregator.cpp
+        src/RelayActuator.cpp
         src/RulesEngine.cpp
         src/TimeSynchronizationDriver.cpp
+        tests/DigitalLightIntensitySensor/MillisCLinkage.cpp
         ${TEST_FAKES_SRC}
 )
 target_include_directories(test_EventAggregator PRIVATE tests/fakes src)

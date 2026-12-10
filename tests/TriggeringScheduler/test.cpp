@@ -55,6 +55,15 @@ public:
     bool appendSamplingSensor(EventHandler* sensor, int eventIdentifier) {
         return Device::appendSensorToScheduler(sensor, eventIdentifier);
     }
+    bool appendSamplingSensor(Sensor* sensor, int eventIdentifier, float deadband) {
+        return Device::appendSensorToScheduler(sensor, eventIdentifier, 1000, 100, deadband);
+    }
+    bool shouldEnqueueValue(uint8_t slotIndex, float value) {
+        return Device::shouldEnqueue(slotIndex, value);
+    }
+    bool rollbackSensorRegistrations() {
+        return Device::rollbackSensorRegistrations();
+    }
 
     // Forward protected Device methods for test access
     uint32_t appendSensorToTriggeringScheduler(Sensor* s, int e, int m = CHANGE) override {
@@ -509,6 +518,70 @@ void fireInterrupt(const int pin) {
             static_cast<EventHandler*>(&sampleSensors[8]),
             Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER));
         std::printf("  [PASS] combined registration failures roll back partial state\n");
+    }
+
+    // =========================================================================
+    // Test 20: grouped registration rollback clears all state and permits retry
+    // =========================================================================
+    {
+        TestDevice device;
+        TestTriggeredSensor existingTriggers[] = {
+            TestTriggeredSensor(20), TestTriggeredSensor(21), TestTriggeredSensor(22)
+        };
+        for (auto& sensor : existingTriggers) {
+            assert(device.appendSensorToTriggeringScheduler(
+                &sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, RISING) != 0);
+        }
+
+        TestTriggeredSensor schedulerSensors[9];
+        assert(device.appendSamplingSensor(
+            &schedulerSensors[0], Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, 5.0f));
+        assert(device.shouldEnqueueValue(0, 10.0f));
+        for (int index = 1; index < 7; ++index) {
+            assert(device.appendSamplingSensor(
+                static_cast<EventHandler*>(&schedulerSensors[index]),
+                Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER));
+        }
+
+        TestTriggeredSensor firstGroupTrigger(23);
+        TestTriggeredSensor secondGroupTrigger(24);
+        const uint32_t firstTriggerHandle = device.appendSensorToTriggeringScheduler(
+            &firstGroupTrigger, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
+        const uint32_t secondTriggerHandle = device.appendSensorToTriggeringScheduler(
+            &secondGroupTrigger, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE);
+        assert(firstTriggerHandle != 0);
+        assert(secondTriggerHandle == 0);
+
+        assert(device.appendSamplingSensor(
+            static_cast<EventHandler*>(&schedulerSensors[7]),
+            Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER));
+        assert(!device.appendSamplingSensor(
+            static_cast<EventHandler*>(&schedulerSensors[8]),
+            Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER));
+
+        assert(device.rollbackSensorRegistrations());
+        for (const auto& entry : device.triggerTable) {
+            assert(entry.sensor == nullptr);
+            assert(!entry.registrationActive.load(std::memory_order_acquire));
+        }
+
+        assert(device.appendSamplingSensor(
+            &schedulerSensors[0], Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, 5.0f));
+        assert(device.shouldEnqueueValue(0, 10.0f));
+        for (int index = 1; index < 8; ++index) {
+            assert(device.appendSamplingSensor(
+                static_cast<EventHandler*>(&schedulerSensors[index]),
+                Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER));
+        }
+        assert(!device.appendSamplingSensor(
+            static_cast<EventHandler*>(&schedulerSensors[8]),
+            Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER));
+
+        assert(device.appendSensorToTriggeringScheduler(
+            &firstGroupTrigger, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) != 0);
+        assert(device.appendSensorToTriggeringScheduler(
+            &secondGroupTrigger, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, CHANGE) != 0);
+        std::printf("  [PASS] grouped registration rollback clears slots, filters, and triggers for retry\n");
     }
 
     std::printf("All TriggeringScheduler tests passed successfully!\n");

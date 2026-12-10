@@ -8,6 +8,7 @@ set -euo pipefail
 # Usage:
 #   ./tests/run_coverage.sh              # Generate report in build/coverage/
 #   MIN_COVERAGE=70 ./tests/run_coverage.sh  # Set minimum threshold (default: 80)
+#   COVERAGE_DIR_NAME=coverage-check ./tests/run_coverage.sh  # Choose output directory under build/
 #
 # Requirements:
 #   - g++ (GCC, not Clang, for gcov support)
@@ -29,6 +30,39 @@ if echo "${CXX_VERSION}" | grep -qi "clang"; then
     exit 1
 fi
 
+# Resolve gcov from the selected GCC toolchain instead of assuming that the
+# unversioned gcov on PATH matches the compiler used to create the data files.
+GCC_VERSION=$(${CXX} -dumpfullversion -dumpversion 2>/dev/null || true)
+GCC_MAJOR_VERSION="${GCC_VERSION%%.*}"
+if [[ -z "${GCC_MAJOR_VERSION}" ]]; then
+    echo "ERROR: Could not determine the GCC version for ${CXX}."
+    exit 1
+fi
+
+COMPILER_GCOV=$(${CXX} -print-prog-name=gcov 2>/dev/null || true)
+GCOV_CANDIDATES=("gcov-${GCC_MAJOR_VERSION}" "${COMPILER_GCOV}" "gcov")
+GCOV_TOOL=""
+GCOV_VERSION=""
+for gcov_candidate in "${GCOV_CANDIDATES[@]}"; do
+    [[ -n "${gcov_candidate}" ]] || continue
+    candidate_path="$(command -v "${gcov_candidate}" 2>/dev/null || true)"
+    [[ -n "${candidate_path}" && -x "${candidate_path}" ]] || continue
+
+    candidate_version_output=$("${candidate_path}" --version 2>&1 || true)
+    candidate_version=$(printf '%s\n' "${candidate_version_output}" | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1)
+    if [[ -n "${candidate_version}" && "${candidate_version%%.*}" == "${GCC_MAJOR_VERSION}" ]]; then
+        GCOV_TOOL="${candidate_path}"
+        GCOV_VERSION="${candidate_version}"
+        break
+    fi
+done
+
+if [[ -z "${GCOV_TOOL}" ]]; then
+    echo "ERROR: Could not find gcov matching GCC ${GCC_VERSION} (${CXX})."
+    echo "Install gcov-${GCC_MAJOR_VERSION} or set PATH to the matching GCC toolchain."
+    exit 1
+fi
+
 # Check for genhtml (from lcov package)
 if ! command -v genhtml &>/dev/null; then
     echo "ERROR: genhtml not found. Install lcov package:"
@@ -44,31 +78,36 @@ if ! command -v lcov &>/dev/null; then
 fi
 
 # Coverage-specific flags
-COVERAGE_FLAGS="-fprofile-arcs -ftest-coverage --coverage"
+# Host tests include concurrent execution, so use atomic profile-counter
+# updates to prevent races from producing negative or inconsistent hit counts.
+COVERAGE_FLAGS="-fprofile-arcs -ftest-coverage -fprofile-update=atomic --coverage"
 
 # Base flags without sanitizers (sanitizers can interfere with gcov)
 BASE_FLAGS="-std=c++17 -Wall -Wextra -Werror -Itests/fakes -Isrc ${COVERAGE_FLAGS}"
 
 # Build directory for coverage artifacts
-COVERAGE_DIR="${PROJECT_ROOT}/build/coverage"
+COVERAGE_DIR_NAME="${COVERAGE_DIR_NAME:-coverage}"
+if [[ ! "${COVERAGE_DIR_NAME}" =~ ^[A-Za-z0-9._-]+$ || "${COVERAGE_DIR_NAME}" == "." || "${COVERAGE_DIR_NAME}" == ".." ]]; then
+    echo "ERROR: COVERAGE_DIR_NAME must be a simple directory name under build/."
+    exit 1
+fi
+COVERAGE_DIR="${PROJECT_ROOT}/build/${COVERAGE_DIR_NAME}"
 rm -rf "${COVERAGE_DIR}"
 mkdir -p "${COVERAGE_DIR}"
 
-# Create a gcov wrapper that suppresses .gcov file output.
+# Create a compiler-matched gcov wrapper that suppresses .gcov file output.
 # lcov --capture calls gcov internally, and gcov writes .gcov files to the
 # current working directory by default. The wrapper passes -n to gcov so that
 # only summary text is printed (which lcov parses), and no .gcov files are
 # created in the project root.
 GCOV_WRAPPER="${COVERAGE_DIR}/gcov-wrapper.sh"
-cat > "${GCOV_WRAPPER}" << 'WRAPPER'
-#!/usr/bin/env bash
-exec gcov -n "$@"
-WRAPPER
+printf '#!/usr/bin/env bash\nexec %q -n "$@"\n' "${GCOV_TOOL}" > "${GCOV_WRAPPER}"
 chmod +x "${GCOV_WRAPPER}"
 
 echo "=========================================================="
 echo " Modest IoT Code Coverage Report"
 echo " Compiler: ${CXX}"
+echo " gcov: ${GCOV_TOOL} (${GCOV_VERSION})"
 echo " Min coverage threshold: ${MIN_COVERAGE}%"
 echo " Report directory: ${COVERAGE_DIR}"
 echo "=========================================================="
@@ -468,7 +507,9 @@ run_test "test_Device" \
     tests/fakes/ArduinoFake.cpp \
     src/Sensor.cpp \
     src/Actuator.cpp \
+    src/Button.cpp \
     src/Device.cpp \
+    src/Led.cpp \
     src/SamplingScheduler.cpp \
     src/JsonTelemetryWriter.cpp \
     src/JsonParser.cpp \
@@ -478,9 +519,13 @@ run_test "test_Device" \
 # 48. EventAggregator Suite
 run_test "test_EventAggregator" \
     tests/fakes/ArduinoFake.cpp \
+    src/Actuator.cpp \
+    src/Buzzer.cpp \
     src/EventAggregator.cpp \
+    src/RelayActuator.cpp \
     src/RulesEngine.cpp \
     src/TimeSynchronizationDriver.cpp \
+    tests/DigitalLightIntensitySensor/MillisCLinkage.cpp \
     tests/EventAggregator/test.cpp
 
 # 49. RulesEngine Suite
@@ -537,68 +582,33 @@ INFO_FILE="${COVERAGE_DIR}/coverage.info"
 echo "Capturing coverage data..."
 # .gcda files are created next to the compiled binaries (in COVERAGE_DIR),
 # not next to the source files. Point lcov at the build directory.
-# Resolve the absolute path to gcov corresponding to the CXX compiler.
-CXX_BASENAME="$(basename "${CXX}")"
-GCOV_VERSION="$(echo "${CXX_BASENAME}" | grep -o '[0-9]*$')"
-GCOV_TOOL="$(command -v "gcov-${GCOV_VERSION}" 2>/dev/null || true)"
-if [[ -z "${GCOV_TOOL}" || ! -x "${GCOV_TOOL}" ]]; then
-    echo "WARNING: Could not find gcov-${GCOV_VERSION}, trying default gcov."
-    GCOV_TOOL=""
-fi
-
-# Use the gcov wrapper to prevent .gcov files from being written to the
-# project root. The wrapper calls "gcov -n" which suppresses .gcov output
-# while still providing the summary text that lcov parses.
-# Try with version-specific gcov first (e.g., gcov-16 on macOS), then fall
-# back to the default gcov.
-if [[ -n "${GCOV_TOOL}" ]]; then
-    # Override the wrapper to use the version-specific gcov
-    cat > "${GCOV_WRAPPER}" << WRAPPER
-#!/usr/bin/env bash
-exec "${GCOV_TOOL}" -n "\$@"
-WRAPPER
-    chmod +x "${GCOV_WRAPPER}"
-fi
-
-# Capture only project source files. GCC standard library headers (e.g.,
-# /opt/homebrew/Cellar/gcc/.../include/c++/16/bits/) are compiled with
-# coverage flags and produce .gcno files, but we exclude them so they
-# don't appear in the report. The --exclude patterns match common system
-# include paths across macOS (Homebrew), Ubuntu, and other Linux distros.
-lcov --capture \
+# Restrict capture to the framework source tree. This avoids host-specific
+# system-header exclusions and their unused-pattern diagnostics.
+if ! lcov --capture \
     --directory "${COVERAGE_DIR}" \
     --output-file "${INFO_FILE}" \
     --gcov-tool "${GCOV_WRAPPER}" \
     --ignore-errors inconsistent,mismatch \
-    --exclude '/opt/homebrew/*' \
-    --exclude '/usr/include/*' \
-    --exclude '/usr/local/*' \
-    --exclude '/Applications/Xcode*/*' \
-    2>/dev/null || true
-
-# Check if coverage.info was created and has data
-if [[ ! -s "${INFO_FILE}" ]]; then
-    echo "ERROR: No coverage data captured. Check that gcov matches the compiler."
+    --include "${PROJECT_ROOT}/src/*"; then
+    echo "ERROR: lcov capture failed using ${GCOV_TOOL} (${GCOV_VERSION}); see the diagnostics above."
     exit 1
 fi
 
-# Remove test code, fakes, and platform-specific files from coverage.
-# Platform-specific files use Arduino.h, FreeRTOS, or LittleFS APIs that cannot
-# execute in host tests. Excluding them gives an accurate picture of testable code.
-echo "Filtering out test code and platform-specific files..."
-lcov --remove "${INFO_FILE}" \
-    '*/tests/*' \
-    '*/OneWireTemperatureSensor.cpp' \
-    '*/DhtSensor.cpp' \
-    '*/UltrasonicSensor.cpp' \
-    '*/LoadCellAmplifier.cpp' \
-    '*/ImuSensor.cpp' \
-    '*/TelemetryBuffer.cpp' \
-    '*/PowerManager.cpp' \
+# Check if coverage.info was created and has data
+if [[ ! -s "${INFO_FILE}" ]]; then
+    echo "ERROR: lcov completed without producing coverage data. Check the compiler-matched gcov output above."
+    exit 1
+fi
+
+# Remove framework code that is not part of the coverage target.
+echo "Filtering out excluded framework code..."
+if ! lcov --remove "${INFO_FILE}" \
     '*/GatewayClient.h' \
     --output-file "${INFO_FILE}.clean" \
-    --ignore-errors inconsistent,mismatch,unused \
-    2>/dev/null || cp "${INFO_FILE}" "${INFO_FILE}.clean"
+    --ignore-errors inconsistent,mismatch; then
+    echo "ERROR: lcov filtering failed; see the diagnostics above."
+    exit 1
+fi
 mv "${INFO_FILE}.clean" "${INFO_FILE}"
 
 # Delete .gcda and .gcno files for platform-specific sources so that genhtml

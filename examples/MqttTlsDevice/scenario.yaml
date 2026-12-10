@@ -1,0 +1,17 @@
+name: MqttTlsDevice controlled BME280 TLS publishing
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - set-control:
+      part-id: bme
+      name: pressureRaw
+      value: 415148
+  - wait-serial: "[MqttTlsDevice] Local sampling engine started; MQTT/TLS publishing will retry while offline."
+  - wait-serial: "[MqttTlsDevice] BME280 sample:"
+  - wait-serial: "[MqttTlsDevice] MQTT telemetry delivered."
+  - set-control:
+      part-id: bme
+      name: pressureRaw
+      value: 450000
+  - wait-serial: "[MqttTlsDevice] BME280 sample:"
+  - wait-serial: "[MqttTlsDevice] MQTT telemetry delivered."

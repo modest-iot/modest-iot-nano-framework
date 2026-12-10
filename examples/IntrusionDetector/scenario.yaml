@@ -1,0 +1,84 @@
+name: IntrusionDetector event windows and alarm output test
+version: 1
+author: Modest IoT Nano Framework
+steps:
+  - wait-serial: "[IntrusionDetector] Buzzer tone configured: 2000Hz, 1000ms."
+  - wait-serial: "[IntrusionDetector] Ready."
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - set-control:
+      part-id: motion
+      name: motion
+      value: 1
+  - wait-serial: "[IntrusionDetector] EVENT=motion-detected"
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - set-control:
+      part-id: motion
+      name: motion
+      value: 0
+  - wait-serial: "[IntrusionDetector] EVENT=motion-stopped"
+  - delay: 11000ms
+  - set-control:
+      part-id: leak
+      name: pressed
+      value: 1
+  - wait-serial: "[IntrusionDetector] EVENT=leak-detected"
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - expect-pin:
+      part-id: esp
+      name: D25
+      value: 0
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 1
+  - wait-serial: "[IntrusionDetector] EVENT=door-opened"
+  - wait-serial: "[IntrusionDetector] ALERT=leak-near-entry"
+  - wait-serial: "[IntrusionDetector] ACTUATOR=buzzer-tone-started."
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 0
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 0
+  - wait-serial: "[IntrusionDetector] EVENT=door-closed"
+  - set-control:
+      part-id: leak
+      name: pressed
+      value: 0
+  - wait-serial: "[IntrusionDetector] EVENT=leak-cleared"
+  - delay: 31000ms
+  - set-control:
+      part-id: motion
+      name: motion
+      value: 1
+  - wait-serial: "[IntrusionDetector] EVENT=motion-detected"
+  - set-control:
+      part-id: door
+      name: pressed
+      value: 1
+  - wait-serial: "[IntrusionDetector] ALERT=intrusion"
+  - wait-serial: "[IntrusionDetector] ACTUATOR=buzzer-tone-started."
+  - wait-serial: "[IntrusionDetector] ACTUATOR=alert-led-on."
+  - expect-pin:
+      part-id: esp
+      name: D26
+      value: 1

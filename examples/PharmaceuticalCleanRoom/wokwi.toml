@@ -1,0 +1,12 @@
+[wokwi]
+version = 1
+firmware = "build/wokwi/PharmaceuticalCleanRoom.ino.bin"
+elf = "build/wokwi/PharmaceuticalCleanRoom.ino.elf"
+
+[[chip]]
+name = "bme280"
+binary = "../common/chips/bme280/bme280.chip.wasm"
+
+[[chip]]
+name = "gas-sensor-signal"
+binary = "chips/gas-sensor-signal.chip.wasm"

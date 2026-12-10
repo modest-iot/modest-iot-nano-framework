@@ -103,6 +103,7 @@ bool Device::initializeAsynchronousEngine(const uint8_t maximumQueueLength) {
 }
 
 bool Device::initializeAsynchronousEngine(const EngineConfiguration &engineConfiguration) {
+    std::lock_guard<std::mutex> shutdownLock(engineShutdownMutex);
     if (engineStarted.load(std::memory_order_acquire)) {
         return true;
     }
@@ -227,7 +228,7 @@ bool Device::initializeAsynchronousEngine(const EngineConfiguration &engineConfi
     }
     return true;
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 bool Device::isAsynchronousEngineStarted() const {
     return engineStarted.load(std::memory_order_acquire);
@@ -306,9 +307,28 @@ bool Device::appendSensorToScheduler(Sensor *targetSensorInstance, const int req
                                    periodInMilliseconds, minimumPeriodInMilliseconds, deadband);
 }
 
+bool Device::rollbackSensorRegistrations() {
+    std::lock_guard<std::mutex> shutdownLock(engineShutdownMutex);
+    if (engineStarted.load(std::memory_order_acquire) ||
+        engineStopping.load(std::memory_order_acquire) ||
+        engineShutdownComplete.load(std::memory_order_acquire)) {
+        return false;
+    }
+
+    scheduler.clear();
+    floatChangeFilter.reset();
+    intChangeFilter.reset();
+    for (uint8_t triggerIndex = 0; triggerIndex < MAX_TRIGGERED_SENSORS; ++triggerIndex) {
+        removeSensorFromTriggeringScheduler(static_cast<uint32_t>(triggerIndex) + 1);
+    }
+    return true;
+}
+
 // LCOV_EXCL_START — FreeRTOS queue operations, cannot run in host tests
 bool Device::enqueueTelemetryPayload(TelemetryPackage **telemetryPackagePointerAddress) const {
-    if (telemetryQueueHandle == nullptr || telemetryPackagePointerAddress == nullptr ||
+    std::lock_guard<std::mutex> queueLock(engineResourceMutex);
+    if (engineStopping.load(std::memory_order_acquire) ||
+        telemetryQueueHandle == nullptr || telemetryPackagePointerAddress == nullptr ||
         *telemetryPackagePointerAddress == nullptr) return false;
 
     TelemetryPackage *packet = *telemetryPackagePointerAddress;
@@ -377,23 +397,30 @@ void Device::assignEnvelopeMetadata(TelemetryPackage* package) const {
     package->setVersionMetadata(schemaVersion.isEmpty() ? nullptr : schemaVersion.c_str(),
                                 firmwareVersion.isEmpty() ? nullptr : firmwareVersion.c_str());
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — FreeRTOS queue operations, cannot run in host tests
-void Device::drainTelemetryQueue(QueueHandle_t& queueHandle) {
-    if (queueHandle == nullptr) return;
+uint32_t Device::drainTelemetryQueue(QueueHandle_t& queueHandle,
+                                    std::atomic<uint32_t>& pendingPacketCount) {
+    if (queueHandle == nullptr) return 0;
     TelemetryPackage* pending = nullptr;
+    uint32_t discardedCount = 0;
     while (xQueueReceive(queueHandle, &pending, 0) == pdPASS) {
         delete pending;
+        pendingPacketCount.fetch_sub(1, std::memory_order_relaxed);
+        ++discardedCount;
     }
     vQueueDelete(queueHandle);
     queueHandle = nullptr;
+    return discardedCount;
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — FreeRTOS queue operations, cannot run in host tests
 bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetryPackageStandardUniquePointer) const {
-    if (telemetryQueueHandle == nullptr || telemetryPackageStandardUniquePointer == nullptr) return false;
+    std::lock_guard<std::mutex> queueLock(engineResourceMutex);
+    if (engineStopping.load(std::memory_order_acquire) || telemetryQueueHandle == nullptr ||
+        telemetryPackageStandardUniquePointer == nullptr) return false;
 
     // Assign envelope metadata before enqueue attempt so drops are visible as gaps
     assignEnvelopeMetadata(telemetryPackageStandardUniquePointer.get());
@@ -437,7 +464,9 @@ bool Device::enqueueTelemetryPayload(std::unique_ptr<TelemetryPackage> telemetry
 }
 
 bool Device::enqueueHighPriorityPayload(std::unique_ptr<TelemetryPackage> highPriorityPayload) const {
-    if (highPriorityQueueHandle == nullptr || highPriorityPayload == nullptr) return false;
+    std::lock_guard<std::mutex> queueLock(engineResourceMutex);
+    if (engineStopping.load(std::memory_order_acquire) || highPriorityQueueHandle == nullptr ||
+        highPriorityPayload == nullptr) return false;
 
     // Assign envelope metadata and high priority before enqueue
     assignEnvelopeMetadata(highPriorityPayload.get());
@@ -462,7 +491,7 @@ bool Device::enqueueHighPriorityPayload(std::unique_ptr<TelemetryPackage> highPr
     }
     return false;
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — FreeRTOS task context, cannot run in host tests
 void Device::executeHardwareSamplingContext(void *taskParameters) {
@@ -568,6 +597,7 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
             self->dispatchQueuedTelemetryData(delivery.packet);
         switch (disposition) {
             case DeliveryDisposition::Delivered:
+            case DeliveryDisposition::AcceptedUnconfirmed:
             case DeliveryDisposition::Retained:
                 delete delivery.packet;
                 delivery.packet = nullptr;
@@ -613,6 +643,9 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
         if (isDue(highPriorityDelivery, now)) {
             dispatch(highPriorityDelivery, now);
             processedPacket = true;
+            if (self->engineStopping.load(std::memory_order_acquire)) {
+                break;
+            }
         }
         if (highPriorityDelivery.packet == nullptr) {
             TelemetryPackage* queuedPacket = nullptr;
@@ -620,14 +653,26 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
                 queuedPacket != nullptr) {
                 highPriorityDelivery.packet = queuedPacket;
                 highPriorityDelivery.nextAttemptAtMilliseconds = now;
+                if (self->engineStopping.load(std::memory_order_acquire)) {
+                    break;
+                }
                 dispatch(highPriorityDelivery, now);
                 processedPacket = true;
+                if (self->engineStopping.load(std::memory_order_acquire)) {
+                    break;
+                }
             }
         }
 
+        if (self->engineStopping.load(std::memory_order_acquire)) {
+            break;
+        }
         if (isDue(standardDelivery, now)) {
             dispatch(standardDelivery, now);
             processedPacket = true;
+            if (self->engineStopping.load(std::memory_order_acquire)) {
+                break;
+            }
         }
         if (standardDelivery.packet == nullptr) {
             TelemetryPackage* queuedPacket = nullptr;
@@ -635,9 +680,18 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
                 queuedPacket != nullptr) {
                 standardDelivery.packet = queuedPacket;
                 standardDelivery.nextAttemptAtMilliseconds = now;
+                if (self->engineStopping.load(std::memory_order_acquire)) {
+                    break;
+                }
                 dispatch(standardDelivery, now);
                 processedPacket = true;
+                if (self->engineStopping.load(std::memory_order_acquire)) {
+                    break;
+                }
             }
+        }
+        if (self->engineStopping.load(std::memory_order_acquire)) {
+            break;
         }
         self->maintainNetworkServices();
         self->networkStackFreeWordsSnapshot.store(
@@ -659,17 +713,19 @@ void Device::executeNetworkDispatchContext(void *taskParameters) {
         }
     }
     if (highPriorityDelivery.packet != nullptr) {
+        self->highPriorityTelemetryDiscardedOnShutdownCount.fetch_add(1, std::memory_order_relaxed);
         delete highPriorityDelivery.packet;
         highPriorityDelivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
     }
     if (standardDelivery.packet != nullptr) {
+        self->standardTelemetryDiscardedOnShutdownCount.fetch_add(1, std::memory_order_relaxed);
         delete standardDelivery.packet;
         standardDelivery.pendingCount->fetch_sub(1, std::memory_order_relaxed);
     }
     self->networkDispatcherWorkerExited.store(true, std::memory_order_release);
     vTaskDelete(nullptr);
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 /**
  * @brief Handles framework-internal commands before dispatching to handle().
@@ -891,7 +947,7 @@ bool Device::appendToBothSchedulers(Sensor *targetSensorInstance,
     return true;
 }
 /** @} */
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 /**
  * @name Command Marshaling
@@ -911,11 +967,14 @@ bool Device::appendToBothSchedulers(Sensor *targetSensorInstance,
  * calls `targetHandler->handle(command)` on its own context.
  */
 bool Device::enqueueCommand(CommandHandler *targetHandler, const Command command) {
-    if (commandQueueHandle == nullptr || targetHandler == nullptr) {
+    std::lock_guard<std::mutex> queueLock(engineResourceMutex);
+    if (engineStopping.load(std::memory_order_acquire) ||
+        commandQueueHandle == nullptr || targetHandler == nullptr) {
         return false;
     }
 
     const CommandEntry entry(targetHandler, command);
+    pendingCommandCount.fetch_add(1, std::memory_order_relaxed);
 
     if (const BaseType_t result = xQueueSend(commandQueueHandle, &entry, 0); result == pdPASS) {
         // Wake the sampler task to process the command
@@ -924,6 +983,7 @@ bool Device::enqueueCommand(CommandHandler *targetHandler, const Command command
                     eSetBits);
         return true;
     }
+    pendingCommandCount.fetch_sub(1, std::memory_order_relaxed);
     return false;
 }
 
@@ -936,7 +996,9 @@ bool Device::enqueueCommand(CommandHandler *targetHandler, const Command command
  */
 void Device::processPendingCommands() const {
     CommandEntry entry;
-    while (xQueueReceive(commandQueueHandle, &entry, 0) == pdPASS) {
+    while (!engineStopping.load(std::memory_order_acquire) &&
+           xQueueReceive(commandQueueHandle, &entry, 0) == pdPASS) {
+        pendingCommandCount.fetch_sub(1, std::memory_order_relaxed);
         // Framework-internal commands (e.g., diagnostics) are handled first
         if (handleInternalCommand(entry.command)) {
             continue;
@@ -948,7 +1010,7 @@ void Device::processPendingCommands() const {
     }
 }
 /** @} */
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — FreeRTOS stack high-water marks, cannot run in host tests
 DiagnosticsSnapshot Device::collectDiagnostics() const {
@@ -993,7 +1055,7 @@ DiagnosticsSnapshot Device::collectDiagnostics() const {
 
     return snapshot;
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 // LCOV_EXCL_START — ESP32 power management, cannot run in host tests
 /**
@@ -1042,7 +1104,9 @@ void Device::enterLightSleep() const {
  *
  * Calculates the sleep duration from `scheduler.ticksUntilNextDue()`, configures
  * the timer wake source, and calls `esp_deep_sleep_start()`. Unlike light sleep,
- * deep sleep shuts down the CPU, Wi-Fi, and most peripherals (~10µA).
+ * deep sleep shuts down the CPU, Wi-Fi, and most peripherals (~10µA). Before
+ * sleeping, the framework retains the current system time and programmed timer
+ * duration for an approximate offline timestamp after a timer wake.
  * The device reboots on wake — only RTC memory survives.
  * This method is guarded by `#ifdef ARDUINO_ARCH_ESP32` for host compilation.
  */
@@ -1056,7 +1120,13 @@ void Device::enterDeepSleep() const {
     const uint64_t sleepTimeInMicroseconds = static_cast<uint64_t>(ticksToSleep) *
                                              pollingIntervalInMilliseconds *
                                              MILLISECONDS_PER_MICROSECOND;
-    esp_sleep_enable_timer_wakeup(sleepTimeInMicroseconds);
+    if (esp_sleep_enable_timer_wakeup(sleepTimeInMicroseconds) != ESP_OK) {
+        MODEST_LOG_E(DEVICE_COMPONENT_NAME,
+                     "Deep-sleep timer configuration failed; skipping deep sleep");
+        return;
+    }
+    TimeSynchronizationDriver::saveToRtc(
+        sleepTimeInMicroseconds / TimeSynchronizationDriver::MICROSECONDS_PER_SECOND);
     esp_deep_sleep_start();
 #endif
 }
@@ -1105,7 +1175,7 @@ void Device::reportWakeReason() {
     (void)0; // Suppress unused warning in host builds
 #endif
 }
-// LCOV_EXCL_END
+// LCOV_EXCL_STOP
 
 void Device::setTelemetryGateway(GatewayClient* gateway) {
     telemetryGateway.store(gateway, std::memory_order_release);
@@ -1128,6 +1198,19 @@ PendingWorkSnapshot Device::getPendingWorkSnapshot() const {
     PendingWorkSnapshot snapshot;
     snapshot.standardPriorityPackets = pendingStandardTelemetryCount.load(std::memory_order_acquire);
     snapshot.highPriorityPackets = pendingHighPriorityTelemetryCount.load(std::memory_order_acquire);
+    return snapshot;
+}
+
+EngineShutdownSnapshot Device::getEngineShutdownSnapshot() const {
+    EngineShutdownSnapshot snapshot;
+    snapshot.stopRequested = engineStopping.load(std::memory_order_acquire);
+    snapshot.complete = engineShutdownComplete.load(std::memory_order_acquire);
+    snapshot.pendingCommands = pendingCommandCount.load(std::memory_order_acquire);
+    snapshot.standardTelemetryDiscarded =
+        standardTelemetryDiscardedOnShutdownCount.load(std::memory_order_relaxed);
+    snapshot.highPriorityTelemetryDiscarded =
+        highPriorityTelemetryDiscardedOnShutdownCount.load(std::memory_order_relaxed);
+    snapshot.commandsDiscarded = commandsDiscardedOnShutdownCount.load(std::memory_order_relaxed);
     return snapshot;
 }
 
@@ -1182,11 +1265,14 @@ void Device::setTelemetryVersionMetadata(const char* schemaVersion, const char* 
 /** @} */
 
 // LCOV_EXCL_START — FreeRTOS task management, cannot run in host tests
-void Device::stopAsynchronousEngine() {
-    if (engineShutdownComplete.load(std::memory_order_acquire)) {
+void Device::requestAsynchronousEngineStop() {
+    std::lock_guard<std::mutex> shutdownLock(engineShutdownMutex);
+    if (engineShutdownComplete.load(std::memory_order_acquire) ||
+        engineStopping.load(std::memory_order_acquire)) {
         return;
     }
 
+    std::lock_guard<std::mutex> resourceLock(engineResourceMutex);
     bool hasActiveTriggerRegistration = false;
     for (const auto& entry : triggerTable) {
         if (entry.registrationActive.load(std::memory_order_acquire)) {
@@ -1201,15 +1287,7 @@ void Device::stopAsynchronousEngine() {
         return;
     }
 
-    bool expectedStopping = false;
-    while (!engineStopping.compare_exchange_weak(expectedStopping, true,
-                                                  std::memory_order_acq_rel)) {
-        if (engineShutdownComplete.load(std::memory_order_acquire)) {
-            return;
-        }
-        expectedStopping = false;
-        vTaskDelay(pdMS_TO_TICKS(1));
-    }
+    engineStopping.store(true, std::memory_order_release);
     engineStarted.store(false, std::memory_order_release);
 
     for (auto& entry : triggerTable) {
@@ -1234,20 +1312,91 @@ void Device::stopAsynchronousEngine() {
         xTaskNotify(networkDispatcherTaskHandle,
                     static_cast<uint32_t>(NotificationBitFlag::TerminationSignal), eSetBits);
     }
+}
+
+bool Device::waitForAsynchronousEngineStop(const uint32_t timeoutMilliseconds) {
+    if (engineShutdownComplete.load(std::memory_order_acquire)) {
+        return true;
+    }
+
+    TickType_t timeoutTicks = pdMS_TO_TICKS(timeoutMilliseconds);
+    if (timeoutMilliseconds > 0 && timeoutTicks == 0) {
+        timeoutTicks = 1;
+    }
+    const TickType_t waitStartedAt = xTaskGetTickCount();
+    const auto acquireShutdownLockBeforeDeadline = [&](std::unique_lock<std::mutex>& lock) {
+        bool firstAttempt = true;
+        while (firstAttempt ||
+               (timeoutMilliseconds > 0 &&
+                static_cast<TickType_t>(xTaskGetTickCount() - waitStartedAt) < timeoutTicks)) {
+            firstAttempt = false;
+            if (lock.try_lock()) {
+                return true;
+            }
+            if (timeoutMilliseconds == 0) {
+                return false;
+            }
+            vTaskDelay(1);
+        }
+        return false;
+    };
+
+    if (!engineStopping.load(std::memory_order_acquire)) {
+        std::unique_lock<std::mutex> shutdownLock(engineShutdownMutex, std::defer_lock);
+        if (!acquireShutdownLockBeforeDeadline(shutdownLock)) {
+            return false;
+        }
+        std::lock_guard<std::mutex> resourceLock(engineResourceMutex);
+        if (engineShutdownComplete.load(std::memory_order_acquire)) {
+            return true;
+        }
+        bool hasActiveTriggerRegistration = false;
+        for (const auto& entry : triggerTable) {
+            if (entry.registrationActive.load(std::memory_order_acquire)) {
+                hasActiveTriggerRegistration = true;
+                break;
+            }
+        }
+        return hardwareSamplingTaskHandle == nullptr && networkDispatcherTaskHandle == nullptr &&
+               hardwareTimer == nullptr && telemetryQueueHandle == nullptr &&
+               highPriorityQueueHandle == nullptr && commandQueueHandle == nullptr &&
+               !hasActiveTriggerRegistration;
+    }
 
     while (!hardwareSamplingWorkerExited.load(std::memory_order_acquire) ||
            !networkDispatcherWorkerExited.load(std::memory_order_acquire)) {
-        vTaskDelay(pdMS_TO_TICKS(1));
+        if (timeoutMilliseconds == 0 ||
+            static_cast<TickType_t>(xTaskGetTickCount() - waitStartedAt) >= timeoutTicks) {
+            return false;
+        }
+        vTaskDelay(1);
     }
 
+    std::unique_lock<std::mutex> shutdownLock(engineShutdownMutex, std::defer_lock);
+    if (!acquireShutdownLockBeforeDeadline(shutdownLock)) {
+        return false;
+    }
+    if (engineShutdownComplete.load(std::memory_order_acquire)) {
+        return true;
+    }
+    if (!hardwareSamplingWorkerExited.load(std::memory_order_acquire) ||
+        !networkDispatcherWorkerExited.load(std::memory_order_acquire)) {
+        return false;
+    }
+
+    std::lock_guard<std::mutex> resourceLock(engineResourceMutex);
     hardwareSamplingTaskHandle = nullptr;
     networkDispatcherTaskHandle = nullptr;
 
     // Drain and delete any pending packets in all queues
-    Device::drainTelemetryQueue(highPriorityQueueHandle);
-    Device::drainTelemetryQueue(telemetryQueueHandle);
-    pendingHighPriorityTelemetryCount.store(0, std::memory_order_release);
-    pendingStandardTelemetryCount.store(0, std::memory_order_release);
+    const uint32_t discardedHighPriorityPackets =
+        drainTelemetryQueue(highPriorityQueueHandle, pendingHighPriorityTelemetryCount);
+    const uint32_t discardedStandardPackets =
+        drainTelemetryQueue(telemetryQueueHandle, pendingStandardTelemetryCount);
+    highPriorityTelemetryDiscardedOnShutdownCount.fetch_add(discardedHighPriorityPackets,
+                                                             std::memory_order_relaxed);
+    standardTelemetryDiscardedOnShutdownCount.fetch_add(discardedStandardPackets,
+                                                         std::memory_order_relaxed);
     if (highPriorityQueueHandle != nullptr) {
         vQueueDelete(highPriorityQueueHandle);
         highPriorityQueueHandle = nullptr;
@@ -1261,11 +1410,19 @@ void Device::stopAsynchronousEngine() {
     if (commandQueueHandle != nullptr) {
         CommandEntry pendingCommand;
         while (xQueueReceive(commandQueueHandle, &pendingCommand, 0) == pdPASS) {
-            // Commands are value types; no cleanup needed beyond draining
+            pendingCommandCount.fetch_sub(1, std::memory_order_relaxed);
+            commandsDiscardedOnShutdownCount.fetch_add(1, std::memory_order_relaxed);
         }
         vQueueDelete(commandQueueHandle);
         commandQueueHandle = nullptr;
     }
     engineShutdownComplete.store(true, std::memory_order_release);
+    return true;
 }
-// LCOV_EXCL_END
+
+void Device::stopAsynchronousEngine() {
+    requestAsynchronousEngineStop();
+    while (!waitForAsynchronousEngineStop(UINT32_MAX)) {
+    }
+}
+// LCOV_EXCL_STOP

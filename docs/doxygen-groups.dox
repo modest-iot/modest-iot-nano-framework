@@ -121,11 +121,11 @@
 /** @} */
 
 /**
- * @name Sensors: Gas & VOC Detection
+ * @name Sensors: Gas Detection & Concentration
  * @ingroup sensors_module
  * @{
  */
-// GasSensor (SGP30/SGP40) with calibration and operating modes defined here
+// MQ-series analog gas sensing with optional digital threshold input, calibration, and operating modes defined here
 /** @} */
 
 /**

@@ -166,16 +166,22 @@ public:
             !appendToBothSchedulers(&frontRightLoadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING) ||
             !appendToBothSchedulers(&rearLeftLoadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING) ||
             !appendToBothSchedulers(&rearRightLoadCell, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING)) {
+            rollbackSensorRegistrations();
             Serial.println("[SmartScale] Failed to register all four load cells.");
             return false;
         }
 
         if (!updateStatusDisplay()) {
+            rollbackSensorRegistrations();
             return false;
         }
         calibrate();
 
-        return initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH);
+        if (!initializeAsynchronousEngine(ASYNC_ENGINE_QUEUE_DEPTH)) {
+            rollbackSensorRegistrations();
+            return false;
+        }
+        return true;
     }
 
     /**

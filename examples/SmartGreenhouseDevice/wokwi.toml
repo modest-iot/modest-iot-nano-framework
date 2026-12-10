@@ -5,4 +5,4 @@ elf = "build/wokwi/SmartGreenhouseDevice.ino.elf"
 
 [[chip]]
 name = "soil-moisture-sensor"
-binary = "chips/soil-moisture-sensor.chip.wasm"
+binary = "../common/chips/soil-moisture-sensor/soil-moisture-sensor.chip.wasm"

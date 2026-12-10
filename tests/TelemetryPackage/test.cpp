@@ -2,9 +2,12 @@
 #include "Device.h"
 #include "DiagnosticsTelemetryPackage.h"
 #include "JsonTelemetryWriter.h"
+#include "../../examples/HomeSecurityDevice/SecurityTelemetryPackages.h"
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 
 namespace {
@@ -47,46 +50,6 @@ public:
         writer.field("gasPpm", this->gasConcentrationInPpm);
         writer.field("gasDetected", this->gasDetected);
         writer.field("sensorMode", this->operatingMode);
-    }
-};
-
-// Telemetry packages from HomeSecurityDevice example (W32 high-priority lane)
-class SecurityStatusTelemetryPackage : public TelemetryPackage {
-private:
-    bool doorOpen;
-    bool motionDetected;
-    bool waterLeak;
-
-public:
-    SecurityStatusTelemetryPackage(bool door, bool motion, bool leak)
-        : doorOpen(door),
-          motionDetected(motion),
-          waterLeak(leak) {}
-
-    ~SecurityStatusTelemetryPackage() override = default;
-
-    void write(TelemetryWriter& writer) const override {
-        writer.field("doorOpen", this->doorOpen);
-        writer.field("motionDetected", this->motionDetected);
-        writer.field("waterLeak", this->waterLeak);
-    }
-};
-
-class SecurityAlertTelemetryPackage : public TelemetryPackage {
-private:
-    const char* alertType;
-    bool alertState;
-
-public:
-    SecurityAlertTelemetryPackage(const char* type, bool state)
-        : alertType(type),
-          alertState(state) {}
-
-    ~SecurityAlertTelemetryPackage() override = default;
-
-    void write(TelemetryWriter& writer) const override {
-        writer.field("alertType", this->alertType);
-        writer.field("waterLeak", this->alertState);
     }
 };
 
@@ -322,7 +285,7 @@ public:
         packet.setEnvelopeMetadata(100, 1);
         String json = packet.toJsonString();
 
-        std::string expected = "{\"timestamp\":100,\"sequence\":1,\"doorOpen\":true,\"motionDetected\":false,\"waterLeak\":false}";
+        std::string expected = "{\"timestamp\":100,\"sequence\":1,\"schemaVersion\":\"1.0\",\"doorOpen\":true,\"motionDetected\":false,\"waterLeak\":false}";
         assert(json == expected);
         assert(!packet.isHighPriority());
         std::printf("  SecurityStatus routine telemetry: PASS\n");
@@ -337,7 +300,7 @@ public:
         packet.markAsHighPriority();
         String json = packet.toJsonString();
 
-        std::string expected = "{\"timestamp\":200,\"sequence\":2,\"priority\":\"high\",\"alertType\":\"water_leak\",\"waterLeak\":true}";
+        std::string expected = "{\"timestamp\":200,\"sequence\":2,\"priority\":\"high\",\"schemaVersion\":\"1.0\",\"alertType\":\"water_leak\",\"waterLeak\":true}";
         assert(json == expected);
         assert(packet.isHighPriority());
         std::printf("  SecurityAlert high-priority telemetry: PASS\n");
@@ -352,7 +315,7 @@ public:
         // markAsHighPriority() not called — no priority field
         String json = packet.toJsonString();
 
-        std::string expected = "{\"timestamp\":300,\"sequence\":3,\"alertType\":\"door_opened\",\"waterLeak\":true}";
+        std::string expected = "{\"timestamp\":300,\"sequence\":3,\"schemaVersion\":\"1.0\",\"alertType\":\"door_opened\",\"doorOpen\":true}";
         assert(json == expected);
         assert(!packet.isHighPriority());
         assert(std::string(json).find("priority") == std::string::npos);
@@ -480,6 +443,50 @@ public:
         assert(writer.hasOverflow());
         assert(std::string(writer.getString()).empty());
         std::printf("  Escaped string overflow: PASS\n");
+    }
+
+    // Test 25: Non-finite float values invalidate JSON serialization
+    {
+        const float nonFiniteValues[] = {
+            std::numeric_limits<float>::quiet_NaN(),
+            std::numeric_limits<float>::infinity(),
+            -std::numeric_limits<float>::infinity()
+        };
+        for (const float value : nonFiniteValues) {
+            JsonTelemetryWriter writer;
+            writer.field("value", value);
+            writer.finalize();
+            assert(writer.hasOverflow());
+            assert(std::string(writer.getString()).empty());
+        }
+
+        JsonTelemetryWriter finiteWriter;
+        finiteWriter.field("value", 12.345f);
+        finiteWriter.finalize();
+        assert(std::string(finiteWriter.getString()) == "{\"value\":12.35}");
+        std::printf("  Non-finite telemetry numbers rejected: PASS\n");
+    }
+
+    // Test 26: Finalization is idempotent and prevents subsequent field writes
+    {
+        JsonTelemetryWriter writer;
+        writer.field("value", static_cast<int32_t>(1));
+        writer.finalize();
+        const std::string finalizedJson = writer.getString();
+
+        writer.finalize();
+        const bool repeatedFinalizePreservedJson = std::string(writer.getString()) == finalizedJson;
+
+        writer.field("integer", static_cast<int32_t>(2));
+        writer.field("float", 2.5f);
+        writer.field("boolean", true);
+        writer.field("string", "later");
+        const bool postFinalizeFieldsPreservedJson = std::string(writer.getString()) == finalizedJson;
+
+        assert(repeatedFinalizePreservedJson);
+        assert(postFinalizeFieldsPreservedJson);
+        assert(!writer.hasOverflow());
+        std::printf("  JsonTelemetryWriter finalization lifecycle: PASS\n");
     }
 
     std::printf("All telemetry serialization tests passed.\n");

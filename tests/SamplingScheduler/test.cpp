@@ -231,6 +231,25 @@ void test_overflow_safety() {
     assert(scheduler.slotAt(0).ticksUntilDue >= 1);
 }
 
+void test_maximum_period_conversion_and_duration() {
+    printf("  [test] maximum period conversion and rounded duration ...\n");
+    FakeHandler handler;
+    SamplingScheduler scheduler(2);
+
+    assert(scheduler.add(&handler, 20, UINT32_MAX) == SamplingScheduler::AddResult::Ok);
+    assert(scheduler.slotAt(0).periodInTicks == 2147483648u);
+    assert(scheduler.effectivePeriodInMilliseconds(0) == 4294967296ULL);
+
+    assert(scheduler.advance(1) == 1);
+    assert(scheduler.ticksUntilNextDue() == 2147483648u);
+
+    SamplingScheduler fourMillisecondTickScheduler(4);
+    assert(fourMillisecondTickScheduler.add(&handler, 21, UINT32_MAX) ==
+           SamplingScheduler::AddResult::Ok);
+    assert(fourMillisecondTickScheduler.slotAt(0).periodInTicks == 1073741824u);
+    assert(fourMillisecondTickScheduler.effectivePeriodInMilliseconds(0) == 4294967296ULL);
+}
+
 void test_dispatch_order() {
     printf("  [test] dispatch order equals registration order ...\n");
     SamplingScheduler scheduler(100);
@@ -384,6 +403,7 @@ void test_ticks_until_next_due_after_advance() {
     test_advance_zero_no_op();
     test_table_full_and_invalid_args();
     test_overflow_safety();
+    test_maximum_period_conversion_and_duration();
     test_dispatch_order();
     test_period_zero_every_tick();
     test_same_handler_twice();

@@ -21,13 +21,16 @@ const Event GasSensor::DIGITAL_GAS_DETECTED_EVENT = Event(GasSensor::DIGITAL_GAS
 /**
  * @brief Constructs a GasSensor.
  */
-GasSensor::GasSensor(const int analogInputGpioPin, const int digitalInputGpioPin, EventHandler* const parentHandler, const OperatingMode initialMode)
+GasSensor::GasSensor(const int analogInputGpioPin, const int digitalInputGpioPin,
+                     EventHandler* const parentHandler, const OperatingMode initialMode,
+                     const DigitalInputPolarity digitalInputPolarity)
     : Sensor(analogInputGpioPin, parentHandler), // 'pin' from Sensor base class is now analogInputGpioPin
       cachedRawAnalogValue(-1),
       cachedSensorResistanceInKiloOhm(-1.0f),
       cachedRsR0Ratio(-1.0f),
       r0InKiloOhm(0.0f), // Initialize R0 to 0, indicating it's not yet set
       digitalInputPin(digitalInputGpioPin),
+      digitalInputPolarity(digitalInputPolarity),
       cachedDigitalGasDetected(false),
       currentMode(initialMode),
       targetGasType(GasType::None), // No target gas initially
@@ -173,7 +176,10 @@ float GasSensor::calculateSensorResistanceInKiloOhm(const int rawAnalogValue) { 
  */
 void GasSensor::updateDigitalGasDetectedState()  {
     if (digitalInputPin != -1) {
-        cachedDigitalGasDetected = digitalRead(digitalInputPin) == HIGH; // Assuming HIGH means gas detected
+        const int digitalInputLevel = digitalRead(digitalInputPin);
+        cachedDigitalGasDetected = digitalInputPolarity == DigitalInputPolarity::ActiveLow
+            ? digitalInputLevel == LOW
+            : digitalInputLevel == HIGH;
     }
 }
 
@@ -239,9 +245,10 @@ void GasSensor::handleRawModeLogic(Event& event, const float currentSensorResist
         updateDigitalGasDetectedState(); // Update cachedDigitalGasDetected
 
         if (cachedDigitalGasDetected != previousDigitalGasDetected) {
-            // Event is only sent when gas is detected (HIGH)
+            // Event is only sent when the configured active level indicates gas detection.
             if (cachedDigitalGasDetected) {
                 event = DIGITAL_GAS_DETECTED_EVENT;
+                event.sourceId = digitalInputPin;
             } else {
                 // If gas is no longer detected digitally, suppress event
                 event.identifier = PROPAGATION_SUPPRESSION_IDENTIFIER;
@@ -283,13 +290,12 @@ void GasSensor::processEvent(Event& event) {
     cachedRawAnalogValue = currentRawAnalogValue;
     cachedSensorResistanceInKiloOhm = currentSensorResistanceInKiloOhm;
 
-    // --- Read Digital Pin (if configured) and update cache ---
-    updateDigitalGasDetectedState();
-
     // --- Mode-specific logic ---
     if (currentMode == OperatingMode::CalibratingMode) {
+        updateDigitalGasDetectedState();
         handleCalibratingModeLogic(event, currentSensorResistanceInKiloOhm);
     } else if (currentMode == OperatingMode::AccurateMode) {
+        updateDigitalGasDetectedState();
         handleAccurateModeLogic(event, currentSensorResistanceInKiloOhm);
     } else { // RawMode
         handleRawModeLogic(event, currentSensorResistanceInKiloOhm);

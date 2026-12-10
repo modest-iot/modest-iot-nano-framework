@@ -22,6 +22,7 @@ EngineConfiguration	KEYWORD1
 DiagnosticsSnapshot	KEYWORD1
 DeviceReadinessSnapshot	KEYWORD1
 PendingWorkSnapshot	KEYWORD1
+EngineShutdownSnapshot	KEYWORD1
 GatewayStatistics	KEYWORD1
 
 # Connectivity drivers
@@ -114,7 +115,9 @@ NotificationBitFlag	KEYWORD1
 TriggerEntry	KEYWORD1
 CommandEntry	KEYWORD1
 OperatingMode	KEYWORD1
+DigitalInputPolarity	KEYWORD1
 GasType	KEYWORD1
+OptionalInt32Result	KEYWORD1
 HttpMethod	KEYWORD1
 InferenceResult	KEYWORD1
 CapturedEvent	KEYWORD1
@@ -131,6 +134,8 @@ RuleAction	KEYWORD1
 # Device engine management
 initializeAsynchronousEngine	KEYWORD2
 stopAsynchronousEngine	KEYWORD2
+requestAsynchronousEngineStop	KEYWORD2
+waitForAsynchronousEngineStop	KEYWORD2
 setPowerMode	KEYWORD2
 getPowerMode	KEYWORD2
 reportWakeReason	KEYWORD2
@@ -138,6 +143,7 @@ reportWakeReason	KEYWORD2
 # Device scheduler management
 appendSensorToScheduler	KEYWORD2
 appendSensorToTriggeringScheduler	KEYWORD2
+rollbackSensorRegistrations	KEYWORD2
 removeSensorFromTriggeringScheduler	KEYWORD2
 appendToBothSchedulers	KEYWORD2
 
@@ -156,6 +162,7 @@ setTelemetryGateway	KEYWORD2
 getTelemetryGateway	KEYWORD2
 getReadinessSnapshot	KEYWORD2
 getPendingWorkSnapshot	KEYWORD2
+getEngineShutdownSnapshot	KEYWORD2
 dispatchQueuedTelemetryData	KEYWORD2
 onSensorTrigger	KEYWORD2
 onSensorTriggerWrapper	KEYWORD2
@@ -189,6 +196,7 @@ transmitBytes	KEYWORD2
 getSignalStrengthInDbm	KEYWORD2
 getLocalIpAddress	KEYWORD2
 getWiFiStatus	KEYWORD2
+isConfigurationValid	KEYWORD2
 waitForConnection	KEYWORD2
 getNetworkSocket	KEYWORD2
 configureSecureSocket	KEYWORD2
@@ -211,9 +219,28 @@ service	KEYWORD2
 loop	KEYWORD2
 getStatistics	KEYWORD2
 setServiceEndpointUrl	KEYWORD2
+trySetServiceEndpointUrl	KEYWORD2
+isServiceEndpointUrlConfigured	KEYWORD2
 getClientState	KEYWORD2
 getSubscribeTopic	KEYWORD2
+isCommandSubscriptionReady	KEYWORD2
+isNetworkConfigurationValid	KEYWORD2
+isQoSConfigurationValid	KEYWORD2
 getGatewayRetryDelayInMilliseconds	KEYWORD2
+
+# MQTT configuration
+trySetReconnectInterval	KEYWORD2
+setPublishQoSLevel	KEYWORD2
+trySetPublishQoSLevel	KEYWORD2
+getPublishQoSLevel	KEYWORD2
+setSubscribeQoSLevel	KEYWORD2
+trySetSubscribeQoSLevel	KEYWORD2
+getSubscribeQoSLevel	KEYWORD2
+setRetainedFlag	KEYWORD2
+trySetRetainedFlag	KEYWORD2
+getRetainedFlag	KEYWORD2
+setOperationTimeoutMilliseconds	KEYWORD2
+getOperationTimeoutMilliseconds	KEYWORD2
 
 # HTTP specific
 setAuthorizationHeader	KEYWORD2
@@ -345,6 +372,7 @@ cleanupRules	KEYWORD2
 # JsonParser
 parseInt	KEYWORD2
 parseInt32	KEYWORD2
+parseOptionalInt32	KEYWORD2
 parseFloat	KEYWORD2
 parseBool	KEYWORD2
 parseString	KEYWORD2
@@ -644,6 +672,14 @@ HTTP_HEADER_CONTENT_TYPE	LITERAL1
 HTTP_HEADER_AUTHORIZATION	LITERAL1
 DEFAULT_CONTENT_TYPE	LITERAL1
 
+# Bounded network configuration constants
+MAX_SERVICE_ENDPOINT_URL_LENGTH	LITERAL1
+MAX_NETWORK_SSID_LENGTH	LITERAL1
+MAX_NETWORK_PASSWORD_LENGTH	LITERAL1
+MAX_BROKER_HOST_LENGTH	LITERAL1
+MAX_TOPIC_LENGTH	LITERAL1
+MAX_CLIENT_IDENTIFIER_LENGTH	LITERAL1
+
 # HTTP methods
 HttpMethod::Get	LITERAL1
 HttpMethod::Post	LITERAL1
@@ -723,6 +759,7 @@ I2cStatus::ShortRead	LITERAL1
 
 # DeliveryDisposition values
 DeliveryDisposition::Delivered	LITERAL1
+DeliveryDisposition::AcceptedUnconfirmed	LITERAL1
 DeliveryDisposition::Retained	LITERAL1
 DeliveryDisposition::RetryableFailure	LITERAL1
 DeliveryDisposition::PermanentFailure	LITERAL1
@@ -741,3 +778,12 @@ OtaUpdateStatus::Starting	LITERAL1
 OtaUpdateStatus::Running	LITERAL1
 OtaUpdateStatus::Finished	LITERAL1
 OtaUpdateStatus::Error	LITERAL1
+
+# GasSensor digital input polarity
+GasSensor::DigitalInputPolarity::ActiveHigh	LITERAL1
+GasSensor::DigitalInputPolarity::ActiveLow	LITERAL1
+
+# JsonParser optional integer results
+JsonParser::OptionalInt32Result::Missing	LITERAL1
+JsonParser::OptionalInt32Result::Valid	LITERAL1
+JsonParser::OptionalInt32Result::Invalid	LITERAL1

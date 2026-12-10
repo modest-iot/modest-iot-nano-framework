@@ -438,6 +438,7 @@ public:
         assert(MQTTClient::subscribeCount == 1);
         assert(MQTTClient::lastSubscribeTopic == "commands/in");
         assert(MQTTClient::lastSubscribeQos == 0);
+        assert(gateway.isCommandSubscriptionReady());
     }
 
     // =========================================================================
@@ -571,6 +572,7 @@ public:
 
         // Subscribe should NOT have been called
         assert(MQTTClient::subscribeCount == 0);
+        assert(!gateway.isCommandSubscriptionReady());
     }
 
     // =========================================================================
@@ -797,6 +799,372 @@ public:
         assert(fakeSocket.getTimeoutMilliseconds() == 1250);
         assert(!gateway.setOperationTimeoutMilliseconds(0));
         assert(gateway.getOperationTimeoutMilliseconds() == 1250);
+    }
+
+    // Test 25: command subscription readiness clears when transport is lost
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice, "Node-26");
+
+        assert(!gateway.isCommandSubscriptionReady());
+        gateway.service();
+        assert(gateway.isCommandSubscriptionReady());
+
+        mockDriver.setLinkConnected(false);
+        gateway.service();
+        assert(!gateway.isCommandSubscriptionReady());
+    }
+
+    // Test 26: command subscription readiness requires broker acceptance
+    {
+        MQTTClient::resetMockState();
+        MQTTClient::simulateSubscribeFailure = true;
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice, "Node-27");
+
+        assert(!gateway.isCommandSubscriptionReady());
+        gateway.service();
+        assert(MQTTClient::subscribeCount == 0);
+        assert(!gateway.isCommandSubscriptionReady());
+    }
+
+    // Test 27: Invalid present command payloads are rejected; omitted payloads default to zero
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice, "Node-28");
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+
+        MQTTClient::simulateIncomingMessage(
+            "commands/in", "{\"commandId\":50,\"note\":\"payload\"}");
+        gateway.service();
+        assert(mockDevice.enqueueCommandCallCount == 1);
+        assert(mockDevice.lastEnqueuedCommandId == 50);
+        assert(mockDevice.lastEnqueuedPayload == 0);
+
+        MQTTClient::simulateIncomingMessage(
+            "commands/in", "{\"commandId\":51,\"payload\":-2147483648}");
+        gateway.service();
+        assert(mockDevice.enqueueCommandCallCount == 2);
+        assert(mockDevice.lastEnqueuedPayload == (-2147483647 - 1));
+
+        MQTTClient::simulateIncomingMessage(
+            "commands/in", "{\"commandId\":60,\"payload\":2147483647}");
+        gateway.service();
+        assert(mockDevice.enqueueCommandCallCount == 3);
+        assert(mockDevice.lastEnqueuedPayload == 2147483647);
+
+        const char* invalidMessages[] = {
+            "{\"commandId\":52,\"payload\":\"not-an-integer\"}",
+            "{\"commandId\":53,\"payload\":1.5}",
+            "{\"commandId\":54,\"payload\":null}",
+            "{\"commandId\":55,\"payload\":2147483648}",
+            "{\"commandId\":56,\"payload\":-2147483649}",
+            "{\"commandId\":57,\"payload\":1x}",
+            "{\"commandId\":58,\"payload\":}",
+            "{\"commandId\":59,\"payload\"}"
+        };
+        for (const char* message : invalidMessages) {
+            MQTTClient::simulateIncomingMessage("commands/in", message);
+            gateway.service();
+            assert(mockDevice.enqueueCommandCallCount == 3);
+            assert(mockDevice.handleCallCount == 0);
+        }
+
+        assert(gateway.getStatistics().commandsRejected ==
+               sizeof(invalidMessages) / sizeof(invalidMessages[0]));
+    }
+
+    // Test 28: Invalid constructor QoS values are not accepted
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice,
+                                  "Node-invalid-publish-qos", 3, 0);
+
+        assert(!gateway.isQoSConfigurationValid());
+        assert(gateway.getPublishQoSLevel() == 0);
+        gateway.service();
+        assert(MQTTClient::connectAttemptCount == 0);
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecordWithDisposition(package) ==
+               DeliveryDisposition::PermanentFailure);
+        assert(MQTTClient::publishCount == 0);
+        assert(MQTTClient::subscribeCount == 0);
+
+        assert(gateway.trySetPublishQoSLevel(2));
+        assert(gateway.isQoSConfigurationValid());
+        assert(gateway.sendTelemetryRecordWithDisposition(package) == DeliveryDisposition::Delivered);
+        assert(MQTTClient::lastPublishQos == 2);
+        assert(MQTTClient::lastSubscribeQos == 0);
+    }
+
+    // Test 29: Invalid subscription QoS in the full constructor blocks gateway operations
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "commands/in", &mockDevice,
+                                  "Node-invalid-subscribe-qos", 1, 3);
+
+        assert(!gateway.isQoSConfigurationValid());
+        assert(gateway.getSubscribeQoSLevel() == 0);
+        gateway.service();
+        assert(MQTTClient::connectAttemptCount == 0);
+
+        assert(gateway.trySetSubscribeQoSLevel(2));
+        assert(gateway.isQoSConfigurationValid());
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecordWithDisposition(package) == DeliveryDisposition::Delivered);
+        assert(MQTTClient::lastPublishQos == 1);
+        assert(MQTTClient::lastSubscribeQos == 2);
+    }
+
+    // Test 30: Invalid QoS updates leave accepted levels unchanged
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "Node-invalid-setter-qos");
+
+        for (uint8_t qosLevel = 0; qosLevel <= 2; ++qosLevel) {
+            assert(gateway.trySetPublishQoSLevel(qosLevel));
+            assert(gateway.trySetSubscribeQoSLevel(qosLevel));
+            assert(gateway.getPublishQoSLevel() == qosLevel);
+            assert(gateway.getSubscribeQoSLevel() == qosLevel);
+        }
+
+        assert(!gateway.trySetPublishQoSLevel(3));
+        gateway.setPublishQoSLevel(255);
+        assert(gateway.getPublishQoSLevel() == 2);
+
+        assert(!gateway.trySetSubscribeQoSLevel(255));
+        gateway.setSubscribeQoSLevel(3);
+        assert(gateway.getSubscribeQoSLevel() == 2);
+        assert(gateway.isQoSConfigurationValid());
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+        assert(MQTTClient::lastPublishQos == 2);
+    }
+
+    // Test 31: Invalid QoS in the legacy constructor is observable and blocks publishing
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/out", "Node-invalid-legacy-qos", 255);
+
+        assert(!gateway.isQoSConfigurationValid());
+        assert(gateway.getPublishQoSLevel() == 0);
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecordWithDisposition(package) ==
+               DeliveryDisposition::PermanentFailure);
+        assert(MQTTClient::connectAttemptCount == 0);
+        assert(MQTTClient::publishCount == 0);
+    }
+
+    // Test 32: MQTT connection strings are copied and remain stable after caller mutation
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        char brokerHost[40] = "broker.example.test";
+        char publishTopic[40] = "telemetry/original";
+        char subscribeTopic[40] = "commands/original";
+        char clientIdentifier[40] = "Node-original";
+        MqttGatewayClient gateway(mockDriver, fakeSocket, brokerHost, 1883,
+                                  publishTopic, subscribeTopic, &mockDevice, clientIdentifier);
+
+        std::strcpy(brokerHost, "changed.example.test");
+        std::strcpy(publishTopic, "telemetry/changed");
+        std::strcpy(subscribeTopic, "commands/changed");
+        std::strcpy(clientIdentifier, "Node-changed");
+
+        assert(gateway.isNetworkConfigurationValid());
+        assert(MQTTClient::beginCallCount == 1);
+        assert(MQTTClient::lastServerHost == "broker.example.test");
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+        assert(MQTTClient::lastClientId == "Node-original");
+        assert(MQTTClient::lastTopic == "telemetry/original");
+        assert(MQTTClient::lastSubscribeTopic == "commands/original");
+        assert(std::string(gateway.getSubscribeTopic()) == "commands/original");
+    }
+
+    // Test 33: MQTT connection-string capacities and invalid configuration are enforced
+    {
+        char maximumBroker[MqttGatewayClient::MAX_BROKER_HOST_LENGTH + 1];
+        std::memset(maximumBroker, 'b', sizeof(maximumBroker) - 1);
+        maximumBroker[sizeof(maximumBroker) - 1] = '\0';
+        char maximumTopic[MqttGatewayClient::MAX_TOPIC_LENGTH + 1];
+        std::memset(maximumTopic, 't', sizeof(maximumTopic) - 1);
+        maximumTopic[sizeof(maximumTopic) - 1] = '\0';
+        char maximumClientId[MqttGatewayClient::MAX_CLIENT_IDENTIFIER_LENGTH + 1];
+        std::memset(maximumClientId, 'c', sizeof(maximumClientId) - 1);
+        maximumClientId[sizeof(maximumClientId) - 1] = '\0';
+
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient boundaryGateway(mockDriver, fakeSocket, maximumBroker, 1883,
+                                          maximumTopic, maximumClientId);
+        assert(boundaryGateway.isNetworkConfigurationValid());
+        assert(MQTTClient::lastServerHost.size() == MqttGatewayClient::MAX_BROKER_HOST_LENGTH);
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(boundaryGateway.sendTelemetryRecord(package));
+        assert(MQTTClient::lastTopic.size() == MqttGatewayClient::MAX_TOPIC_LENGTH);
+        assert(MQTTClient::lastClientId.size() == MqttGatewayClient::MAX_CLIENT_IDENTIFIER_LENGTH);
+
+        char oversizedBroker[MqttGatewayClient::MAX_BROKER_HOST_LENGTH + 2];
+        std::memset(oversizedBroker, 'b', sizeof(oversizedBroker) - 1);
+        oversizedBroker[sizeof(oversizedBroker) - 1] = '\0';
+        char oversizedTopic[MqttGatewayClient::MAX_TOPIC_LENGTH + 2];
+        std::memset(oversizedTopic, 't', sizeof(oversizedTopic) - 1);
+        oversizedTopic[sizeof(oversizedTopic) - 1] = '\0';
+        char oversizedClientId[MqttGatewayClient::MAX_CLIENT_IDENTIFIER_LENGTH + 2];
+        std::memset(oversizedClientId, 'c', sizeof(oversizedClientId) - 1);
+        oversizedClientId[sizeof(oversizedClientId) - 1] = '\0';
+
+        const auto assertInvalidConfiguration = [](const char* broker, const uint16_t port,
+                                                    const char* telemetryTopic, const char* commandTopic,
+                                                    Device* target, const char* clientId) {
+            MQTTClient::resetMockState();
+            MockConnectivityDriver driver;
+            Client socket;
+            MqttGatewayClient gateway(driver, socket, broker, port, telemetryTopic,
+                                      commandTopic, target, clientId);
+            assert(!gateway.isNetworkConfigurationValid());
+            assert(MQTTClient::beginCallCount == 0);
+            gateway.service();
+            SampleTelemetryPackage invalidPackage(1, 1.0f);
+            assert(gateway.sendTelemetryRecordWithDisposition(invalidPackage) ==
+                   DeliveryDisposition::PermanentFailure);
+            assert(MQTTClient::connectAttemptCount == 0);
+            assert(MQTTClient::publishCount == 0);
+            assert(MQTTClient::subscribeCount == 0);
+        };
+
+        MockDevice targetDevice;
+        assertInvalidConfiguration(oversizedBroker, 1883, "telemetry/out", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, oversizedTopic, nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", nullptr, nullptr,
+                                   oversizedClientId);
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", oversizedTopic,
+                                   &targetDevice, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", "commands/in",
+                                   nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 0, "telemetry/out", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("", 1883, "telemetry/out", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", "", &targetDevice, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", nullptr, nullptr, "");
+        assertInvalidConfiguration(nullptr, 1883, "telemetry/out", nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, nullptr, nullptr, nullptr, "Node");
+        assertInvalidConfiguration("broker.example.test", 1883, "telemetry/out", nullptr, nullptr, nullptr);
+    }
+
+    // Test 34: runtime configuration cannot change after MQTT service begins
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MockDevice mockDevice;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/configuration", "commands/configuration", &mockDevice,
+                                  "Node-configuration-freeze", 0, 0, false);
+
+        assert(gateway.trySetReconnectInterval(2500));
+        assert(gateway.trySetPublishQoSLevel(1));
+        assert(gateway.trySetSubscribeQoSLevel(1));
+        assert(gateway.trySetRetainedFlag(true));
+        assert(gateway.setOperationTimeoutMilliseconds(1200));
+        assert(fakeSocket.getTimeoutMilliseconds() == 1200);
+
+        gateway.service();
+        assert(gateway.isCommandSubscriptionReady());
+
+        assert(!gateway.trySetReconnectInterval(9000));
+        gateway.setReconnectInterval(9000);
+        assert(!gateway.trySetPublishQoSLevel(2));
+        assert(!gateway.trySetSubscribeQoSLevel(2));
+        assert(!gateway.trySetRetainedFlag(false));
+        gateway.setRetainedFlag(false);
+        assert(!gateway.setOperationTimeoutMilliseconds(3500));
+
+        assert(gateway.getReconnectInterval() == 2500);
+        assert(gateway.getPublishQoSLevel() == 1);
+        assert(gateway.getSubscribeQoSLevel() == 1);
+        assert(gateway.getRetainedFlag());
+        assert(gateway.getOperationTimeoutMilliseconds() == 1200);
+        assert(fakeSocket.getTimeoutMilliseconds() == 1200);
+        assert(MQTTClient::lastTimeoutMilliseconds == 1200);
+
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+        assert(MQTTClient::lastPublishQos == 1);
+        assert(MQTTClient::lastPublishRetained);
+    }
+
+    // Test 35: the first publish also freezes runtime MQTT configuration
+    {
+        MQTTClient::resetMockState();
+        fakeMillis = 1000;
+
+        MockConnectivityDriver mockDriver;
+        Client fakeSocket;
+        MqttGatewayClient gateway(mockDriver, fakeSocket, "192.168.1.100", 1883,
+                                  "telemetry/configuration", "Node-publish-freeze");
+        SampleTelemetryPackage package(1, 1.0f);
+        assert(gateway.sendTelemetryRecord(package));
+
+        assert(!gateway.trySetReconnectInterval(1000));
+        assert(!gateway.trySetRetainedFlag(true));
+        gateway.setReconnectInterval(1000);
+        gateway.setRetainedFlag(true);
+        assert(gateway.getReconnectInterval() == 5000);
+        assert(!gateway.getRetainedFlag());
     }
 
     std::printf("All MqttGatewayClient and WiFi Reconnection tests passed successfully!\n");

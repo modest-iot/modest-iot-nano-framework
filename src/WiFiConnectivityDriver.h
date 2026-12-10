@@ -24,11 +24,16 @@ class NetworkClientSecure;
  * @ingroup connectivity_module
  */
 class WiFiConnectivityDriver : public ConnectivityDriver {
+public:
+    static constexpr size_t MAX_NETWORK_SSID_LENGTH = 32; ///< Maximum SSID length in bytes.
+    static constexpr size_t MAX_NETWORK_PASSWORD_LENGTH = 64; ///< Maximum WPA passphrase or hexadecimal PSK length in bytes.
+
 private:
     static constexpr unsigned long DEFAULT_RECONNECT_INTERVAL_MILLISECONDS = 10000UL;
 
-    const char* networkSsidIdentifier; ///< SSID of the network.
-    const char* networkPasswordCredential; ///< Password for the network.
+    char networkSsidIdentifier[MAX_NETWORK_SSID_LENGTH + 1]{}; ///< Owned SSID of the network.
+    char networkPasswordCredential[MAX_NETWORK_PASSWORD_LENGTH + 1]{}; ///< Owned network password.
+    bool configurationValid{}; ///< Whether the supplied Wi-Fi credentials fit the supported limits.
 
     // Aligned Naming Rule: Variables represent properties without 'is' prefixes
     volatile bool provisioningRequested; ///< Flag indicating if provisioning was requested.
@@ -44,12 +49,21 @@ private:
 #endif // ARDUINO_ARCH_ESP32
 
 public:
+
     /**
      * @brief Constructs a Wi-Fi connectivity adapter.
      * @param ssid Wireless local network access point name.
-     * @param password Authentication credential passphrase.
+     * @param password Authentication credential passphrase; an empty string is allowed for open networks.
+     * @note Credentials are copied into fixed-capacity storage. SSIDs must contain 1–32 bytes;
+     *       passwords may be empty, up to 63 bytes, or exactly 64 hexadecimal PSK characters.
+     *       Null pointers, oversized values, and non-hexadecimal 64-byte passwords are invalid.
      */
     WiFiConnectivityDriver(const char* ssid, const char* password);
+
+    WiFiConnectivityDriver(const WiFiConnectivityDriver&) = delete;
+    WiFiConnectivityDriver& operator=(const WiFiConnectivityDriver&) = delete;
+    WiFiConnectivityDriver(WiFiConnectivityDriver&&) = delete;
+    WiFiConnectivityDriver& operator=(WiFiConnectivityDriver&&) = delete;
 
     ~WiFiConnectivityDriver() override;
 
@@ -63,6 +77,11 @@ public:
      * @return `true` if Wi-Fi association and IP allocation are complete.
      */
     [[nodiscard]] bool isConnected() override;
+
+    /**
+     * @brief Reports whether the constructor credentials fit the supported Wi-Fi limits.
+     */
+    [[nodiscard]] bool isConfigurationValid() const;
 
     /**
      * @brief Intention-Revealing Query: Verifies whether the link layer is clear and ready.
