@@ -79,10 +79,9 @@ The release flow uses these Git Flow Helper commands and merge actions in CLion:
    - Follow the plugin prompts to merge the release into `main`, create and push tag `vX.Y.Z`, and close/delete the release branch.
    - **The pushed tag triggers the automated Release workflow.**
 
-6. **Publish to PlatformIO Registry**
+6. **Post-Release**
    - Wait for the Release workflow to complete (Doxygen + GitHub Release)
-   - Publish to PlatformIO Registry (see [Registry Publishing](#registry-publishing))
-   - Verify the version is available through both registries
+   - Complete the [Post-Release](#post-release) steps, including PlatformIO publication and registry-availability checks
 
 ## Automated Release Workflow
 <!--! @anchor automated-release-workflow -->
