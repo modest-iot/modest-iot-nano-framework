@@ -180,14 +180,19 @@ void loop() {
 
 class Blinker : public Device {
     Led led;
+    const unsigned long blinkIntervalMs;
 public:
     static constexpr int TIMER_EVENT = 300;
 
     Blinker(int pin, unsigned long intervalMs, uint8_t timerChannel = 0)
-    : Device(intervalMs, timerChannel), led(pin, false, this)
-    {
-        appendSensorToScheduler(this, TIMER_EVENT, intervalMs, 0);
-        initializeAsynchronousEngine(5);
+    : Device(intervalMs, timerChannel), led(pin, false, this), blinkIntervalMs(intervalMs)
+    {}
+
+    bool start() {
+        if (!appendSensorToScheduler(this, TIMER_EVENT, blinkIntervalMs, 0)) {
+            return false;
+        }
+        return initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -200,7 +205,13 @@ public:
 static Blinker* app;
 
 void setup() {
-    app = new Blinker(2, 500);
+    Serial.begin(115200);
+    app = new Blinker(27, 500);
+    if (!app->start()) {
+        Serial.println("Blinker startup failed");
+        delete app;
+        app = nullptr;
+    }
 }
 
 void loop() {
@@ -209,9 +220,9 @@ void loop() {
 ```
 
 **Benefits**:
-- `loop()` is empty — all work happens in background FreeRTOS tasks.
-- The LED toggles every 500ms via hardware timer, not `delay()`.
-- You can add sensors, network, or buttons without affecting the LED timing.
+- `loop()` yields to FreeRTOS while event work runs in framework tasks.
+- The LED timer is registered before the asynchronous engine starts.
+- Scheduler intervals are targets, not hard real-time guarantees; other sampler work can delay an event.
 
 ---
 
@@ -266,17 +277,24 @@ class SensorDevice : public Device {
     SoilMoistureSensor sensor;
 public:
     static constexpr int BLINK_EVENT = 300;
-    static constexpr int SENSOR_EVENT = 301;
 
     SensorDevice(int ledPin, int sensorPin)
-    : Device(1000, 0), led(ledPin, false, this), sensor(sensorPin, nullptr)
+    : Device(500, 0), led(ledPin, false, this), sensor(sensorPin, nullptr)
     {
         sensor.setHandler(this);
-        // LED blinks every 500ms
-        appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
-        // Sensor reads every 1000ms
-        appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        initializeAsynchronousEngine(5);
+    }
+
+    bool start() {
+        const bool timerRegistered = appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
+        const bool sensorRegistered = timerRegistered && appendSensorToScheduler(
+            &sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        if (!sensorRegistered) {
+            if (!rollbackSensorRegistrations()) {
+                Serial.println("Sensor registration rollback failed");
+            }
+            return false;
+        }
+        return initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -293,7 +311,12 @@ static SensorDevice* app;
 
 void setup() {
     Serial.begin(115200);
-    app = new SensorDevice(2, 4);
+    app = new SensorDevice(27, 34);
+    if (!app->start()) {
+        Serial.println("Sensor device startup failed");
+        delete app;
+        app = nullptr;
+    }
 }
 
 void loop() {
@@ -302,13 +325,13 @@ void loop() {
 ```
 
 **Benefits**:
-- No `millis()` variables, no timing flags, no overflow handling.
+- No application `millis()` variables or timing flags.
 - Each sensor and timer is registered independently.
-- The framework guarantees precise timing via hardware timers.
+- Scheduler intervals are targets, not hard real-time guarantees; synchronous sampler work can delay later events.
 
 ---
 
-## Pattern 3: From Blocking Sensor Reads to Non-Blocking Handlers
+## Pattern 3: From Blocking Sensor Reads to Scheduled Sampling
 
 ### Before: Blocking Sensor Read
 
@@ -331,9 +354,9 @@ void loop() {
 }
 ```
 
-**Problems**: `dht.readTemperature()` blocks the entire sketch for ~250ms. Nothing else can happen during that time.
+**Problems**: `dht.readTemperature()` blocks the Arduino `loop()` for about 250 ms, delaying any other work performed there.
 
-### After: Non-Blocking Sensor Handler
+### After: Scheduler-Driven Sensor Handler
 
 ```cpp
 #include <Arduino.h>
@@ -346,8 +369,14 @@ public:
     : Device(2000, 0), climateSensor(pin, DhtSensor::SENSOR_MODEL_DHT22, nullptr)
     {
         climateSensor.setHandler(this);
-        appendSensorToScheduler(&climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        initializeAsynchronousEngine(5);
+    }
+
+    bool start() {
+        if (!appendSensorToScheduler(
+                &climateSensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            return false;
+        }
+        return initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -364,6 +393,11 @@ static ClimateDevice* app;
 void setup() {
     Serial.begin(115200);
     app = new ClimateDevice(4);
+    if (!app->start()) {
+        Serial.println("Climate device startup failed");
+        delete app;
+        app = nullptr;
+    }
 }
 
 void loop() {
@@ -371,9 +405,9 @@ void loop() {
 }
 ```
 
-**Benefits**:
-- The DHT sensor read runs in a background FreeRTOS task, not the main loop.
-- Other tasks (LED, network, buttons) continue running during the sensor read.
+**Behavior and limits**:
+- Sensor sampling and event handling run on the framework sampler task, so the Arduino `loop()` stays free.
+- DHT reads execute synchronously on that sampler task and can delay other sampler-side work; the separate network task can continue.
 - The framework's `DhtSensor` implements the single-wire protocol natively — no external library needed.
 
 ---
@@ -443,11 +477,23 @@ public:
     {
         sensor.setHandler(this);
         button.setHandler(this);
-        appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
-        appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
-        appendSensorToTriggeringScheduler(&button,
-            Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER, FALLING);
-        initializeAsynchronousEngine(5);
+    }
+
+    bool start() {
+        const bool timerRegistered = appendSensorToScheduler(this, BLINK_EVENT, 500, 0);
+        const bool sensorRegistered = timerRegistered && appendSensorToScheduler(
+            &sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+        const uint32_t buttonTriggerHandle = sensorRegistered
+            ? appendSensorToTriggeringScheduler(
+                &button, Button::BUTTON_PRESSED_EVENT_IDENTIFIER, FALLING)
+            : 0;
+        if (buttonTriggerHandle == 0) {
+            if (!rollbackSensorRegistrations()) {
+                Serial.println("Sensor registration rollback failed");
+            }
+            return false;
+        }
+        return initializeAsynchronousEngine(5);
     }
 
     void on(Event event) override {
@@ -467,7 +513,12 @@ static MyDevice* app;
 
 void setup() {
     Serial.begin(115200);
-    app = new MyDevice(2, 4, 14);
+    app = new MyDevice(27, 34, 14);
+    if (!app->start()) {
+        Serial.println("Device startup failed");
+        delete app;
+        app = nullptr;
+    }
 }
 
 void loop() {
@@ -538,7 +589,7 @@ void loop() {
 **Problems**:
 - `setup()` blocks waiting for Wi-Fi and MQTT — if the network is down, the device never starts.
 - `loop()` mixes MQTT keep-alive, sensor reading, and JSON serialization.
-- Uses external libraries (`PubSubClient`) that the framework replaces natively.
+- Uses an application-level `PubSubClient` directly instead of the framework gateway abstraction.
 
 ### After: Framework-Managed Concerns
 
@@ -583,9 +634,15 @@ public:
     : Device(intervalMs, 0), sensor(sensorPin, nullptr), gatewayClient(client)
     {
         sensor.setHandler(this);
-        appendSensorToScheduler(&sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER);
+    }
+
+    bool start() {
+        if (!appendSensorToScheduler(
+                &sensor, Sensor::MEASURE_DATA_REQUESTED_EVENT_IDENTIFIER)) {
+            return false;
+        }
         setTelemetryGateway(&gatewayClient);
-        if (!initializeAsynchronousEngine(10)) return;
+        return initializeAsynchronousEngine(10);
     }
 
     void on(Event event) override {
@@ -613,8 +670,14 @@ void setup() {
     );
 
     app = new SensorDevice(4, *mqttClient, 2000);
-    if (!app->isAsynchronousEngineStarted()) {
+    if (!app->start()) {
         Serial.println("Device engine startup failed");
+        delete app;
+        app = nullptr;
+        delete mqttClient;
+        mqttClient = nullptr;
+        delete wifiDriver;
+        wifiDriver = nullptr;
         return;
     }
 }
@@ -628,7 +691,7 @@ void loop() {
 - `setup()` returns immediately — Wi-Fi connects in the background.
 - MQTT keep-alive is handled by `maintainNetworkServices()` in the network task.
 - Telemetry flows through a queue: sensor → package → queue → network task → MQTT.
-- No external libraries: `MqttGatewayClient` and `WiFiConnectivityDriver` are framework components.
+- The application uses `MqttGatewayClient` and `WiFiConnectivityDriver`; the MQTT gateway itself depends on the Arduino `MQTT` library (minimum version 2.6.0).
 
 ---
 

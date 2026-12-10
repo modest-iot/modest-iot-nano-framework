@@ -6,7 +6,7 @@
 **v2.0.0 release validation record**: 2026-12-01<br>
 **v2.1.0 release-branch validation record**: 2026-12-09<br>
 **Platform**: ESP32 (Arduino core 4.0.0)  
-**Methodology**: Source code analysis and static configuration values, compiler-reported v2.0.0 and v2.1.0 builds for three reference sketches, and host-test/example-build results. Runtime performance, free heap after startup, and power were not measured on target hardware.
+**Methodology**: Source/configuration analysis, current example-source counts, compiler-reported v2.0.0 and v2.1.0 builds for three reference sketches, and host-test/example-build results. Runtime performance, free heap after startup, and power were not measured on target hardware.
 
 > **Note**: This table combines source-derived configuration values, compiler-reported sketch build sizes, and documented validation evidence; it is not a physical-device performance benchmark. Host tests validate functional behavior but do not measure ESP32 timing or runtime heap. Historical v1.3.0 estimates are retained for context and are not controlled release comparisons. The v2.0.0 and v2.1.0 build figures are whole-sketch results; physical latency, runtime heap, boot, and power measurements remain unavailable.
 
@@ -42,7 +42,7 @@
 
 ### v2.0.0 and v2.1.0 Reference Sketch Build Measurements
 
-The v2.0.0 values were compiled on 2026-12-01; v2.1.0 values were compiled on 2026-12-09. Both use Arduino CLI 1.6.0, ESP32 Arduino core 4.0.0, FQBN `esp32:esp32:esp32`, `build.partitions=huge_app`, and `upload.maximum_size=3145728`. The flash and global-data figures are compiler-reported program-storage and global-variable usage; remaining dynamic memory is the compile-time difference from the 327,680-byte ESP32 DRAM limit, not free heap after startup.
+The v2.0.0 values were compiled on 2026-12-01; the v2.1.0 values were recompiled on 2026-12-09. The v2.1.0 verification used Arduino CLI 1.6.0, ESP32 Arduino core 4.0.0, MQTT 2.6.0, FQBN `esp32:esp32:esp32`, `build.partitions=huge_app`, and `upload.maximum_size=3145728`. The flash and global-data figures are compiler-reported program-storage and global-variable usage; remaining dynamic memory is the compile-time difference from the 327,680-byte ESP32 DRAM limit, not free heap after startup. The percentage is the compiler-reported value and may be truncated rather than rounded.
 
 The same compile command was run for each sketch (substitute its name for `<Sketch>`):
 
@@ -53,16 +53,16 @@ arduino-cli compile --fqbn esp32:esp32:esp32 --library . \
   examples/<Sketch>/<Sketch>.ino
 ```
 
-| Release | Sketch | Program storage used | Compiler-reported globals | Remaining dynamic memory at link |
+| Release | Sketch | Program storage used | Compiler-reported globals | Link-time DRAM budget remaining |
 |---------|--------|---------------------:|--------------------------:|---------------------------------:|
 | v2.0.0 | `StatusIndicator` | 1,092,172 B (34%) | 50,660 B (15%) | 277,020 B |
 | v2.0.0 | `HomeSecurityDevice` | 1,056,793 B (33%) | 49,872 B (15%) | 277,808 B |
 | v2.0.0 | `CropMonitoringStation` | 1,656,812 B (52%) | 66,888 B (20%) | 260,792 B |
-| v2.1.0 | `StatusIndicator` | 1,094,044 B (35%) | 50,668 B (15%) | 277,012 B |
+| v2.1.0 | `StatusIndicator` | 1,094,044 B (34%) | 50,668 B (15%) | 277,012 B |
 | v2.1.0 | `HomeSecurityDevice` | 1,107,994 B (35%) | 50,872 B (16%) | 276,808 B |
-| v2.1.0 | `CropMonitoringStation` | 1,662,248 B (53%) | 66,904 B (20%) | 260,776 B |
+| v2.1.0 | `CropMonitoringStation` | 1,662,248 B (52%) | 66,904 B (20%) | 260,776 B |
 
-These are application build measurements, not controlled release comparisons. They vary with the example's linked features and do not isolate framework code.
+Relative to the recorded v2.0.0 builds, the v2.1.0 builds differ by `+1,872 B` flash / `+8 B` globals for `StatusIndicator`, `+51,201 B` / `+1,000 B` for `HomeSecurityDevice`, and `+5,436 B` / `+16 B` for `CropMonitoringStation`. These are arithmetic differences between whole-sketch builds, not controlled framework-only comparisons; the v2.0.0 measurements used MQTT 2.5.3 while v2.1.0 uses MQTT 2.6.0, and the sketches' linked features also differ.
 
 ### Task Stack Configuration
 
@@ -120,7 +120,7 @@ These are application build measurements, not controlled release comparisons. Th
 |--------|---------------|---------------------|-------|
 | **Queue depth** | 10 slots | 4 slots | Configurable via `EngineConfiguration` |
 | **Drop/admission policy** | Drop oldest to admit the newest packet | Keep existing urgent packets; reject incoming packet if full | Standard and high-priority queue policies differ |
-| **Enqueue rate** | Bounded by queue depth | Bounded by queue depth | `packetsEnqueued` counter tracks total |
+| **Enqueue/publish throughput** | Not measured | Not measured | Queue depth bounds pending work, not the producer or transport rate; throughput needs a defined workload and target/broker measurement |
 | **Drop tracking** | `packetsDropped`, `packetsDroppedOldest` | `highPriorityDropped` | All visible in `DiagnosticsSnapshot` |
 
 **Key finding**: Queue depths are configurable. Standard-queue admission drops its oldest packet to make room; high-priority admission does not evict an existing urgent packet and can reject the incoming item. Queue counters and warnings make these loss/rejection outcomes observable, but cannot ensure delivery.
@@ -141,6 +141,7 @@ These are application build measurements, not controlled release comparisons. Th
 | Metric | Value | Notes |
 |--------|-------|-------|
 | **Send tracking** | `sendsSucceeded`, `sendsFailed` | Cumulative counters |
+| **Publish throughput** | Not measured | Requires a specified broker, payload, network, and target workload |
 | **Queue poll timeout** | 100 ms | Non-blocking receive |
 | **Reconnect interval** | Configurable | `reconnectIntervalInMilliseconds` |
 | **Offline buffering** | Up to 50 packets | LittleFS persistence, ~25-50 KB |
@@ -274,28 +275,65 @@ These are application build measurements, not controlled release comparisons. Th
 
 | Metric | Count | Notes |
 |--------|-------|-------|
-| **Header files** | 62 | All in `src/` directory |
-| **Source files** | 48 | Matching `.cpp` files |
+| **Header files** | 65 | Top-level `src/*.h` files in this checkout |
+| **Source files** | 49 | Top-level `src/*.cpp` implementation files in this checkout |
 | **Test suites** | 54 | CTest cases and entries in both `tests/run_all.sh` and `tests/run_coverage.sh`, including `I2cBus` |
-| **Examples** | 28 | Grounded real-world devices |
+| **Examples** | 28 | Sketch projects in `examples/` |
 | **Components** | 25 | 18 concrete sensors + 7 concrete actuators; abstract base classes excluded |
-| **Core classes** | 12 | Device, Event, Command, Scheduler, etc. |
 
-### Example Code Comparison
+### Current Example Sketch Source Size
 
-| Application | Traditional `loop()` | Modest IoT v1.3.0 | Modest IoT v2.0.0 | Modest IoT v2.1.0 | Notes |
-|-------------|---------------------|-------------------|-------------------|-------------------|-------|
-| **StatusIndicator** | ~30 lines | ~40 lines | Not compared | Not compared | No matched `loop()` implementation is available |
-| **HomeSecurityDevice** | ~80-100 lines | ~60-80 lines | Not compared | Not compared | No matched `loop()` implementation is available |
-| **CropMonitoringStation** | ~120-150 lines | ~80-100 lines | Not compared | Not compared | No matched `loop()` implementation is available |
+Counts were collected on 2026-12-09 from all 28 current example `.ino` files. “Code-bearing lines” are physical lines containing code after excluding blank lines and lines containing only C/C++ `//` or `/* ... */` comments; preprocessor directives count, and a line with code plus an inline comment counts once. Physical lines include comments and blank lines. These are source-size indicators, not complexity, effort, compiled size, or a controlled comparison with older releases. Shared framework code, custom Wokwi chip sources, generated files, and dependencies are excluded.
 
-**Key finding**: The v1.3.0 line-count figures are historical estimates. Without matched traditional `loop()` implementations, a v2.0.0 or v2.1.0 code-size comparison cannot be calculated from the example sketches alone.
+| Application | Code-bearing lines | Physical lines | UTF-8 source bytes |
+|-------------|-------------------:|---------------:|------------------:|
+| `AirConditioningDevice` | 182 | 298 | 12,651 |
+| `AirQualityMonitor` | 228 | 423 | 18,234 |
+| `BleVitalsTransmitter` | 133 | 238 | 9,247 |
+| `ClimateDataUploader` | 354 | 562 | 25,620 |
+| `ColdChainMonitor` | 231 | 486 | 22,056 |
+| `CropMonitoringStation` | 211 | 458 | 18,011 |
+| `DriverAssistantDevice` | 154 | 248 | 10,400 |
+| `EquipmentHealthMonitor` | 140 | 289 | 12,378 |
+| `HomeSecurityDevice` | 177 | 316 | 13,069 |
+| `IndoorAirQualityDisplay` | 148 | 297 | 12,194 |
+| `IntrusionDetector` | 161 | 343 | 13,619 |
+| `MqttTlsDevice` | 178 | 275 | 11,167 |
+| `OtaUpdateDevice` | 210 | 353 | 14,632 |
+| `OutdoorSecurityLightController` | 132 | 198 | 9,028 |
+| `PerimeterMonitor` | 156 | 219 | 9,455 |
+| `PharmaceuticalCleanRoom` | 352 | 636 | 27,994 |
+| `PipeTemperatureMonitor` | 246 | 374 | 15,714 |
+| `RemoteLedController` | 231 | 394 | 16,964 |
+| `RfidAccessController` | 116 | 185 | 8,035 |
+| `SmartBandMqtt` | 184 | 277 | 10,340 |
+| `SmartFactoryAlarm` | 136 | 226 | 9,497 |
+| `SmartGreenhouseDevice` | 87 | 155 | 6,527 |
+| `SmartScaleDevice` | 158 | 243 | 11,267 |
+| `StatusIndicator` | 63 | 199 | 7,772 |
+| `TogglableLedDevice` | 54 | 130 | 5,715 |
+| `VibrationMonitor` | 110 | 240 | 10,904 |
+| `WaterFlowMonitor` | 52 | 107 | 4,044 |
+| `WeatherStation` | 223 | 414 | 19,468 |
+| **Total** | **4,807** | **8,583** | **366,002** |
+
+**Key finding**: Current sketch sources range from 52 code-bearing lines (`WaterFlowMonitor`) to 354 (`ClimateDataUploader`), averaging about 172 lines across the 28 examples. Older v1.3.0 example line figures remain historical estimates; no matched traditional `loop()` implementations or versioned source snapshots are available for a controlled comparison.
+
+#### Historical v1.3.0 example-line estimates
+
+These estimates are retained as historical context only; they were not recounted from a versioned source snapshot and are not directly comparable to the current source counts above.
+
+| Application | Traditional `loop()` estimate | Modest IoT v1.3.0 estimate |
+|-------------|------------------------------:|---------------------------:|
+| `StatusIndicator` | ~30 lines | ~40 lines |
+| `HomeSecurityDevice` | ~80–100 lines | ~60–80 lines |
+| `CropMonitoringStation` | ~120–150 lines | ~80–100 lines |
 
 ---
 
 ## 10. Validation Methodology
 
-The benchmark tables combine **source code analysis** (values from constants and configuration), historical v1.3.0 estimates, v2.0.0/v2.1.0 compiler-reported sketch build sizes, and host-test results. The host tests establish functional behavior, not target performance. No controlled release-to-release performance comparison is available; runtime performance, heap, power, and physical timing require hardware measurements. The following methodology is recommended:
+The benchmark tables combine **source code analysis** (values from constants and configuration), current sketch source counts, historical v1.3.0 estimates, v2.0.0/v2.1.0 compiler-reported sketch build sizes, and host-test results. The host tests establish functional behavior, not target performance. No controlled release-to-release performance comparison is available; runtime performance, heap, power, and physical timing require hardware measurements. Wokwi scenario completion and host wall-clock timings are not substitutes for ESP32 latency measurements because simulation and host execution do not reproduce the target's timing. The following methodology is recommended:
 
 ### Reference Applications
 
@@ -317,14 +355,14 @@ When physical hardware is available, run the same three reference applications o
 | **Heap** | `ESP.getFreeHeap()` and `getMinFreeHeap()` after 24 hours |
 | **Flash and static RAM** | Size report from the build for each variant |
 | **Current draw** | Inline current meter (Wokwi cannot measure it) |
-| **Lines of application code** | Count in the reference sketches |
+| **Lines of application code** | Count `.ino` source; current release-branch counts are listed above |
 
 ### CI Validation
 
 The release checklist (`docs/release.md`) defines the CI matrix. The following separates historical v2.0.0 evidence from v2.1.0 release-branch validation; neither establishes physical-device behavior.
 
 - **v2.0.0 release record**: The 2026-12-01 host run passed 54/54 and its 2026-11-30 filtered report measured 90.9% line / 84.1% function coverage. These are historical release results.
-- **v2.1.0 local validation**: `tests/run_all.sh` passed 54/54 with ASan/UBSan on 2026-12-09; `tests/run_coverage.sh` passed all 54 runners and measured 89.2% line / 85.6% function coverage using GCC 16.2.0. The three v2.1.0 sketch sizes above were rebuilt locally with core 4.0.0.
+- **v2.1.0 local validation**: `tests/run_all.sh` passed 54/54 with ASan/UBSan on 2026-12-09; `tests/run_coverage.sh` passed all 54 runners and measured 89.2% line / 85.6% function coverage using GCC 16.2.0. The three v2.1.0 sketch sizes above were rebuilt locally with core 4.0.0, and all 28 application sketch source counts were measured from this release-branch checkout.
 - **Hosted CI**: On `develop` commit `086d171`, the Host Unit Tests rerun succeeded; Lint and Compile Examples also passed. On current remote `release/v2.1.0` head `8f54e7d`, Host Unit Tests (including Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples all passed. This closes the release-branch CI gate but does not resolve the SemVer compatibility decision or establish physical-device behavior.
 - **Runtime/performance**: Host tests, builds, and coverage do not measure ESP32 latency, runtime heap, or physical behavior; those remain unmeasured.
 
@@ -346,7 +384,9 @@ The release checklist (`docs/release.md`) defines the CI matrix. The following s
 | **140 ms faster boot** | Projected ESP-IDF variant: ~180 ms vs ~320 ms | Projection only |
 | **54 registered CTest cases / 54 shell runners** | CTest, sanitizer, and coverage entry points include `I2cBus`; current filtered coverage is 89.2% line / 85.6% function | ✓ Local evidence; hosted release CI passed at `8f54e7d` |
 | **28 examples** | `examples/` directory count | ✓ Verified |
-| **62 headers** | `src/*.h` file count | ✓ Verified |
+| **65 framework headers / 49 implementation files** | Top-level `src/*.h` and `src/*.cpp` counts | ✓ Verified in current checkout |
+| **4,807 code-bearing lines across example sketches** | Comment-aware count of all 28 `.ino` files; per-example values and rules are listed above | ✓ Measured for the 2026-12-09 release-branch checkout; source-size metric only |
+| **ESP32 event/telemetry latency** | No physical target measurement is available; host/Wokwi runs are not target benchmarks | Not measured |
 | **89.2% line / 85.6% function coverage** | GCC 16.2.0/gcov/lcov run from 2026-12-09, all 54 runners including `I2cBus` | Recorded filtered local v2.1.0 result; hosted coverage workflow passed |
 | **BLE core compatibility** | `BleHal` supports ESP32 Arduino core 3.x and 4.x | ✓ Implemented; release compile matrix passed |
 
@@ -391,7 +431,7 @@ The local software checks and compiler reports are supplemented by successful ho
 | **Wokwi scenario files** | Not recorded here | 10-example release baseline | 27 files across 26 examples | Expanded scenario inventory; not equivalent release validation coverage |
 | **Flash and global-data build sizes** | Historical estimates | Three reference sketch compiler reports | Three reference sketch compiler reports | Not a controlled comparison: prior versions were not rebuilt identically |
 | **Latency, runtime heap, power, and boot figures** | Historical estimates | Not measured | Not measured | No physical performance comparison is supported |
-| **Example application lines** | Historical estimates | Not re-counted | Not re-counted | No matched source-count comparison is available |
+| **Example application lines** | Historical estimates | Not measured from a v2.0.0 source snapshot | Current branch counts listed above | Not a controlled comparison; no matching historical source snapshots or traditional-loop implementations |
 
 ---
 

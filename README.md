@@ -280,16 +280,23 @@ When neither is set (the default), both fields are omitted from the JSON output 
 Monitor battery voltage and level for battery-powered devices:
 
 ```cpp
-// Configure battery monitoring on ADC pin 34 with a 2:1 voltage divider
-PowerManager::begin(34, 2.0f);
+void setup() {
+    Serial.begin(115200);
+    // Configure battery monitoring on ADC pin 34 with a 2:1 voltage divider.
+    if (!PowerManager::begin(34, 2.0f)) {
+        Serial.println("Battery monitoring initialization failed");
+        return;
+    }
+}
 
-// Read battery voltage and level
-uint32_t voltage = PowerManager::getBatteryVoltageInMillivolts(); // in millivolts
-float level = PowerManager::getBatteryLevelInPercentage();        // 0.0 to 100.0
+void loop() {
+    // Read battery voltage and level only after successful initialization.
+    const uint32_t voltage = PowerManager::getBatteryVoltageInMillivolts(); // millivolts
+    const float level = PowerManager::getBatteryLevelInPercentage();        // 0.0 to 100.0
 
-// Check low battery status
-if (PowerManager::isLowBattery()) {
-    // Take action: reduce sampling, enter deep sleep, etc.
+    if (PowerManager::isLowBattery()) {
+        // Take action: reduce sampling, enter deep sleep, etc.
+    }
 }
 ```
 
