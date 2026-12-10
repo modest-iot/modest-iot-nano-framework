@@ -6,7 +6,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 >
 > **Internal planning**: A full internal planning document with detailed prioritization, cost/impact analysis, interdependency graphs, and implementation paths is maintained separately for framework maintainers.
 >
-> **v2.1.0 release-branch status** (updated 2026-12-09): Required hosted CI passed on `release/v2.1.0` at `8f54e7d`. Publication remains pending the SemVer/API compatibility decision and release tagging; physical-board validation is deferred to a later hardware-enabled release.
+> **v2.1.0 release status** (published 2026-12-09): The v2.1.0 tag and GitHub Release are published. Physical-board validation remains deferred to a later hardware-enabled release; simulator and host validation do not establish hardware qualification.
 
 ## Document Map
 
@@ -30,7 +30,7 @@ Comparison tables and future work for the Modest IoT Nano Framework.
 | Tiers 0–5 and pre-release work (scoped items) | **Complete for the recorded scope** |
 | v1.3.0 release features (W29, W43, W47 and listed release items) | **Released; historical baseline** |
 | v2.0.0 software-readiness scope | **Released; historical baseline** |
-| v2.1.0 software-readiness scope | **Release-branch CI passed; publication awaits SemVer sign-off; physical qualification deferred** |
+| v2.1.0 software-readiness scope | **Released; historical baseline; physical qualification deferred** |
 | Hardware & Platform Readiness | **Split scope** — core Arduino software and selected simulator validation are implemented and host/build tested. The `RemoteLedController` startup rollback, diagnostics race/metadata isolation, and `I2cBus` test-runner gap are closed. A host signing-tool round trip passed and rejected a tampered image; application-specific command/safe-output policies, deployed OTA/trust evidence, and physical-board qualification remain open, with physical checks deferred to a later hardware-enabled release. |
 | Other planned improvements below | **Open unless explicitly marked implemented or released** |
 

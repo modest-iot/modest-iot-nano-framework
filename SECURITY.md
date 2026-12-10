@@ -4,10 +4,11 @@
 
 | Version | Supported          |
 |---------|------------------|
+| 2.1.0   | :white_check_mark: |
 | 2.0.0   | :white_check_mark: |
 | < 2.0.0 | :x:               |
 
-`v2.1.0` is not yet published and is therefore not listed as supported. Update this table after publication.
+`v2.1.0` was published on 2026-12-09. Keep this table aligned with the project's supported-version policy as later releases are published.
 
 ## Reporting a Vulnerability
 
