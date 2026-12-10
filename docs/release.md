@@ -203,9 +203,9 @@ Before finalizing the release, review all documentation for effects of the chang
 
 Current v2.1.0 release-readiness checklist, updated 2026-12-09 after hosted CI completed. The release-branch CI gate is passed; publication remains blocked until the SemVer/API compatibility decision is resolved and the release is tagged and published.
 
-- [x] Remote `release/v2.1.0` points to `8f54e7d4247bb6cc17f0670a496f34893dcb5b9c`; `develop` points to `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. The local release checkout is clean and synchronized with the remote.
+- [x] Remote `release/v2.1.0` points to `c6fb0df621757221f9a34270d73968c127de2c32`; `develop` points to `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. The local release checkout is clean and synchronized with the remote.
 - [x] `CHANGELOG.md` contains a dated `[2.1.0]` release entry and retains a fresh `[Unreleased]` section; confirm the date/section when the release is finalized.
-- [x] Required workflows passed on the current release-branch head `8f54e7d4247bb6cc17f0670a496f34893dcb5b9c`: Host Unit Tests (including Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples. On `develop` commit `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`, Host Unit Tests passed on rerun, as did Lint and Compile Examples.
+- [x] Required workflows passed on the current release-branch head `c6fb0df621757221f9a34270d73968c127de2c32`: Host Unit Tests (including Ubuntu, macOS, and Code Coverage), Lint, and Compile Examples. On `develop` commit `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`, Host Unit Tests passed on rerun, as did Lint and Compile Examples.
 - [x] The checkout contains 27 scenario files across 26 examples; recorded deterministic local scenario runs pass. Live broker/API integrations for `RemoteLedController`, `ClimateDataUploader`, and `MqttTlsDevice` remain blocked without isolated test fixtures. Wokwi results are not physical-hardware validation.
 - [x] Physical-only validation is explicitly deferred to a later hardware-enabled release; do not describe this software release as hardware-qualified.
 - [x] `library.properties`, `library.json`, `docs/Doxyfile`, and `CMakeLists.txt` identify v2.1.0.
@@ -224,9 +224,9 @@ Current v2.1.0 release-readiness checklist, updated 2026-12-09 after hosted CI c
 - [x] Dependency status badges reflect MQTT 2.6.0 and ESP32 core 4.0.0 (checked in the `develop` badge data on 2026-12-09).
 - [ ] Decide SemVer compatibility: the current v2.1.0 changes remove protected BME subclass identifiers and change existing `DeliveryDisposition` ordinals. Preserve compatibility or select a major version before publishing v2.1.0.
 
-**Observed branch state on 2026-12-09:** Remote `release/v2.1.0` is at `8f54e7d4247bb6cc17f0670a496f34893dcb5b9c`, and `develop` is at `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. Host Unit Tests (Ubuntu and macOS, including Code Coverage), Lint, and Compile Examples all completed successfully on the current release head. The `develop` rerun also passed its host tests, lint, and example builds. No `v2.1.0` tag or GitHub Release exists yet; v2.0.0 remains the latest published release. Doxygen 1.18.0 generated the current documentation without warnings or errors, and the 2026-12-09 GitHub query found no open issues or pull requests. The SemVer/API compatibility decision remains the outstanding publication blocker.
+**Observed branch state on 2026-12-09:** Remote `release/v2.1.0` is at `c6fb0df621757221f9a34270d73968c127de2c32`, and `develop` is at `086d17194cc120e0e0317ba0c231bf7bb0e7c9f4`. Host Unit Tests (Ubuntu and macOS, including Code Coverage), Lint, and Compile Examples all completed successfully on the current release head. The `develop` rerun also passed its host tests, lint, and example builds. No `v2.1.0` tag or GitHub Release exists yet; v2.0.0 remains the latest published release. Doxygen 1.18.0 generated the current documentation without warnings or errors, and the 2026-12-09 GitHub query found no open issues or pull requests. The SemVer/API compatibility decision remains the outstanding publication blocker.
 
-**Release-branch CI validation (completed on `8f54e7d`):**
+**Release-branch CI validation (completed on `c6fb0df`):**
 
 - [x] All required CI workflows pass on the pushed `release/v2.1.0` branch
 - [x] Host CI: all 54 test suites pass on Ubuntu and macOS
