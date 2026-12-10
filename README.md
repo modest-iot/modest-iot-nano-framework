@@ -735,6 +735,7 @@ Contributions, improvements, and extensions are welcome under the Apache License
 
 ## Release Highlights and Future Directions
 
+- **v2.1.0**: Improves startup-registration rollback, sensor and telemetry reliability, and example learning resources; includes 27 Wokwi scenario files across 26 examples. These scenarios are simulator evidence, not physical-device qualification.
 - **v2.0.0**: Adds shared I²C startup, sensor/readiness and checked-actuator reporting, network delivery/retry policies, signed OTA verification requirements, and selective behavioral validation across ten Wokwi examples. Review [migration guidance](docs/migration.md) for breaking API changes.
 - **Benchmark Publication**: See [docs/benchmarks.md](docs/benchmarks.md) for the historical v1.3.0 benchmark baseline and current software-validation evidence; no new physical performance measurements are claimed.
 - **Edge Framework Phase 1**: Python-based edge server with MQTT broker, device registry, and telemetry ingestion.
