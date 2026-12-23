@@ -3,8 +3,8 @@
 
 #include <cstdint>
 
-#include "Command.h"
-#include "Event.h"
+#include "modest-iot/Command.h"
+#include "modest-iot/Event.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"

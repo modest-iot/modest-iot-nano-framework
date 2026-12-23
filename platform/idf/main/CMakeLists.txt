@@ -1,13 +1,9 @@
 idf_component_register(
         SRCS
         "main.cpp"
-        "../src/Device.cpp"
-        "../src/Led.cpp"
-        INCLUDE_DIRS
-        "../include"
-        "../../../src"
         REQUIRES
         driver
-        freertos
+        esp_common
         log
+        modest_iot
 )

@@ -1,7 +1,7 @@
 #ifndef MODEST_IOT_IDF_LED_H
 #define MODEST_IOT_IDF_LED_H
 
-#include "Command.h"
+#include "modest-iot/Command.h"
 #include "driver/gpio.h"
 #include "esp_err.h"
 
