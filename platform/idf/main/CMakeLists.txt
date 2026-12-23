@@ -1,1 +1,13 @@
-idf_component_register(SRCS "main.cpp" INCLUDE_DIRS "../include")
+idf_component_register(
+        SRCS
+        "main.cpp"
+        "../src/Device.cpp"
+        "../src/Led.cpp"
+        INCLUDE_DIRS
+        "../include"
+        "../../../src"
+        REQUIRES
+        driver
+        freertos
+        log
+)

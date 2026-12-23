@@ -9,10 +9,12 @@ The current layout is:
 ```text
 platform/idf/
 ├── main/                   # Minimal ESP-IDF application entry point
-├── include/modest_iot/     # Native public API
+├── include/modest-iot/     # Native public API
 ├── src/                    # ESP-IDF runtime and hardware bindings
 ├── examples/               # Focused native application examples
 └── tests/                  # Native unit and integration tests
 ```
 
-`CMakeLists.txt` defines a standalone ESP-IDF application. The `main` component is only a no-op entry point to validate configuration and linking; it does not implement native runtime behavior. The project does not select a target or board profile. Classic ESP32 is a candidate, not an approved or hardware-qualified board. The ESP-IDF version, C++ baseline, and registry packaging path remain open decisions; do not add a component manifest or publish support claims until they are validated. Keep the first implementation limited to the approved vertical slice; expand the feature set only as it is implemented and tested.
+`CMakeLists.txt` defines a standalone ESP-IDF application. The initial native runtime uses the platform-independent `Event` and `Command` value types from the Arduino package, while its FreeRTOS `Device` and GPIO `Led` implementations remain isolated here. A periodic FreeRTOS task emits an event, calls `Device::on(Event)`, and applies the returned LED command; `Device::stop()` waits for the task to finish before driving the LED low and resetting the GPIO. Derived devices must call `stop()` before tearing down state used by `on()`.
+
+The example defaults to GPIO 2 and a one-second interval. Configure `MODEST_IOT_LED_GPIO` in `idf.py menuconfig` for the selected board, and verify that pin is available and safe before connecting hardware. This workspace has not selected or qualified a board profile; the current local ESP-IDF configuration targeting classic ESP32 is only a build target. The ESP-IDF version, C++ baseline, and registry packaging path remain open decisions. This vertical slice does not establish hardware support; expand features and claims only after implementation and testing.
