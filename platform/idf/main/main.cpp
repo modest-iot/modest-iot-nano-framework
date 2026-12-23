@@ -34,8 +34,7 @@ BlinkDevice device(static_cast<gpio_num_t>(CONFIG_MODEST_IOT_LED_GPIO));
 }
 
 extern "C" void app_main(void) {
-    const esp_err_t result = device.start();
-    if (result != ESP_OK) {
+    if (const esp_err_t result = device.start(); result != ESP_OK) {
         ESP_LOGE(TAG, "Could not start native runtime: %s", esp_err_to_name(result));
     }
 }
