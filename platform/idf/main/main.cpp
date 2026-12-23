@@ -16,8 +16,7 @@ public:
             : Device(gpio, EVENT_INTERVAL_IN_MILLISECONDS) {}
 
     ~BlinkDevice() override {
-        const esp_err_t result = stop();
-        if (result != ESP_OK) {
+        if (const esp_err_t result = stop(); result != ESP_OK) {
             ESP_LOGE(TAG, "Could not stop native runtime: %s", esp_err_to_name(result));
         }
     }
