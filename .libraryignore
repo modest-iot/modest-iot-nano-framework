@@ -11,6 +11,9 @@ docs/user-stories.md
 tests/
 CMakeLists.txt
 
+# Native ESP-IDF work remains separate from the Arduino package
+platform/idf/
+
 # Build directories
 cmake-build-*/
 
