@@ -11,7 +11,7 @@
 #include "esp_err.h"
 #include "modest-iot/Led.h"
 
-namespace modest_iot {
+namespace ModestIoT {
 
 /**
  * Periodic event producer whose handler runs in its own FreeRTOS task.
@@ -21,7 +21,7 @@ class Device {
 public:
     static constexpr int PERIODIC_EVENT_IDENTIFIER = 1;
 
-    Device(gpio_num_t led_gpio, uint32_t interval_ms);
+    Device(gpio_num_t ledGpio, uint32_t intervalInMilliseconds);
     virtual ~Device();
 
     Device(const Device&) = delete;
@@ -40,13 +40,13 @@ private:
     static void taskEntry(void* context);
     void run();
 
-    gpio_num_t led_gpio_;
-    Led led_;
-    uint32_t interval_ms_;
-    TickType_t interval_ticks_;
-    TaskHandle_t task_;
-    SemaphoreHandle_t stopped_signal_;
-    esp_err_t task_error_;
+    gpio_num_t ledGpio;
+    Led led;
+    uint32_t intervalInMilliseconds;
+    TickType_t intervalTicks;
+    TaskHandle_t task;
+    SemaphoreHandle_t stoppedSignal;
+    esp_err_t taskError;
 };
 
 }

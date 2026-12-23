@@ -5,7 +5,7 @@
 #include "driver/gpio.h"
 #include "esp_err.h"
 
-namespace modest_iot {
+namespace ModestIoT {
 
 class Led {
 public:
@@ -13,7 +13,7 @@ public:
     static constexpr int TURN_OFF_COMMAND_IDENTIFIER = 101;
     static constexpr int TOGGLE_LED_COMMAND_IDENTIFIER = 102;
 
-    explicit Led(gpio_num_t gpio_pin);
+    explicit Led(gpio_num_t gpioPin);
 
     Led(const Led&) = delete;
     Led& operator=(const Led&) = delete;
@@ -23,9 +23,9 @@ public:
     esp_err_t shutdown();
 
 private:
-    gpio_num_t gpio_pin_;
-    bool initialized_;
-    bool active_;
+    gpio_num_t gpioPin;
+    bool initialized;
+    bool active;
 };
 
 }

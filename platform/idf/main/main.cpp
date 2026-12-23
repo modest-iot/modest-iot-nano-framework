@@ -3,17 +3,17 @@
 #include "driver/gpio.h"
 #include "esp_err.h"
 #include "esp_log.h"
-#include "modest-iot/Device.h"
+#include <ModestIoT.h>
 
 namespace {
 
 constexpr char TAG[] = "modest_iot_example";
-constexpr uint32_t EVENT_INTERVAL_MS = 1000;
+constexpr std::uint32_t EVENT_INTERVAL_IN_MILLISECONDS = 1000;
 
-class BlinkDevice final : public modest_iot::Device {
+class BlinkDevice final : public ModestIoT::Device {
 public:
     explicit BlinkDevice(const gpio_num_t gpio)
-            : Device(gpio, EVENT_INTERVAL_MS) {}
+            : Device(gpio, EVENT_INTERVAL_IN_MILLISECONDS) {}
 
     ~BlinkDevice() override {
         const esp_err_t result = stop();
@@ -25,7 +25,7 @@ public:
 protected:
     Command on(Event event) override {
         ESP_LOGI(TAG, "Received periodic event %d", event.identifier);
-        return Command(modest_iot::Led::TOGGLE_LED_COMMAND_IDENTIFIER);
+        return Command(ModestIoT::Led::TOGGLE_LED_COMMAND_IDENTIFIER);
     }
 };
 
