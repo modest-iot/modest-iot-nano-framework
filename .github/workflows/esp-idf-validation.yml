@@ -40,3 +40,6 @@ jobs:
 
       - name: Run Host Test Runner with Sanitizers
         run: bash tests/run_all.sh
+
+      - name: Run Native Runtime Lifecycle and Error-Path Tests
+        run: bash platform/idf/tests/native-runtime.sh
