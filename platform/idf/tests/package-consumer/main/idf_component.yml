@@ -1,0 +1,3 @@
+dependencies:
+  modest_iot:
+    path: "${MODEST_IOT_PACKAGE_DIR}"
