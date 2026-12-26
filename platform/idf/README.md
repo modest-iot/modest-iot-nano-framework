@@ -31,12 +31,14 @@ The application build is a local clean-consumer proof: the sample compiles only 
 | --- | --- |
 | ESP-IDF | v5.3.2 |
 | ESP-IDF target | `esp32` (classic ESP32) |
+| Smoke-test date / firmware revision | Not recorded |
+| Serial port used | `/dev/cu.usbserial-0001` (machine-specific) |
 | Module marking (user-reported) / detected chip | ESP32-WROOM-32 / ESP32-D0WD-V3 |
 | ESP32 silicon manufacturer | Espressif Systems |
 | Factory MAC OUI (first three octets) | `F0:24:F9` (Espressif-registered; identifies MAC address allocation, not carrier-board manufacturer) |
 | SPI flash | Boya/BoHong (JEDEC manufacturer ID `0x68`); 4 MB detected / 4 MB configured (`sdkconfig.defaults`) |
 | LED GPIO / event interval | GPIO 2 / 1,000 ms |
-| Result | Serial output showed periodic events; user observed the onboard LED blinking steadily |
+| Result | Serial logs showed GPIO 2 configured and periodic events at roughly one-second intervals; user visually confirmed the onboard LED blinked steadily |
 | Development-board marking (user-reported); manufacturer and revision | “ESP32 DEVKIT V1”; manufacturer and revision not recorded |
 | Board schematic | Not recorded; board identity/revision unavailable for source verification |
 | Board pinout and onboard LED wiring/polarity | Not recorded or verified |
