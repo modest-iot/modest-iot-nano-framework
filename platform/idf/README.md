@@ -32,6 +32,8 @@ The application build is a local clean-consumer proof: the sample compiles only 
 | ESP-IDF | v5.3.2 |
 | ESP-IDF target | `esp32` (classic ESP32) |
 | Module marking (user-reported) / detected chip | ESP32-WROOM-32 / ESP32-D0WD-V3 |
+| ESP32 silicon manufacturer | Espressif Systems |
+| Factory MAC OUI (first three octets) | `F0:24:F9` (Espressif-registered; identifies MAC address allocation, not carrier-board manufacturer) |
 | Detected / configured SPI flash | 4 MB / 4 MB (`sdkconfig.defaults`) |
 | LED GPIO / event interval | GPIO 2 / 1,000 ms |
 | Result | Serial output showed periodic events; user observed the onboard LED blinking steadily |
