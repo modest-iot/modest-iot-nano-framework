@@ -25,6 +25,12 @@ Run the host-side native runtime lifecycle and error-path tests with `bash platf
 
 The application build is a local clean-consumer proof: the sample compiles only against the ESP-IDF component and its declared ESP-IDF dependencies, without Arduino source paths. `tests/package-consumer.sh` additionally packs the component with `compote`, extracts that archive, and builds an isolated consumer against the extracted package using a local Component Manager dependency. Run it after activating the ESP-IDF environment with `bash platform/idf/tests/package-consumer.sh`. This validates the package contents and local package consumption, but not publishing to or downloading from the ESP Component Registry.
 
+### Native API and versioning policy
+
+The native ESP-IDF component is experimental at version `0.1.0`. Its public API is the interface exposed by the component's public headers, including `<ModestIoT.h>`; before `1.0.0`, neither source/API compatibility nor behavior compatibility is guaranteed. Applications should pin the component version they have tested and review release notes when upgrading.
+
+The native component follows Semantic Versioning independently of the Arduino library version. Before `1.0.0`, increment the patch number for fixes that do not intentionally change the public API, and increment the minor number for additive API changes or incompatible API changes; treat any `0.x` release as potentially incompatible with earlier `0.x` releases. Starting at `1.0.0`, use patch releases for backward-compatible fixes, minor releases for backward-compatible additions, and major releases for incompatible public API or behavior changes. Do not reuse a version that has been published. Keep the component manifest version and the package-consumer test's requested version synchronized for each release.
+
 ### Recorded hardware smoke-test configuration
 
 | Item | Tested value |
@@ -53,4 +59,4 @@ idf.py -C platform/idf build
 idf.py -C platform/idf -p SERIAL_PORT flash monitor
 ```
 
-Accept the smoke test only when the boot log reports the expected flash size, the application logs periodic events at roughly one-second intervals, and the board’s documented onboard LED visibly blinks. Record the board model/revision, selected GPIO, flash size, ESP-IDF version, serial observations, and visual result; until the board identity and pinout are recorded, this remains a module-level smoke-test record rather than a reusable hardware profile. The package manifest currently constrains ESP-IDF to `>=5.3,<5.4`; public versioning and registry namespace decisions remain open. Expand features and support claims only after implementation and testing.
+Accept the smoke test only when the boot log reports the expected flash size, the application logs periodic events at roughly one-second intervals, and the board’s documented onboard LED visibly blinks. Record the board model/revision, selected GPIO, flash size, ESP-IDF version, serial observations, and visual result; until the board identity and pinout are recorded, this remains a module-level smoke-test record rather than a reusable hardware profile. The package manifest currently constrains ESP-IDF to `>=5.3,<5.4`; registry namespace approval remains a separate release prerequisite. Expand features and support claims only after implementation and testing.
