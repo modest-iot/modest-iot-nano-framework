@@ -25,4 +25,28 @@ Run the host-side native runtime lifecycle and error-path tests with `bash platf
 
 The application build is a local clean-consumer proof: the sample compiles only against the ESP-IDF component and its declared ESP-IDF dependencies, without Arduino source paths. `tests/package-consumer.sh` additionally packs the component with `compote`, extracts that archive, and builds an isolated consumer against the extracted package using a local Component Manager dependency. Run it after activating the ESP-IDF environment with `bash platform/idf/tests/package-consumer.sh`. This validates the package contents and local package consumption, but not publishing to or downloading from the ESP Component Registry.
 
-The example defaults to GPIO 2 and a one-second interval. Configure `MODEST_IOT_LED_GPIO` in `idf.py menuconfig` for the selected board, and verify that pin is available and safe before connecting hardware. `sdkconfig.defaults` selects a 4 MB SPI flash size for the connected ESP32-WROOM module; update it for boards with a different flash capacity. A local hardware smoke test using ESP-IDF v5.3.2 on an ESP32-WROOM (ESP32-D0WD-V3) confirmed the onboard LED blinked steadily at roughly one-second intervals on GPIO 2. This is a single-board smoke test, not a selected or qualified board profile or a claim of broader hardware support; the current local ESP-IDF configuration targeting classic ESP32 remains only a build target. The package manifest currently constrains ESP-IDF to `>=5.3,<5.4`; public versioning and registry namespace decisions remain open. Expand features and support claims only after implementation and testing.
+### Recorded hardware smoke-test configuration
+
+| Item | Tested value |
+| --- | --- |
+| ESP-IDF | v5.3.2 |
+| ESP-IDF target | `esp32` (classic ESP32) |
+| Module / detected chip | ESP32-WROOM / ESP32-D0WD-V3 |
+| Detected / configured SPI flash | 4 MB / 4 MB (`sdkconfig.defaults`) |
+| LED GPIO / event interval | GPIO 2 / 1,000 ms |
+| Result | Serial output showed periodic events; user observed the onboard LED blinking steadily |
+| Development-board manufacturer, model, and revision | Not recorded |
+| Board schematic | Not recorded; board identity/revision unavailable for source verification |
+| Board pinout and onboard LED wiring/polarity | Not recorded or verified |
+
+This records one successful smoke test, not a selected or qualified board profile. A WROOM module/chip identifier does not establish the carrier board’s LED wiring or GPIO safety. Before reusing this setting, identify the exact board and revision, check its authoritative schematic and pinout for GPIO 2 and the onboard LED (including polarity), and verify its flash capacity. Configure `MODEST_IOT_LED_GPIO` in `idf.py menuconfig` for that board and change the 4 MB `sdkconfig.defaults` setting when its flash capacity differs. Do not connect hardware or assume GPIO 2 is safe based only on this smoke test.
+
+To repeat the test after activating the matching ESP-IDF environment, build and flash the firmware, substituting the serial port for the board under test:
+
+```sh
+idf.py -C platform/idf set-target esp32
+idf.py -C platform/idf build
+idf.py -C platform/idf -p SERIAL_PORT flash monitor
+```
+
+Accept the smoke test only when the boot log reports the expected flash size, the application logs periodic events at roughly one-second intervals, and the board’s documented onboard LED visibly blinks. Record the board model/revision, selected GPIO, flash size, ESP-IDF version, serial observations, and visual result; until the board identity and pinout are recorded, this remains a module-level smoke-test record rather than a reusable hardware profile. The package manifest currently constrains ESP-IDF to `>=5.3,<5.4`; public versioning and registry namespace decisions remain open. Expand features and support claims only after implementation and testing.
