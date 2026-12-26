@@ -25,6 +25,10 @@ Run the host-side native runtime lifecycle and error-path tests with `bash platf
 
 The application build is a local clean-consumer proof: the sample compiles only against the ESP-IDF component and its declared ESP-IDF dependencies, without Arduino source paths. `tests/package-consumer.sh` additionally packs the component with `compote`, extracts that archive, and builds an isolated consumer against the extracted package using a local Component Manager dependency. Run it after activating the ESP-IDF environment with `bash platform/idf/tests/package-consumer.sh`. This validates the package contents and local package consumption, but not publishing to or downloading from the ESP Component Registry.
 
+### Registry publication prerequisite
+
+Before publishing, confirm that the intended registry has approved and provisioned the `modest-iot` namespace and that the publishing account is authorized to upload components there. Namespace approval and permissions are registry-specific: approval on staging does not authorize publication on production. Do not publish until approval and upload access have been verified for the target registry; local packaging and consumer tests do not satisfy this release prerequisite.
+
 ### Native API and versioning policy
 
 The native ESP-IDF component is experimental at version `0.1.0`. Its public API is the interface exposed by the component's public headers, including `<ModestIoT.h>`; before `1.0.0`, neither source/API compatibility nor behavior compatibility is guaranteed. Applications should pin the component version they have tested and review release notes when upgrading.
