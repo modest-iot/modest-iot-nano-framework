@@ -33,7 +33,7 @@ cp -R "$CONSUMER_SOURCE_DIR/." "$CONSUMER_DIR/"
 compote component pack \
     --project-dir "$COMPONENT_DIR" \
     --name modest_iot \
-    --version 0.1.0 \
+    --version 0.1.2 \
     --dest-dir "$DIST_DIR"
 
 shopt -s nullglob
