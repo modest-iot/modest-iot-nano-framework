@@ -1,0 +1,6 @@
+version: "0.1.2"
+description: "Native ESP-IDF component for the Modest IoT Nano Framework"
+url: "https://github.com/modest-iot/modest-iot-nano-framework"
+license: "Apache-2.0"
+dependencies:
+  idf: ">=5.3,<5.4"

@@ -1,0 +1,45 @@
+name: ESP-IDF Validation
+
+on:
+  push:
+    branches: [ main, develop, "release/*", "feature/*" ]
+  pull_request:
+    branches: [ main, develop, "release/*", "feature/*" ]
+
+permissions:
+  contents: read
+
+jobs:
+  esp-idf:
+    name: ESP-IDF v5.3.2 (esp32)
+    runs-on: ubuntu-latest
+    env:
+      ACTIONS_RUNNER_NODE_VERSION: 24
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build firmware and validate packaged component
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.3.2
+          target: esp32
+          path: .
+          command: idf.py -C platform/idf build && bash platform/idf/tests/package-consumer.sh
+
+  host-tests:
+    name: Host Unit Tests (Ubuntu)
+    runs-on: ubuntu-latest
+    env:
+      ACTIONS_RUNNER_NODE_VERSION: 24
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Run Host Test Runner with Sanitizers
+        run: bash tests/run_all.sh
+
+      - name: Run Native Runtime Lifecycle and Error-Path Tests
+        run: bash platform/idf/tests/native-runtime.sh

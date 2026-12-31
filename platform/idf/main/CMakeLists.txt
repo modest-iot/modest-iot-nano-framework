@@ -1,0 +1,9 @@
+idf_component_register(
+        SRCS
+        "main.cpp"
+        REQUIRES
+        driver
+        esp_common
+        log
+        modest_iot
+)

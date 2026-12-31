@@ -1,0 +1,11 @@
+menu "Modest IoT native runtime"
+
+config MODEST_IOT_LED_GPIO
+    int "GPIO used by the native LED example"
+    range 0 39
+    default 2
+    help
+        Output GPIO for the native ESP-IDF LED example. Select a pin supported
+        by the specific board and verify that it is safe to use as an output.
+
+endmenu

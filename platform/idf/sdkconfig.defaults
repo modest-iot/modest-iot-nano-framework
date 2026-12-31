@@ -1,0 +1,2 @@
+# The connected ESP32-WROOM module was detected with 4 MB of SPI flash.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
