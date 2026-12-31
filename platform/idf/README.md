@@ -27,11 +27,11 @@ The application build is a local clean-consumer proof: the sample compiles only 
 
 ### Registry publication prerequisite
 
-Before publishing, confirm that the intended registry has approved and provisioned the `modest-iot` namespace and that the publishing account is authorized to upload components there. Namespace approval and permissions are registry-specific: approval on staging does not authorize publication on production. Do not publish until approval and upload access have been verified for the target registry; local packaging and consumer tests do not satisfy this release prerequisite.
+Staging registry approval, namespace provisioning, and uploader access are confirmed; versions `0.1.0`, `0.1.1`, and `0.1.2` have been published to staging, with `0.1.2` currently latest. Following separate production authorization, version `0.1.2` has also been published and is publicly available in production. Staging approval and publication do not authorize production publication. Local packaging and consumer tests do not satisfy these release prerequisites.
 
 ### Native API and versioning policy
 
-The native ESP-IDF component is experimental at version `0.1.0`. Its public API is the interface exposed by the component's public headers, including `<ModestIoT.h>`; before `1.0.0`, neither source/API compatibility nor behavior compatibility is guaranteed. Applications should pin the component version they have tested and review release notes when upgrading.
+The native ESP-IDF component is experimental at version `0.1.2`. Its public API is the interface exposed by the component's public headers, including `<ModestIoT.h>`; before `1.0.0`, neither source/API compatibility nor behavior compatibility is guaranteed. Applications should pin the component version they have tested and review release notes when upgrading.
 
 The native component follows Semantic Versioning independently of the Arduino library version. Before `1.0.0`, increment the patch number for fixes that do not intentionally change the public API, and increment the minor number for additive API changes or incompatible API changes; treat any `0.x` release as potentially incompatible with earlier `0.x` releases. Starting at `1.0.0`, use patch releases for backward-compatible fixes, minor releases for backward-compatible additions, and major releases for incompatible public API or behavior changes. Do not reuse a version that has been published. Keep the component manifest version and the package-consumer test's requested version synchronized for each release.
 
